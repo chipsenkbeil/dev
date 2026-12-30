@@ -377,13 +377,114 @@ function M.row_problem(root: string, card: { checks: { string }?, labels: { stri
     return nil
 end
 
+---List the jobs of a listed run that ended in one state.
+---@param record the run as `ci ps -a --json` lists it
+---@param state the job state to keep
+---@return jobs the job ids, in the order ci lists them
+local function jobs_in(record: { [string]: unknown }, state: string): { string }
+    local names: { string } = {}
+    for _, job in ipairs(items(record.jobs) or {}) do
+        local entry = fields(job)
+        local name = if entry then entry.job else nil
+        if entry and entry.state == state and type(name) == "string" then
+            names[#names + 1] = name
+        end
+    end
+    return names
+end
+
+---Name the failed runs whose failed jobs all passed again in reruns at the same commit.
+---
+---A rerun lists `follow` as `{"run":ID,"kind":"rerun","cause":TEXT}`, where ID is the run it reran,
+---and a bisect probe lists the kind `bisect`. A rerun counts only when it tested the same commit as
+---the run it follows, and a rerun of a rerun counts toward the run at the head of the chain. A
+---failed run with no failed job in the list, or with a job that neither passed nor failed, is never
+---named.
+---@param listed the runs ci listed, newest first
+---@return cleared the ids of the failed runs that reruns cleared
+local function cleared_runs(listed: { unknown }): { [string]: boolean }
+    -- Track each failed run's failed jobs and the jobs its reruns passed
+    local RERUN_KIND = "rerun"
+    local failed: { [string]: { string } } = {}
+    local commits: { [string]: string } = {}
+    local head_of: { [string]: string } = {}
+    local passed_again: { [string]: { [string]: boolean } } = {}
+
+    -- Walk oldest first, so a run is seen before the reruns that follow it
+    for i = #listed, 1, -1 do
+        local record = fields(listed[i])
+        local id, commit = if record then record.run else nil, if record then record.commit else nil
+        if record and type(id) == "string" and type(commit) == "string" then
+            local link = fields(json.present(record.follow))
+            if link == nil then
+                local names = if record.status == M.FAILED then jobs_in(record, JOB_FAILED) else {}
+                local unpassed = #(items(record.jobs) or {}) - #jobs_in(record, M.PASSED)
+                if #names > 0 and #names == unpassed then
+                    failed[id], commits[id], head_of[id], passed_again[id] = names, commit, id, {}
+                end
+            elseif link.kind == RERUN_KIND and type(link.run) == "string" then
+                local head = head_of[link.run]
+                if head and commits[head] == commit then
+                    head_of[id] = head
+                    for _, name in ipairs(jobs_in(record, M.PASSED)) do
+                        passed_again[head][name] = true
+                    end
+                end
+            end
+        end
+    end
+
+    -- Name each failed run whose every failed job passed again
+    local cleared: { [string]: boolean } = {}
+    for id, names in pairs(failed) do
+        local all = true
+        for _, name in ipairs(names) do
+            all = all and passed_again[id][name] == true
+        end
+        cleared[id] = all or nil
+    end
+    return cleared
+end
+
+---Say whether every failed job of a run failed before its first step.
+---
+---`ci ps RUN --json` records such a job with a `cause` such as `setup_failed` and an empty `steps`
+---list, where a test that failed inside a step has a null `cause` and a failed step. A record dev
+---cannot read, or a job with no `steps` list, says no.
+---@param root the project root
+---@param run the failed run's id
+---@return setup true when the run has failed jobs and each one never reached a step
+local function failed_before_steps(root: string, run: string): boolean
+    local out, code =
+        os.capture_timed({ CI_COMMAND, "-C", root, "ps", run, "--json" }, READ_SECONDS)
+    local doc: unknown = if code == 0 then json.decode(out) else nil
+    local record = fields(doc)
+    local jobs = if record then items(record.jobs) else nil
+    if jobs == nil then
+        return false
+    end
+    local count = 0
+    for _, job in ipairs(jobs) do
+        local entry = fields(job)
+        if entry and entry.state == JOB_FAILED then
+            local steps = items(entry.steps)
+            if type(json.present(entry.cause)) ~= "string" or steps == nil or #steps > 0 then
+                return false
+            end
+            count += 1
+        end
+    end
+    return count > 0
+end
+
 ---Keep the runs that count toward a pipeline's verdict.
 ---
----A run that follows another, a bisect probe or a rerun, tests an older commit for ci and is
----never the pipeline's newest verdict or its last green run. A local run, from a check row or
----`dev --remote`, tests a working tree and not a pushed commit: ci lists it with a null `commit`
----and a `source` that starts `local`, so it never counts either. A pushed run with no commit stays
----in the list, where it makes the list unreadable.
+---A run that follows another, a bisect probe or a rerun, is never the pipeline's newest verdict
+---or its last green run, and a same-commit rerun of a setup failure counts toward the run it
+---reran instead. A local run, from a check row or `dev --remote`, tests a working tree and not a
+---pushed commit: ci lists it with a null `commit` and a `source` that starts `local`, so it never
+---counts either. A pushed run with no commit stays in the list, where it makes the list
+---unreadable.
 ---@param runs the runs ci listed, newest first
 ---@return kept the runs that follow no other and are not local, in the same order
 local function verdict_runs(runs: { unknown }): { unknown }
@@ -442,10 +543,15 @@ local function runs_of(root: string, repo: string, pipeline: string): ({ Run }, 
     if run_of(newest) == nil then
         return {}, false
     end
+    local cleared = cleared_runs(listed_runs)
     local runs: { Run } = {}
     for _, item in ipairs(kept) do
         local run = run_of(item)
         if run then
+            -- Lift a cleared run only when each of its failed jobs failed before its first step
+            if cleared[run.run] and failed_before_steps(root, run.run) then
+                run.status = M.PASSED
+            end
             runs[#runs + 1] = run
         end
     end

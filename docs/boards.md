@@ -4992,7 +4992,8 @@ lists each one that fails. A refusal can leave the change rebased onto trunk.
   `trunk` trigger has a failed newest finished run at or before trunk. A
   nightly-only pipeline is left out. The refusal names the
   pipeline, the run, the first 8 characters of its commit and the red card the
-  trunk verdict filed for it, and a newer finished run that passes lifts it.
+  trunk verdict filed for it, and a newer finished run that passes lifts it, as
+  does a same-commit rerun of its failed jobs when they all failed at setup.
   The red card itself, which carries the `trunk-blocker` label, lands past the
   freeze, so its fix or revert can.
 - A commit that changes a synced Lua or Luau template file calls only the dev
@@ -5444,8 +5445,15 @@ The settings:
   finished run of that pipeline passes. A pipeline that sets both `trunk` and
   `nightly` counts. One that only `nightly` starts never does: its red run
   files a `trunk-blocker` card and refuses a ship, and no land waits for it. A
-  run still queued or running neither sets nor lifts the stop. Without the key
-  a red trunk is fixed forward and lands go on. A card labelled
+  run still queued or running neither sets nor lifts the stop. A rerun lifts
+  it only for a setup failure: every failed job of the red run must have
+  failed before its first step, with a `cause` and no step in `ci ps`, and
+  have passed in a rerun at the same commit that follows it, or in a rerun of
+  that rerun. A job that failed inside a step, a test or a lint, stays red
+  until a full run of the pipeline passes, whatever a rerun says. A bisect
+  probe and a rerun at another commit never lift it, and a rerun that passes
+  only some of the failed jobs leaves the stop, which still names the red run.
+  Without the key a red trunk is fixed forward and lands go on. A card labelled
   `trunk-blocker` is no refusal. `land` reads the key as trunk holds it, then
   from the user config, so the landing change cannot set it. A trunk, a fetch
   or a ci it cannot read leaves the landing open and prints one line on

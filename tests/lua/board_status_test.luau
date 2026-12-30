@@ -1093,6 +1093,55 @@ test("trunk report takes a pipeline's newest run from the runs that follow no ot
     eq(board.added, {})
 end)
 
+test("trunk report reads a same-commit rerun as ci lists it and gives no verdict", function()
+    -- List the failed run and its rerun as ci printed them for a real setup failure
+    local REAL_RERUN_LIST = table.concat({
+        '{"protocol":140,"runs":[',
+        '{"run":"7a3200","age_secs":4199,"repo":"game","source":"pushed@1d53a67bad24",',
+        '"commit":"1d53a67bad24684b31a447b736e8e80d9ca00e2a","pipeline":"platform","kind":"run",',
+        '"created_by":"hub/gerrit","trigger":"trunk",',
+        '"follow":{"run":"c77301","kind":"rerun","cause":"a setup failure before the first step"},',
+        '"status":"passed","created_at":1798653284,"jobs":[',
+        '{"job":"test-platforms:freebsd-15-rust:2","name":"test-platforms",',
+        '"target":"freebsd-15-rust","shape":"medium","state":"passed","exit_code":0}]},',
+        '{"run":"c77301","age_secs":9654,"repo":"game","source":"pushed@1d53a67bad24",',
+        '"commit":"1d53a67bad24684b31a447b736e8e80d9ca00e2a","pipeline":"platform","kind":"run",',
+        '"created_by":"hub/gerrit","trigger":"trunk","follow":null,"status":"failed",',
+        '"created_at":1798647829,"jobs":[',
+        '{"job":"test-platforms:linux-rust:1","name":"test-platforms",',
+        '"target":"linux-rust","shape":"medium","state":"passed","exit_code":0},',
+        '{"job":"test-platforms:freebsd-15-rust:2","name":"test-platforms",',
+        '"target":"freebsd-15-rust","shape":"medium","state":"failed","exit_code":91}]}]}',
+    })
+    local root = board_sandbox_support.sandbox()
+    assert(fs.write(root .. "/ci_trunk.json", REAL_RERUN_LIST))
+    local setup_job = '{"job":"test-platforms:freebsd-15-rust:2","state":"failed","exit_code":91,'
+        .. '"cause":"setup_failed","started_at":1798653080,"steps":[]}'
+    record_file(root, "c77301", `"jobs":[{setup_job}]`)
+
+    -- Expect the rerun to clear the failed run, so nothing is filed
+    local board = fake_board({})
+    eq(trunk_report(root, board.open, board.add, held_by_range), nil)
+    eq(board.added, {})
+
+    -- Record the failed job as ci prints a test that failed inside a step and expect the rerun to
+    -- leave the failed run standing
+    local step_job = '{"job":"test-platforms:freebsd-15-rust:2","state":"failed","exit_code":1,'
+        .. '"cause":null,"started_at":1798640708,"steps":[{"step":1,"state":"failed","exit_code":100}]}'
+    record_file(root, "c77301", `"jobs":[{step_job}]`)
+    board = fake_board({})
+    ok(trunk_report(root, board.open, board.add, held_by_range), "expected a verdict")
+    eq(#board.added, 1)
+
+    -- Read the same list with the follow link of a bisect probe and expect the failed run to stand
+    record_file(root, "c77301", `"jobs":[{setup_job}]`)
+    local probe = (REAL_RERUN_LIST:gsub('"kind":"rerun"', '"kind":"bisect"'))
+    assert(fs.write(root .. "/ci_trunk.json", probe))
+    board = fake_board({})
+    ok(trunk_report(root, board.open, board.add, held_by_range), "expected a verdict")
+    eq(#board.added, 1)
+end)
+
 test("trunk report skips local runs listed ahead of a pushed run", function()
     -- List a clean and a dirty local run, as a check row and `dev --remote` leave them
     local root = board_sandbox_support.sandbox()

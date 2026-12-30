@@ -3273,6 +3273,8 @@ if has_jj then
         end)
     end)
 
+    local EARLY_JOB = "test:linux:1"
+    local LATE_JOB = "test:freebsd:2"
     local RUNNING = "running"
     local PASSED = "passed"
     local FAILED = "failed"
@@ -3319,6 +3321,215 @@ if has_jj then
                 { LAND_TRUNK = LAND_TRUNK_KEEP }
             )
             eq(code, 0, out)
+        end)
+    end)
+
+    local SETUP_FAILED = "setup_failed"
+    local RERUN = "rerun"
+    local BISECT = "bisect"
+    local FAILED_STEP = '{"step":1,"state":"failed","exit_code":100}'
+    local ENDINGS = {
+        setup = `"cause":"{SETUP_FAILED}","steps":[]`,
+        step = `"cause":null,"steps":[{FAILED_STEP}]`,
+        cause_and_step = `"cause":"{SETUP_FAILED}","steps":[{FAILED_STEP}]`,
+        no_cause_no_step = '"cause":null,"steps":[]',
+    }
+
+    ---Write the record `ci ps r7 --json` prints, with one failed job ending the given way.
+    local function set_failure(stubs, how)
+        local ended = ENDINGS[how]
+        local failed = `\{"job":"{LATE_JOB}","state":"failed",{ended},"started_at":1}`
+        local passed = `\{"job":"{EARLY_JOB}","state":"passed","cause":null,"started_at":1}`
+        local record = `\{"run":"r7","status":"failed","jobs":[{passed},{failed}]}`
+        assert(fs.write(stubs .. "/run.json", record), "write failed")
+    end
+
+    ---Write one listed run with its follow link and the state of each job it holds.
+    local function listed_run(id, commit, status, follow, jobs)
+        local states = {}
+        for i, job in ipairs(jobs) do
+            states[i] = `\{"job":"{job[1]}","state":"{job[2]}"}`
+        end
+        return `\{"run":"{id}","commit":"{commit}","status":"{status}","follow":{follow},`
+            .. `"jobs":[{table.concat(states, ",")}]}`
+    end
+
+    ---Put the listed runs in the pipeline's run list, newest first.
+    local function set_listed(stubs, runs)
+        assert(fs.write(stubs .. "/runs.json", `\{"runs":[{table.concat(runs, ",")}]}`))
+    end
+
+    ---Make the failed run r7 at trunk, with one passed and one failed job.
+    local function red_run(project)
+        local trunk = jj(project.root, "log", "-r", "master", "--no-graph", "-T", "commit_id")
+        local failed = listed_run("r7", trunk, FAILED, "null", {
+            { EARLY_JOB, "passed" },
+            { LATE_JOB, "failed" },
+        })
+        return trunk, failed
+    end
+
+    test("with freeze_on_red, a same-commit rerun of the failed jobs lifts the stop", function()
+        with_trigger_ci(nil, function(stubs: string)
+            -- Rerun the failed job at the same commit and pass it
+            local project = jj_project(FREEZE_SETTING)
+            local id = verified_card(project)
+            local trunk, failed = red_run(project)
+            local rerun = `\{"run":"r7","kind":"{RERUN}","cause":"a setup failure"}`
+            set_listed(
+                stubs,
+                { listed_run("r8", trunk, PASSED, rerun, { { LATE_JOB, "passed" } }), failed }
+            )
+            set_failure(stubs, "setup")
+
+            -- Expect the land to go on
+            local out, code = dev(
+                project,
+                { "board", "land", id },
+                { LAND_TRUNK = LAND_TRUNK_KEEP }
+            )
+            eq(code, 0, out)
+        end)
+    end)
+
+    ---Pass the failed job in a same-commit rerun and refuse the land, naming the red run.
+    ---
+    ---The record of r7 ends its failed job the given way, and none is written for nil.
+    local function refuses_after_rerun(how, failed_states)
+        with_trigger_ci(nil, function(stubs: string)
+            local project = jj_project(FREEZE_SETTING)
+            local id = verified_card(project)
+            local trunk = jj(project.root, "log", "-r", "master", "--no-graph", "-T", "commit_id")
+            local failed = listed_run("r7", trunk, FAILED, "null", failed_states)
+            local rerun = `\{"run":"r7","kind":"{RERUN}","cause":"a setup failure"}`
+            local passes = { { EARLY_JOB, "passed" }, { LATE_JOB, "passed" } }
+            set_listed(stubs, { listed_run("r8", trunk, PASSED, rerun, passes), failed })
+            if how then
+                set_failure(stubs, how)
+            end
+            refused(project, id, {
+                "Trunk is red and `freeze_on_red` is set",
+                "platforms pipeline's run r7 failed at " .. trunk:sub(1, 8),
+            })
+        end)
+    end
+
+    local ONE_FAILED = { { EARLY_JOB, "passed" }, { LATE_JOB, "failed" } }
+
+    test(
+        "with freeze_on_red, a rerun that passes a job that failed in a step keeps the stop",
+        function()
+            refuses_after_rerun("step", ONE_FAILED)
+        end
+    )
+
+    test(
+        "with freeze_on_red, a rerun keeps the stop unless the cause is set and no step ran",
+        function()
+            refuses_after_rerun("cause_and_step", ONE_FAILED)
+            refuses_after_rerun("no_cause_no_step", ONE_FAILED)
+        end
+    )
+
+    test("with freeze_on_red, a rerun keeps the stop when ci cannot read the failed run", function()
+        refuses_after_rerun(nil, ONE_FAILED)
+    end)
+
+    test("with freeze_on_red, a rerun keeps the stop for a run with an interrupted job", function()
+        refuses_after_rerun("setup", { { EARLY_JOB, "interrupted" }, { LATE_JOB, "failed" } })
+    end)
+
+    test("with freeze_on_red, a rerun of a rerun lifts the stop once every job passed", function()
+        with_trigger_ci(nil, function(stubs: string)
+            -- Fail both jobs, pass one in the first rerun and the other in the second
+            local project = jj_project(FREEZE_SETTING)
+            local id = verified_card(project)
+            local trunk = jj(project.root, "log", "-r", "master", "--no-graph", "-T", "commit_id")
+            local failed = listed_run("r7", trunk, FAILED, "null", {
+                { EARLY_JOB, "failed" },
+                { LATE_JOB, "failed" },
+            })
+            local first = listed_run("r8", trunk, FAILED, `\{"run":"r7","kind":"{RERUN}"}`, {
+                { EARLY_JOB, "passed" },
+                { LATE_JOB, "failed" },
+            })
+            local second = listed_run("r9", trunk, PASSED, `\{"run":"r8","kind":"{RERUN}"}`, {
+                { LATE_JOB, "passed" },
+            })
+            set_listed(stubs, { second, first, failed })
+            local setup = ENDINGS.setup .. ',"started_at":1'
+            local record = `\{"run":"r7","status":"failed","jobs":[`
+                .. `\{"job":"{EARLY_JOB}","state":"failed",{setup}},`
+                .. `\{"job":"{LATE_JOB}","state":"failed",{setup}}]}`
+            assert(fs.write(stubs .. "/run.json", record), "write failed")
+            local out, code = dev(
+                project,
+                { "board", "land", id },
+                { LAND_TRUNK = LAND_TRUNK_KEEP }
+            )
+            eq(code, 0, out)
+        end)
+    end)
+
+    test("with freeze_on_red, a rerun that passes only some failed jobs keeps the stop", function()
+        with_trigger_ci(nil, function(stubs: string)
+            -- Fail both jobs and pass only one of them in the rerun
+            local project = jj_project(FREEZE_SETTING)
+            local id = verified_card(project)
+            local trunk = jj(project.root, "log", "-r", "master", "--no-graph", "-T", "commit_id")
+            local failed = listed_run("r7", trunk, FAILED, "null", {
+                { EARLY_JOB, "failed" },
+                { LATE_JOB, "failed" },
+            })
+            local rerun = `\{"run":"r7","kind":"{RERUN}"}`
+            local partial = listed_run("r8", trunk, FAILED, rerun, {
+                { EARLY_JOB, "passed" },
+                { LATE_JOB, "failed" },
+            })
+            set_listed(stubs, { partial, failed })
+
+            -- Refuse naming the red run
+            refused(project, id, {
+                "Trunk is red and `freeze_on_red` is set",
+                "platforms pipeline's run r7 failed at " .. trunk:sub(1, 8),
+            })
+        end)
+    end)
+
+    test("with freeze_on_red, a bisect probe that passes the failed job keeps the stop", function()
+        with_trigger_ci(nil, function(stubs: string)
+            -- Pass the failed job in a bisect probe at the same commit
+            local project = jj_project(FREEZE_SETTING)
+            local id = verified_card(project)
+            local trunk, failed = red_run(project)
+            local probe = `\{"run":"r7","kind":"{BISECT}","cause":null}`
+            set_listed(
+                stubs,
+                { listed_run("r8", trunk, PASSED, probe, { { LATE_JOB, "passed" } }), failed }
+            )
+            refused(project, id, {
+                "Trunk is red and `freeze_on_red` is set",
+                "platforms pipeline's run r7 failed at " .. trunk:sub(1, 8),
+            })
+        end)
+    end)
+
+    test("with freeze_on_red, a rerun at another commit keeps the stop", function()
+        with_trigger_ci(nil, function(stubs: string)
+            -- Pass the failed job in a rerun that tested the commit before trunk
+            local project = jj_project(FREEZE_SETTING)
+            local id = verified_card(project)
+            local trunk, failed = red_run(project)
+            local older = string.rep("a", #trunk)
+            local rerun = `\{"run":"r7","kind":"{RERUN}","cause":"a setup failure"}`
+            set_listed(
+                stubs,
+                { listed_run("r8", older, PASSED, rerun, { { LATE_JOB, "passed" } }), failed }
+            )
+            refused(project, id, {
+                "Trunk is red and `freeze_on_red` is set",
+                "platforms pipeline's run r7 failed at " .. trunk:sub(1, 8),
+            })
         end)
     end)
 
