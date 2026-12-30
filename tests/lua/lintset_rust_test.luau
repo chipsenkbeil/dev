@@ -4,6 +4,8 @@ local testing = require("@dev/testing")
 local test, eq, ok = testing.test, testing.eq, testing.ok
 local fs = require("@dev/fs")
 local os = require("@dev/os")
+local lintset = require("@dev/lintset")
+local rust = require("@dev/lintset/rust")
 local support = require("./support")
 
 local SKIPS = {
@@ -429,4 +431,162 @@ test("a table that holds a word twice does not load", function()
         contains(out, `The word {case.word} names`)
         ok(not out:find("These checks failed", 1, true), out)
     end
+end)
+
+test("only clippy is heavy in the rust set", function()
+    -- Collect the words of the heavy checks, and find cargo deny
+    local heavy, deny = {}, nil
+    for _, check in ipairs(rust.checks()) do
+        if lintset.is_heavy(check) then
+            heavy[#heavy + 1] = check.word
+        end
+        if check.word == "deny" then
+            deny = check
+        end
+    end
+
+    -- Expect clippy and its release run to be the only heavy checks, and cargo deny light
+    eq(heavy, { "cargo-clippy", "cargo-clippy-release" })
+    eq(lintset.is_heavy(deny), false)
+    eq(deny.needs[2].binary, "cargo-deny")
+end)
+
+test("the checks that search with rg declare it as a tool they need", function()
+    -- Gather the tools each check names, by word
+    local tools = {}
+    for _, check in ipairs(rust.checks()) do
+        tools[check.word] = {}
+        for _, need in ipairs(check.needs or {}) do
+            table.insert(tools[check.word], need.binary)
+        end
+    end
+
+    -- Expect the checks that start rg, yq or ast-grep to say so
+    for _, word in ipairs({ "derive-order", "getters", "doc-headings", "unsafe" }) do
+        ok(table.find(tools[word], "rg"), `{word} lacks rg`)
+    end
+    ok(table.find(tools.unsafe, "yq"), "unsafe lacks yq")
+    ok(table.find(tools.manifests, "yq"), "manifests lacks yq")
+    ok(table.find(tools["luau-annotations"], "rg"), "luau-annotations lacks rg")
+    ok(table.find(tools["ast-grep-scan"], "ast-grep"), "ast-grep-scan lacks ast-grep")
+    ok(table.find(tools["ast-grep-test"], "ast-grep"), "ast-grep-test lacks ast-grep")
+end)
+
+local NEEDY_MODULE = lines(
+    "--!strict",
+    "return {",
+    "    {",
+    '        word = "mine-one",',
+    '        category = "mine",',
+    '        needs = { { binary = "dev-no-such-tool", hint = "Install it from nowhere." } },',
+    "        run = function(lint: any, ctx: any)",
+    '            lint:step("mine one ran")',
+    "        end,",
+    "    },",
+    "}",
+    ""
+)
+
+local function needy_run(ci: string): (string, number?)
+    local root = failing_root({ [".dev/project/lint.luau"] = NEEDY_MODULE })
+    local out, code = support.dev(root, { "lint", "--only", "mine-one" }, { env = { CI = ci } })
+    fs.remove(root, { recursive = true })
+    return out, code
+end
+
+local function applies_to(word: string, files: { string }, report: string?): boolean
+    local state = {
+        lint = {
+            report = report,
+            dev_lua = function()
+                return files
+            end,
+        },
+    }
+    for _, check in ipairs(rust.checks()) do
+        if check.word == word then
+            return check.applies(state)
+        end
+    end
+    error(`no check {word}`)
+end
+
+test("stylua and luau-analyze apply only when the repo holds the .dev Lua they read", function()
+    -- Expect neither check to apply with no .dev Lua, and stylua alone with a .lua file
+    eq(applies_to("stylua", {}), false)
+    eq(applies_to("luau-analyze", {}), false)
+    eq(applies_to("stylua", { ".dev/a.lua" }), true)
+    eq(applies_to("luau-analyze", { ".dev/a.lua" }), false)
+
+    -- Expect both with a .luau file, and no analysis in a report run
+    eq(applies_to("stylua", { ".dev/a.luau" }), true)
+    eq(applies_to("luau-analyze", { ".dev/a.luau" }), true)
+    eq(applies_to("luau-analyze", { ".dev/a.luau" }, "report.toml"), false)
+end)
+
+local function ci_stylua_run(ignore: string?): (string, number?)
+    -- Put only rg on the path, so the file listing works and stylua is missing
+    local files = if ignore then { [".dev/lint-ignore"] = ignore } else {}
+    local root = failing_root(files)
+    assert(fs.symlink(assert(os.which("rg")), `{root}/bin/rg`))
+    local env = { CI = "1", PATH = `{root}/bin` }
+    local args = { "lint", "--only", "stylua", "--only", "luau-analyze" }
+    local out, code = support.dev(root, args, { env = env })
+    fs.remove(root, { recursive = true })
+    return out, code
+end
+
+test("on ci a repo with no .dev Lua and no stylua on the path passes", function()
+    -- Hide the project's own .dev Lua and expect neither tool to be asked for
+    local out, code = ci_stylua_run(".dev/commands/**\n")
+
+    eq(code, 0)
+    ok(not out:find("not found", 1, true), out)
+end)
+
+test("on ci a repo with .dev Lua and no stylua on the path fails naming stylua", function()
+    -- Leave the project's own .dev Lua visible, which stylua must then check
+    local out, code = ci_stylua_run(nil)
+
+    eq(code, 1)
+    contains(out, "Tool stylua not found. The stylua check cannot run.")
+end)
+
+test("off ci a selected check with a missing tool goes to ci and does not run", function()
+    local out, code = needy_run("")
+
+    eq(code, 0)
+    contains(out, "Tool dev-no-such-tool not found. The mine-one check goes to ci.")
+    contains(out, "Install it from nowhere.")
+    ok(not out:find("mine one ran", 1, true), out)
+end)
+
+test("on ci a selected check with a missing tool fails and names the tool", function()
+    local out, code = needy_run("1")
+
+    eq(code, 1)
+    contains(out, "Tool dev-no-such-tool not found. The mine-one check cannot run.")
+    contains(out, "These checks failed: mine-one.")
+    ok(not out:find("mine one ran", 1, true), out)
+end)
+
+test("a project function is read as one heavy check", function()
+    local checks = rust.project_checks(function() end)
+    eq(#checks, 1)
+    eq(checks[1].word, "hook")
+    eq(checks[1].category, "project")
+    eq(lintset.is_heavy(checks[1]), true)
+end)
+
+test("a project list keeps the weight, tools and caller mark of each check", function()
+    local need = { binary = "rg", hint = "Install rg." }
+    local checks = rust.project_checks({
+        { word = "one", category = "mine", run = function() end, needs = { need }, here = true },
+        { word = "two", category = "mine", run = function() end, heavy = true },
+    })
+    eq(lintset.is_heavy(checks[1]), false)
+    eq(lintset.is_here(checks[1]), true)
+    eq(checks[1].needs, { need })
+    eq(lintset.is_heavy(checks[2]), true)
+    eq(lintset.is_here(checks[2]), false)
 end)

@@ -976,17 +976,24 @@ local function check_fmt(state: State)
     end
 end
 
+local function has_dev_lua(state: State): boolean
+    return #state.lint:dev_lua() > 0
+end
+
+local function has_dev_luau(state: State): boolean
+    local _, luau = lintset.split_lua(state.lint:dev_lua())
+    return #luau > 0 and state.lint.report == nil
+end
+
 local function check_stylua(state: State)
     local lint = state.lint
-    local dev_lua = lint:dev_lua()
-    if
-        #dev_lua > 0
-        and lint:have("stylua", "Install stylua and put it on PATH.")
-        and stylua_is_pinned(state)
-    then
+    if stylua_is_pinned(state) then
         lint:check(
             "stylua",
-            lintset.with_files({ "stylua", "--check", "--config-path", "stylua.toml" }, dev_lua)
+            lintset.with_files(
+                { "stylua", "--check", "--config-path", "stylua.toml" },
+                lint:dev_lua()
+            )
         )
     end
 end
@@ -1019,59 +1026,39 @@ local function check_clippy_release(state: State)
 end
 
 local function check_ast_grep_scan(state: State)
-    local lint = state.lint
-    if lint:have("ast-grep", "Install ast-grep and put it on PATH.", "ast-grep scan") then
-        if #state.rs_files > 0 then
-            local scan = { "ast-grep", "scan", "--config", "sgconfig.yml" }
-            lint:check("ast-grep scan", lintset.with_files(scan, state.rs_files))
-        end
+    if #state.rs_files > 0 then
+        local scan = { "ast-grep", "scan", "--config", "sgconfig.yml" }
+        state.lint:check("ast-grep scan", lintset.with_files(scan, state.rs_files))
     end
 end
 
 local function check_ast_grep_test(state: State)
-    local lint = state.lint
-    if lint:have("ast-grep", "Install ast-grep and put it on PATH.", "ast-grep test") then
-        lint:check("ast-grep test", { "ast-grep", "test", "--config", "sgconfig.yml" })
-    end
+    state.lint:check("ast-grep test", { "ast-grep", "test", "--config", "sgconfig.yml" })
 end
 
 local function check_sort(state: State)
-    local lint = state.lint
-    if lint:have("cargo-sort", "Install cargo-sort and put it on PATH.", "cargo sort") then
-        lint:check("cargo sort", { "cargo", "sort", "--check", "--workspace" })
-    end
+    state.lint:check("cargo sort", { "cargo", "sort", "--check", "--workspace" })
 end
 
 local function check_deny(state: State)
     -- Check the dependencies with cargo deny, fetching its data first with retries
-    local lint = state.lint
-    if lint:have("cargo-deny", "Install cargo-deny and put it on PATH.", "cargo deny") then
-        local fetched = true
-        if os.getenv("CARGO_NET_OFFLINE") ~= "true" then
-            fetched = fetch_deny_data(state)
-        end
-        if fetched then
-            local check = { "cargo", "deny", "--offline", "check", "-W", "unmaintained" }
-            lint:check("cargo deny", check)
-        end
+    local fetched = true
+    if os.getenv("CARGO_NET_OFFLINE") ~= "true" then
+        fetched = fetch_deny_data(state)
+    end
+    if fetched then
+        local check = { "cargo", "deny", "--offline", "check", "-W", "unmaintained" }
+        state.lint:check("cargo deny", check)
     end
 end
 
 local function check_manifests(state: State)
     local lint = state.lint
-    if lint:have("yq", "Install yq and put it on PATH.", "manifests") then
-        local manifests = lint:files({ "Cargo.toml" })
-        table.sort(manifests)
-        lint:step("manifests")
-        for _, manifest in ipairs(manifests) do
-            check_manifest(state, manifest)
-        end
-    end
-end
-
-local function check_derive(state: State)
-    if state.lint:have("rg", "Install rg and put it on PATH.", "derive order") then
-        check_derive_order(state)
+    local manifests = lint:files({ "Cargo.toml" })
+    table.sort(manifests)
+    lint:step("manifests")
+    for _, manifest in ipairs(manifests) do
+        check_manifest(state, manifest)
     end
 end
 
@@ -1109,25 +1096,21 @@ local function check_comment_runs(state: State)
 end
 
 local function check_getters(state: State)
-    if state.lint:have("rg", "Install rg and put it on PATH.", "getters") then
-        pattern(
-            state,
-            "getters",
-            [[^\s*pub(\([^)]*\))?\s+(const\s+|async\s+|unsafe\s+)*fn\s+get_]],
-            "pub fn get_ names an accessor with a verb, name it after the noun"
-        )
-    end
+    pattern(
+        state,
+        "getters",
+        [[^\s*pub(\([^)]*\))?\s+(const\s+|async\s+|unsafe\s+)*fn\s+get_]],
+        "pub fn get_ names an accessor with a verb, name it after the noun"
+    )
 end
 
 local function check_doc_headings(state: State)
-    if state.lint:have("rg", "Install rg and put it on PATH.", "doc headings") then
-        pattern(
-            state,
-            "doc headings",
-            [[^\s*//[/!]\s*##+\s]],
-            "a doc comment heading below h1, use a single # section"
-        )
-    end
+    pattern(
+        state,
+        "doc headings",
+        [[^\s*//[/!]\s*##+\s]],
+        "a doc comment heading below h1, use a single # section"
+    )
 end
 
 local function check_comment_spacing(state: State)
@@ -1141,16 +1124,6 @@ local function check_comment_spacing(state: State)
         else
             lint:comment_spacing(file, "#")
         end
-    end
-end
-
-local function check_unsafe_code(state: State)
-    local lint = state.lint
-    if
-        lint:have("rg", "Install rg and put it on PATH.", "unsafe")
-        and lint:have("yq", "Install yq and put it on PATH.", "unsafe")
-    then
-        check_unsafe(state)
     end
 end
 
@@ -1170,14 +1143,12 @@ end
 
 local function check_luau_annotations(state: State)
     local lint = state.lint
-    if lint:have("rg", "Install rg and put it on PATH.", "luau annotations") then
-        lint:step("luau annotations")
-        for _, hit in ipairs(lint:grep(ANNOTATION, state_luau(state))) do
-            lint:fail(
-                "luau annotations",
-                `{hit.file}:{hit.line}: a ---@ type line in a .luau file, write a type alias`
-            )
-        end
+    lint:step("luau annotations")
+    for _, hit in ipairs(lint:grep(ANNOTATION, state_luau(state))) do
+        lint:fail(
+            "luau annotations",
+            `{hit.file}:{hit.line}: a ---@ type line in a .luau file, write a type alias`
+        )
     end
 end
 
@@ -1208,13 +1179,14 @@ local function project_checks(module: lintset.LintModule?): { lintset.Check<Stat
         return {}
     end
 
-    -- Run a module that returns a function as one check
+    -- Run a module that returns a function as one heavy check, since its cost is unknown
     if typeof(module) == "function" then
         local run = module :: lintset.LintProject
         return {
             {
                 word = HOOK_WORD,
                 category = HOOK_CATEGORY,
+                heavy = true,
                 run = function(state: State)
                     run_project(state, HOOK_NAME, run)
                 end,
@@ -1228,6 +1200,9 @@ local function project_checks(module: lintset.LintModule?): { lintset.Check<Stat
         checks[#checks + 1] = {
             word = entry.word,
             category = entry.category,
+            needs = entry.needs,
+            heavy = entry.heavy,
+            here = entry.here,
             run = function(state: State)
                 run_project(state, entry.word, entry.run)
             end,
@@ -1236,28 +1211,92 @@ local function project_checks(module: lintset.LintModule?): { lintset.Check<Stat
     return checks
 end
 
+---The cargo tool, which the fmt, clippy, sort and deny checks start.
+local NEED_CARGO: lintset.Need = { binary = "cargo", hint = "Install Rust with rustup." }
+
+---The stylua tool, which the stylua check starts.
+local NEED_STYLUA: lintset.Need = { binary = "stylua", hint = "Install stylua and put it on PATH." }
+
+---The luau-analyze tool, which the luau-analyze check starts.
+local NEED_ANALYZE: lintset.Need =
+    { binary = "luau-analyze", hint = "Install luau and put it on PATH." }
+
+---The ast-grep tool, which the ast-grep scan and test checks start.
+local NEED_AST_GREP: lintset.Need =
+    { binary = "ast-grep", hint = "Install ast-grep and put it on PATH." }
+
+---The cargo-sort tool, which the sort check starts.
+local NEED_SORT: lintset.Need =
+    { binary = "cargo-sort", hint = "Install cargo-sort and put it on PATH." }
+
+---The cargo-deny tool, which the deny check starts.
+local NEED_DENY: lintset.Need =
+    { binary = "cargo-deny", hint = "Install cargo-deny and put it on PATH." }
+
+---The rg tool, which every check that searches the sources starts.
+local NEED_RG: lintset.Need = { binary = "rg", hint = "Install rg and put it on PATH." }
+
+---The yq tool, which the manifests and unsafe checks start.
+local NEED_YQ: lintset.Need = { binary = "yq", hint = "Install yq and put it on PATH." }
+
 ---The checks of the Rust set in the order they run, each with its word and its category.
+---
+---Only clippy is heavy, since it builds the crate, and a check without `needs` starts no tool.
 local CHECKS: { lintset.Check<State> } = {
-    { word = "fmt", category = "tools", run = check_fmt },
-    { word = "stylua", category = "tools", run = check_stylua },
-    { word = "luau-analyze", category = "tools", run = check_luau_analyze },
-    { word = "cargo-clippy", category = "clippy", run = check_clippy },
-    { word = "cargo-clippy-release", category = "clippy", run = check_clippy_release },
-    { word = "ast-grep-scan", category = "ast-grep", run = check_ast_grep_scan },
-    { word = "ast-grep-test", category = "ast-grep", run = check_ast_grep_test },
+    { word = "fmt", category = "tools", run = check_fmt, needs = { NEED_CARGO } },
+    {
+        word = "stylua",
+        category = "tools",
+        run = check_stylua,
+        applies = has_dev_lua,
+        needs = { NEED_STYLUA },
+    },
+    {
+        word = "luau-analyze",
+        category = "tools",
+        run = check_luau_analyze,
+        applies = has_dev_luau,
+        needs = { NEED_ANALYZE },
+    },
+    {
+        word = "cargo-clippy",
+        category = "clippy",
+        run = check_clippy,
+        needs = { NEED_CARGO },
+        heavy = true,
+    },
+    {
+        word = "cargo-clippy-release",
+        category = "clippy",
+        run = check_clippy_release,
+        needs = { NEED_CARGO },
+        heavy = true,
+    },
+    {
+        word = "ast-grep-scan",
+        category = "ast-grep",
+        run = check_ast_grep_scan,
+        needs = { NEED_AST_GREP },
+    },
+    {
+        word = "ast-grep-test",
+        category = "ast-grep",
+        run = check_ast_grep_test,
+        needs = { NEED_AST_GREP },
+    },
     { word = "ast-grep-rule-ids", category = "ast-grep", run = check_rule_test_ids },
-    { word = "sort", category = "tools", run = check_sort },
-    { word = "deny", category = "tools", run = check_deny },
-    { word = "manifests", category = "rust", run = check_manifests },
-    { word = "derive-order", category = "rust", run = check_derive },
+    { word = "sort", category = "tools", run = check_sort, needs = { NEED_CARGO, NEED_SORT } },
+    { word = "deny", category = "tools", run = check_deny, needs = { NEED_CARGO, NEED_DENY } },
+    { word = "manifests", category = "rust", run = check_manifests, needs = { NEED_YQ } },
+    { word = "derive-order", category = "rust", run = check_derive_order, needs = { NEED_RG } },
     { word = "module-docs", category = "rust", run = check_module_docs_all },
     { word = "cfg-imports", category = "rust", run = check_cfg_imports_all },
     { word = "comment-periods", category = "comments", run = check_comment_periods },
     { word = "comment-runs", category = "comments", run = check_comment_runs },
-    { word = "getters", category = "rust", run = check_getters },
-    { word = "doc-headings", category = "rust", run = check_doc_headings },
+    { word = "getters", category = "rust", run = check_getters, needs = { NEED_RG } },
+    { word = "doc-headings", category = "rust", run = check_doc_headings, needs = { NEED_RG } },
     { word = "comment-spacing", category = "comments", run = check_comment_spacing },
-    { word = "unsafe", category = "rust", run = check_unsafe_code },
+    { word = "unsafe", category = "rust", run = check_unsafe, needs = { NEED_RG, NEED_YQ } },
     { word = "stanza-headers", category = "comments", run = check_stanza_headers },
     { word = "strict-directive", category = "lua", run = check_strict },
     { word = "luau-param-docs", category = "lua", run = check_luau_param_docs },
@@ -1267,7 +1306,12 @@ local CHECKS: { lintset.Check<State> } = {
     { word = "luau-summary", category = "lua", run = check_luau_summary },
     { word = "luau-summaries", category = "lua", run = check_luau_summaries },
     { word = "require-names", category = "lua", run = check_require_names },
-    { word = "luau-annotations", category = "lua", run = check_luau_annotations },
+    {
+        word = "luau-annotations",
+        category = "lua",
+        run = check_luau_annotations,
+        needs = { NEED_RG },
+    },
     { word = "standalone-shell", category = "shell", run = check_standalone },
 }
 
@@ -1292,8 +1336,20 @@ local function run_lint(
         root = ctx.root,
         rs_files = lint:files({ "*.rs" }),
     }
+    local ci = lintset.on_ci()
     for _, check in ipairs(picked) do
-        check.run(state)
+        if check.applies and not check.applies(state) then
+            continue
+        end
+        local gap, line = lintset.tool_gap(check, ci)
+        if gap == "run" then
+            check.run(state)
+        elseif gap == "fail" then
+            lint:step(check.word)
+            lint:fail(check.word, line or "A tool is missing.")
+        else
+            command.note(line or "A tool is missing.")
+        end
     end
 
     -- Print the failed checks and give the exit code
@@ -1703,6 +1759,19 @@ local function build(spec: { [string]: unknown }, overrides: Overrides?): comman
 end
 
 local M = {}
+
+---List the checks of the Rust set in the order they run.
+---@return the table that `--only` and `--skip` select from, before a project adds its checks
+function M.checks(): { lintset.Check<State> }
+    return table.clone(CHECKS)
+end
+
+---Turn what a project lint module returns into checks of the table.
+---@param module the function or list of checks the module returned, nil for no module
+---@return the checks to add after the table
+function M.project_checks(module: lintset.LintModule?): { lintset.Check<State> }
+    return project_checks(module)
+end
 
 ---Build the `dev lint` command of a Rust workspace.
 ---@param overrides spec fields that replace the template's, none when nil

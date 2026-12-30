@@ -86,6 +86,14 @@ export type LintProjectCtx = {
     verbose: number,
 }
 
+---One tool a check starts, with the sentence that says how to get it, as `Lint.have` takes them.
+export type Need = {
+    ---the program looked up on the path
+    binary: string,
+    ---the sentence that says how to get the program
+    hint: string,
+}
+
 ---One check of a lint set, which `--only` and `--skip` select by its word or its category.
 export type Check<S> = {
     ---the word that names this check alone
@@ -94,7 +102,18 @@ export type Check<S> = {
     category: string,
     ---runs the check on the state of the lint run
     run: (state: S) -> (),
+    ---says whether the check has anything to run on, nil for a check that always does
+    applies: ((state: S) -> boolean)?,
+    ---the tools the check starts, nil for a check that needs no tool check
+    needs: { Need }?,
+    ---true for a check marked too costly to run where the caller is, light when not true
+    heavy: boolean?,
+    ---true for a check that reads history or machine state, so it runs where the caller is
+    here: boolean?,
 }
+
+---What a run does with a check once it knows whether the tools of the check are here.
+export type Gap = "run" | "ci" | "skip" | "fail"
 
 ---Name the function `.dev/project/lint.luau` returns.
 export type LintProject = (lint: Lint, ctx: LintProjectCtx) -> ()
@@ -107,6 +126,12 @@ export type ProjectCheck = {
     category: string,
     ---runs the check, and a raise from it fails the check
     run: LintProject,
+    ---the tools the check starts, nil for a check that needs no tool check
+    needs: { Need }?,
+    ---true for a check marked too costly to run where the caller is
+    heavy: boolean?,
+    ---true for a check that must run where the caller is
+    here: boolean?,
 }
 
 ---Name what `.dev/project/lint.luau` returns, one function or a list of checks.
@@ -1013,6 +1038,31 @@ local function project_check(index: number, entry: unknown): ProjectCheck
             error(`The word {given} must be lowercase letters, digits and hyphens.`, 0)
         end
     end
+
+    -- Refuse a weight mark, a caller mark or a tool list of the wrong shape
+    for _, mark in ipairs({ "heavy", "here" }) do
+        local value = fields[mark]
+        if value ~= nil and type(value) ~= "boolean" then
+            error(`Check {index} of {LINT_MODULE_FILE} must give {mark} as true or false.`, 0)
+        end
+    end
+    local needs = fields.needs
+    if needs ~= nil then
+        local shape = `Check {index} of {LINT_MODULE_FILE} must give needs as a list of tables`
+            .. " with a binary and a hint."
+        if type(needs) ~= "table" then
+            error(shape, 0)
+        end
+        for _, need in ipairs(needs :: { unknown }) do
+            local entry: { [string]: unknown } = {}
+            if type(need) == "table" then
+                entry = need :: { [string]: unknown }
+            end
+            if type(entry.binary) ~= "string" or type(entry.hint) ~= "string" then
+                error(shape, 0)
+            end
+        end
+    end
     return fields :: any
 end
 
@@ -1095,6 +1145,59 @@ function M.check_words<S>(checks: { Check<S> }): { string }
         end
     end
     return words
+end
+
+---Say whether this run is a ci run, which the `CI` variable marks.
+---@return true when `CI` is set and not empty
+function M.on_ci(): boolean
+    local ci = os.getenv("CI")
+    return ci ~= nil and ci ~= ""
+end
+
+---Say whether a check is heavy, which it is only when it declares `heavy = true`.
+---@param check the check, whatever its tool list holds
+---@return true for a heavy check, false for a light one
+function M.is_heavy<S>(check: Check<S>): boolean
+    return check.heavy == true
+end
+
+---Say whether a check is bound to the caller, which it is only when it declares `here = true`.
+---@param check the check
+---@return true for a check that reads history or machine state
+function M.is_here<S>(check: Check<S>): boolean
+    return check.here == true
+end
+
+---Find the first tool of a check that is not on the path here.
+---@param check the check, which needs no tool when it lists none
+---@return the missing tool, nil when every tool is here or the check lists none
+function M.missing_need<S>(check: Check<S>): Need?
+    for _, need in ipairs(check.needs or {}) do
+        if not os.which(need.binary) then
+            return need
+        end
+    end
+    return nil
+end
+
+---Decide what a run does with a check, from the tools it needs and where the run is.
+---
+---Off ci a check whose tool is missing goes to ci, or is skipped when it is bound to the caller.
+---On ci it fails, because ci never skips a check.
+---@param check the check that was selected
+---@param ci whether this run is a ci run
+---@return what to do, with the line that names the tool and how to get it unless it is `run`
+function M.tool_gap<S>(check: Check<S>, ci: boolean): (Gap, string?)
+    local need = M.missing_need(check)
+    if need == nil then
+        return "run", nil
+    end
+    local outcome: Gap = if ci then "fail" elseif M.is_here(check) then "skip" else "ci"
+    local what = if ci
+        then "cannot run. CI never skips a check."
+        elseif outcome == "skip" then "is skipped."
+        else "goes to ci."
+    return outcome, `Tool {need.binary} not found. The {check.word} check {what} {need.hint}`
 end
 
 ---Pick the checks that `--only` and `--skip` select.
@@ -1249,8 +1352,7 @@ end
 ---@param hint the sentence that says how to get it
 ---@param name the check it would have run
 function LintImpl.missing(self: Lint, binary: string, hint: string, name: string)
-    local ci = os.getenv("CI")
-    local strict = ci ~= nil and ci ~= ""
+    local strict = M.on_ci()
     local outcome = if strict then "cannot run. CI never skips a check." else "is skipped."
     local text = `Tool {binary} not found. The {name} check {outcome} {hint}`
     if strict then

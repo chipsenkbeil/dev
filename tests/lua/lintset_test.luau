@@ -2116,3 +2116,119 @@ test(
         )
     end
 )
+
+local MISSING_TOOL = { binary = "dev-no-such-tool", hint = "Install it from nowhere." }
+
+local function tooled(fields)
+    local check = { word = "mine", category = "tools", run = function() end }
+    for key, value in pairs(fields) do
+        check[key] = value
+    end
+    return check
+end
+
+test("a check without a needs list runs with no tool check", function()
+    local bare = tooled({})
+    local off, off_line = lintset.tool_gap(bare, false)
+    eq(off, "run")
+    eq(off_line, nil)
+    local on, on_line = lintset.tool_gap(bare, true)
+    eq(on, "run")
+    eq(on_line, nil)
+    eq(lintset.tool_gap(tooled({ needs = {} }), true), "run")
+    eq(
+        lintset.tool_gap(tooled({ needs = { { binary = "sh", hint = "Install sh." } } }), false),
+        "run"
+    )
+end)
+
+test("a check is heavy only when it declares heavy", function()
+    -- Expect a tool list to decide no weight, whichever way it goes
+    eq(lintset.is_heavy(tooled({})), false)
+    eq(lintset.is_heavy(tooled({ needs = { MISSING_TOOL } })), false)
+    eq(lintset.is_heavy(tooled({ needs = {} })), false)
+
+    -- Expect only the mark to make a check heavy
+    eq(lintset.is_heavy(tooled({ heavy = true })), true)
+    eq(lintset.is_heavy(tooled({ heavy = false, needs = { MISSING_TOOL } })), false)
+end)
+
+test("a light check with a missing tool goes to ci", function()
+    -- Expect a light check, and a heavy one, to go to ci off ci with a line naming the tool
+    for _, fields in ipairs({
+        { needs = { MISSING_TOOL } },
+        { needs = { MISSING_TOOL }, heavy = true },
+    }) do
+        local gap, line = lintset.tool_gap(tooled(fields), false)
+        eq(gap, "ci")
+        eq(
+            line,
+            "Tool dev-no-such-tool not found. The mine check goes to ci. Install it from nowhere."
+        )
+    end
+
+    -- Expect a check bound to the caller to be skipped, since ci cannot run it for the caller
+    local skipped, skipped_line =
+        lintset.tool_gap(tooled({ needs = { MISSING_TOOL }, here = true }), false)
+    eq(skipped, "skip")
+    ok(skipped_line:find("The mine check is skipped.", 1, true), skipped_line)
+
+    -- Expect a selected check on ci to fail and name the tool, a bound one included
+    local failed, failed_line = lintset.tool_gap(tooled({ needs = { MISSING_TOOL } }), true)
+    eq(failed, "fail")
+    ok(failed_line:find("Tool dev-no-such-tool not found.", 1, true), failed_line)
+    ok(failed_line:find("CI never skips a check.", 1, true), failed_line)
+    local bound = lintset.tool_gap(tooled({ needs = { MISSING_TOOL }, here = true }), true)
+    eq(bound, "fail")
+
+    -- Expect a missing tool after a present one to be found
+    local later = { { binary = "sh", hint = "Install sh." }, MISSING_TOOL }
+    eq(lintset.tool_gap(tooled({ needs = later }), false), "ci")
+    eq(lintset.missing_need(tooled({ needs = later })), MISSING_TOOL)
+end)
+
+test("a check that declares here is read as bound to the caller", function()
+    eq(lintset.is_here(tooled({})), false)
+    eq(lintset.is_here(tooled({ here = false })), false)
+    eq(lintset.is_here(tooled({ here = true })), true)
+    eq(lintset.is_here(tooled({ heavy = true, needs = { MISSING_TOOL } })), false)
+end)
+
+test("lint_module keeps the needs, heavy and here a check declares", function()
+    local root = lint_file(table.concat({
+        "return {",
+        '    { word = "one", category = "mine", run = function() end, heavy = true, here = true,',
+        '      needs = { { binary = "rg", hint = "Install rg." } } },',
+        "}",
+        "",
+    }, "\n"))
+    local list = lintset.lint_module(root)
+    fs.remove(root, { recursive = true })
+    eq(list[1].heavy, true)
+    eq(list[1].here, true)
+    eq(list[1].needs, { { binary = "rg", hint = "Install rg." } })
+end)
+
+test("lint_module refuses a needs, heavy or here of the wrong shape", function()
+    local function fails(fields: string, message: string)
+        local root = lint_file(
+            `return \{ \{ word = "one", category = "mine", run = function() end, {fields} } }\n`
+        )
+        raises(function()
+            lintset.lint_module(root)
+        end, message)
+        fs.remove(root, { recursive = true })
+    end
+
+    -- Expect each message to name the check and the field at fault
+    fails(
+        'heavy = "yes"',
+        "^Check 1 of %.dev/project/lint%.luau must give heavy as true or false%.$"
+    )
+    fails("here = 1", "^Check 1 of %.dev/project/lint%.luau must give here as true or false%.$")
+    local shape = "^Check 1 of %.dev/project/lint%.luau must give needs as a list of tables "
+        .. "with a binary and a hint%.$"
+    fails('needs = "rg"', shape)
+    fails('needs = { "rg" }', shape)
+    fails('needs = { { binary = "rg" } }', shape)
+end)

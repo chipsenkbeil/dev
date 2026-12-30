@@ -60,6 +60,18 @@ the categories of the other two tools, so ci's `--skip deny` still works. The
 `[lint] skip` setting and `ctx.skip` are gone, so a project hook that skips on
 its own reads no word from the command line.
 
+A check may also declare three more fields. `heavy = true` marks a check too
+costly to run where the caller is, and every other check is light: the mark is
+set by hand and no tool list derives it. Only clippy sets it in the Rust set. A
+project module that returns a function counts as one heavy check until it lists
+its checks. `needs` lists the tools the check starts, each a table with a
+`binary` and a `hint`, the sentence that says how to get it, in the form
+`lint:have` takes. A check without `needs` gets no tool check. Off ci, a check
+whose tool is missing here goes to ci with one line that names the tool, and on
+ci it fails and names it. `here = true` marks a check that reads history or
+machine state, so it runs where the caller is and is skipped, not sent to ci,
+when its tool is missing.
+
 `.dev/project/lint.luau` returns one of two things. A list of checks, each a
 table with a `word`, a `category` and a `run(lint, ctx)` function, adds its
 checks to the table after the built-in ones, so `--only` and `--skip` select
