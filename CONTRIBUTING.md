@@ -47,18 +47,28 @@ The fixture check runs inside `lint:stanza_headers`, which every synced
 template calls. The set also fails a Luau doc summary that has no closing
 period, and `dev fmt` appends the period.
 
+The `prose` check runs the mechanical rules of `dev prose check` over
+the root `README*.md` files, the Markdown under `docs` and the pages in
+`.dev/help`. It prints `file:line: rule "text"` for each hit. It is baselined
+(see the lint baseline below), so a file fails only when its hits rise above
+its row. A repo that calls the set writes the rows of its old hits with
+`dev baseline adopt prose`. A repo whose baseline holds no prose row passes with
+one line that names its hit count and that command, and the check enforces once
+the row exists. It starts no tool, so it declares no `needs` and is a light
+check.
+
 Each step of the set is a check in the table `CHECKS` of
 `luau/dev/lintset/rust.luau`, and a check declares its word, its category and
 its run function. `dev lint --only WORD` runs the checks that its words name
 and no others, `--skip WORD` leaves checks out even when `--only` names them,
 and both repeat. A word is a check (`derive-order`, `luau-summaries`) or a
-category (`tools`, `clippy`, `ast-grep`, `rust`, `comments`, `lua`, `shell`,
-`project`), and `dev lint --help` lists them all. A word that the table lacks
-and a selection with no check exit 2. The tool checks keep the words `fmt`,
-`stylua`, `luau-analyze`, `sort` and `deny`, with `clippy` and `ast-grep` as
-the categories of the other two tools, so ci's `--skip deny` still works. The
-`[lint] skip` setting and `ctx.skip` are gone, so a project hook that skips on
-its own reads no word from the command line.
+category (`tools`, `clippy`, `ast-grep`, `rust`, `comments`, `docs`, `lua`,
+`shell`, `project`), and `dev lint --help` lists them all. A word that the
+table lacks and a selection with no check exit 2. The tool checks keep the
+words `fmt`, `stylua`, `luau-analyze`, `sort` and `deny`, with `clippy` and
+`ast-grep` as the categories of the other two tools, so ci's `--skip deny`
+still works. The `[lint] skip` setting and `ctx.skip` are gone, so a project
+hook that skips on its own reads no word from the command line.
 
 A check may also declare three more fields. `heavy = true` marks a check too
 costly to run where the caller is, and every other check is light: the mark is

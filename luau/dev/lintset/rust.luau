@@ -4,7 +4,9 @@ local os = require("@dev/os")
 local fs = require("@dev/fs")
 local glob = require("@dev/glob")
 local lintset = require("@dev/lintset")
+local baseline = require("@dev/lintset/baseline")
 local project = require("@dev/project")
+local prose = require("@dev/prose")
 local runtime = require("@dev/runtime")
 
 type Lint = lintset.Lint
@@ -31,6 +33,11 @@ non-zero when any failed.
 A check that runs a tool is named for it: `fmt`, `stylua`, `luau-analyze`, `sort` and `deny`, and
 the category `tools` holds those five. The categories `clippy` and `ast-grep` hold the checks of
 those tools.
+
+The check `prose`, in the category `docs`, runs the mechanical prose rules over `README.md`, the
+Markdown under `docs` and the pages of `.dev/help`. It is baselined, so a file fails only when its
+hits rise above its row in `.dev/project/lint-baseline.toml`. A repo with no prose row there passes
+with one line that names the hit count and `dev baseline adopt prose`.
 
 A project adds checks in `.dev/project/lint.luau`, which returns one of two things. A list of
 checks, each a table with a `word`, a `category` and a `run(lint, ctx)` function, adds its checks to
@@ -1152,6 +1159,49 @@ local function check_luau_annotations(state: State)
     end
 end
 
+local function is_prose_file(file: string): boolean
+    return file:find("^docs/") ~= nil
+        or file:find("^%.dev/help/") ~= nil
+        or file:find("^README[^/]*%.md$") ~= nil
+end
+
+local function prose_hits(state: State): { string }
+    local hits: { string } = {}
+    for _, file in ipairs(state.lint:files({ "*.md" }, { hidden = true })) do
+        if is_prose_file(file) then
+            for _, hit in ipairs(prose.check(read(state, file), prose.kind_of(file))) do
+                hits[#hits + 1] = `{file}:{hit.line}: {hit.rule} "{hit.text}"`
+            end
+        end
+    end
+    return hits
+end
+
+local function check_prose(state: State)
+    -- Start the step and collect the hits of the README, the docs and the help pages
+    local lint = state.lint
+    lint:step("prose")
+    local hits = prose_hits(state)
+
+    -- Pass with one line while the repo holds no prose row, unless a baseline run counts the hits
+    local rows, why = baseline.read(state.root)
+    if why == nil and lint.report == nil and next(baseline.allowed(rows, "prose")) == nil then
+        if #hits > 0 then
+            command.note(
+                `The prose check found {#hits} hits and the baseline holds no prose row. `
+                    .. "Run dev baseline adopt prose to record them, and the check then enforces."
+            )
+        end
+        return
+    end
+
+    -- Hold the hits back to be judged against the baseline rows
+    lint:baseline("prose")
+    for _, hit in ipairs(hits) do
+        lint:fail("prose", hit)
+    end
+end
+
 local function check_standalone(state: State)
     state.lint:standalone()
 end
@@ -1312,6 +1362,7 @@ local CHECKS: { lintset.Check<State> } = {
         run = check_luau_annotations,
         needs = { NEED_RG },
     },
+    { word = "prose", category = "docs", run = check_prose },
     { word = "standalone-shell", category = "shell", run = check_standalone },
 }
 
