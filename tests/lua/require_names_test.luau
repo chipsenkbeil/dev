@@ -126,6 +126,38 @@ local function file_problems(path: string, source: string): { string }
     return problems
 end
 
+---Blank every line of a Markdown source outside its lua and luau fences, to keep line numbers.
+local function fenced_luau(source: string): string
+    local kept = {}
+    local fence: string? = nil
+    for line in (source .. "\n"):gmatch("(.-)\n") do
+        local info = line:match("^%s*```(%w*)")
+        local code = false
+        if fence == nil and info then
+            fence = info
+        elseif fence ~= nil and line:find("^%s*```%s*$") then
+            fence = nil
+        else
+            code = fence == "lua" or fence == "luau"
+        end
+        kept[#kept + 1] = code and line or ""
+    end
+    return table.concat(kept, "\n")
+end
+
+---List the Markdown files dev ships.
+local function shipped_markdown(): { string }
+    local found = { "init/README.md", ".dev/README.md" }
+    local names = fs.list("docs") or {}
+    table.sort(names)
+    for _, name in ipairs(names) do
+        if name:find("%.md$") then
+            found[#found + 1] = `docs/{name}`
+        end
+    end
+    return found
+end
+
 local files: { string } = {}
 for _, root in ipairs(ROOTS) do
     luau_files(root, files)
@@ -206,5 +238,47 @@ test("a bad binding is named by path, line and reason", function()
     eq(file_problems("good.luau", good), {})
     eq(file_problems("shadowed.luau", shadowed), {
         "shadowed.luau:1: os hides the built-in os this file calls, bind dev_os",
+    })
+end)
+
+test("every luau code fence in a shipped Markdown file binds the allowed names", function()
+    -- Check the fences of each shipped Markdown file
+    local problems = {}
+    local markdown = shipped_markdown()
+    for _, path in ipairs(markdown) do
+        for _, problem in ipairs(file_problems(path, fenced_luau(assert(fs.read(path))))) do
+            problems[#problems + 1] = problem
+        end
+    end
+
+    -- Expect no misnamed binding, and fences that were really read
+    eq(problems, {})
+    ok(#markdown > 8, `only {#markdown} Markdown files were listed`)
+    local samples = bindings(fenced_luau(assert(fs.read("init/README.md"))))
+    ok(#samples > 5, `only {#samples} requires were read from the init README`)
+end)
+
+test("a bad binding in a luau fence is named by line, and other text is skipped", function()
+    -- Write a page that binds the retired name in prose, a shell fence and a luau fence
+    local page = table.concat({
+        'local dev_command = require("@dev/command")',
+        "```sh",
+        'local dev_command = require("@dev/command")',
+        "```",
+        "```luau",
+        'local dev_text = require("@dev/text")',
+        'local text = require("@dev/text")',
+        "```",
+        'local dev_lock = require("@dev/lock")',
+        "```lua",
+        'local board = require("@dev/board/core")',
+        "```",
+        "",
+    }, "\n")
+
+    -- Expect only the two luau fences to report, at their own lines
+    eq(file_problems("page.md", fenced_luau(page)), {
+        "page.md:11: board binds @dev/board/core, bind core",
+        "page.md:6: dev_text is a retired alias, bind text",
     })
 end)
