@@ -38,6 +38,17 @@ local function run(id, source, status, created)
     )
 end
 
+local function local_run(id: string, commit: string, status: string, created: number)
+    return string.format(
+        '{"run":"%s","repo":"dotfiles","source":"local@%s","commit":null,"status":"%s",'
+            .. '"created_at":%d}',
+        id,
+        commit:sub(1, 12),
+        status,
+        created
+    )
+end
+
 local function listing(...)
     return '{"protocol":99,"runs":[' .. table.concat({ ... }, ",") .. "]}"
 end
@@ -138,6 +149,112 @@ test("with the opt-in a run still going refuses and names the run", function()
     ok(problem:find("still going", 1, true), problem)
     ok(problem:find("--ignore-change-run REASON", 1, true), problem)
     eq(seen, nil)
+end)
+
+test("change_run_problem reads a local run of the commit as no change run", function()
+    -- Serve a failed local run of the commit and nothing else
+    local root = project(GERRIT, listing(local_run("r10", COMMIT, "failed", 5)))
+
+    -- Ask whether the commit may land
+    local problem, seen, found = land.change_run_problem(root, COMMIT)
+
+    -- Check the local run refuses nothing and the line says no change run was found
+    eq(problem, nil)
+    eq(found, false)
+    ok(seen:find("No change run of commit " .. COMMIT:sub(1, 12), 1, true), seen)
+end)
+
+test("a newer passed local run does not hide a failed change run", function()
+    -- Serve a failed change run and a newer passed local run of the commit
+    local root = project(
+        GERRIT,
+        listing(
+            run("r1", "pushed@" .. COMMIT:sub(1, 12), "failed", 5),
+            local_run("r11", COMMIT, "passed", 9)
+        )
+    )
+
+    -- Ask whether the commit may land
+    local problem = land.change_run_problem(root, COMMIT)
+
+    -- Check the failed change run still refuses
+    ok(problem:find("change run r1 of commit", 1, true), problem)
+    ok(problem:find("test:windows:1", 1, true), problem)
+end)
+
+test("a rebased commit with only a local run refuses as one with no change run", function()
+    -- Serve a passed local run of the commit and no change run
+    local root = project(GERRIT, listing(local_run("r12", COMMIT, "passed", 5)))
+
+    -- Ask whether the rebased commit may land
+    local problem = land.rebased_run_problem(root, COMMIT)
+
+    -- Check the refusal says no change run exists
+    ok(problem:find("no change run of the rebased commit " .. COMMIT:sub(1, 12), 1, true), problem)
+end)
+
+test("failed_local_run finds the newest local run of the commit when it failed", function()
+    -- Serve an older passed and a newer failed local run, and a failed change run
+    local root = project(
+        GERRIT,
+        listing(
+            local_run("old", COMMIT, "passed", 1),
+            local_run("new", COMMIT, "failed", 9),
+            run("pushed", "pushed@" .. COMMIT:sub(1, 12), "failed", 20),
+            local_run("other", OTHER, "failed", 30)
+        )
+    )
+
+    -- Ask for the failed local run of the commit
+    local failed = land.failed_local_run(root, COMMIT)
+
+    -- Check it is the newest local run of that commit and no other run
+    eq(failed, { run = "new", commit = COMMIT:sub(1, 12) })
+end)
+
+test("failed_local_run finds nothing when the newest local run passed or none is local", function()
+    -- Serve an older failed local run beneath a newer passed one
+    local root = project(
+        GERRIT,
+        listing(
+            local_run("old", COMMIT, "failed", 1),
+            local_run("new", COMMIT, "passed", 9),
+            run("pushed", "pushed@" .. COMMIT:sub(1, 12), "failed", 20)
+        )
+    )
+
+    -- Check the newest local run decides, and a failed change run is no local run
+    eq(land.failed_local_run(root, COMMIT), nil)
+    eq(land.failed_local_run(root, OTHER), nil)
+end)
+
+test("failed_local_run never asks ci outside gerrit", function()
+    local root, bin =
+        project("git@github.com:o/r.git", listing(local_run("r13", COMMIT, "failed", 5)))
+    eq(land.failed_local_run(root, COMMIT), nil)
+    eq(calls(bin), "")
+end)
+
+test("local_run_problem names the run, its jobs and the way past, and never says upload", function()
+    -- Read the refusal for a failed local run
+    local root = project(GERRIT, listing(local_run("r14", COMMIT, "failed", 5)))
+    local failed = assert(land.failed_local_run(root, COMMIT))
+    local problem = land.local_run_problem(root, failed)
+
+    -- Check it says whose run it is, that trunk has not moved and how to land anyway
+    ok(problem:find("local run r14 of commit " .. COMMIT:sub(1, 12), 1, true), problem)
+    ok(problem:find("test:windows:1, test:linux-x86-rust:1", 1, true), problem)
+    ok(problem:find("It is a local run and trunk has not moved since", 1, true), problem)
+    ok(problem:find("--ignore-change-run REASON", 1, true), problem)
+    eq(problem:lower():find("upload", 1, true), nil)
+end)
+
+test("local_run_line names the run, its commit and the base before and after", function()
+    local failed = { run = "r15", commit = COMMIT:sub(1, 12) }
+    local line = land.local_run_line(failed, OTHER, ("c"):rep(40))
+    ok(line:find("local run r15 of commit " .. COMMIT:sub(1, 12), 1, true), line)
+    ok(line:find("the base " .. OTHER:sub(1, 12), 1, true), line)
+    ok(line:find("onto " .. ("c"):rep(12), 1, true), line)
 end)
 
 test("an absent run lands, and a line says none was found", function()
@@ -263,6 +380,32 @@ test("land_problems refuses the failed run of the commit to land", function()
     -- Check the failed run is named, and silenced once the lander has read it
     ok(text:find("The change run r5 of commit", 1, true), text)
     eq(land_lines(root, { change_run_read = true }):find("change run", 1, true), nil)
+end)
+
+test("land_problems names a failed change run and never a failed local run", function()
+    -- Serve a failed local run of the head commit
+    local root, bin = project(GERRIT, listing())
+    local head = committed(root)
+    assert(fs.write(bin .. "/all.json", listing(local_run("r16", head, "failed", 5))))
+
+    -- Check the list of problems holds no change run and no local run
+    local text = land_lines(root, {})
+    eq(text:find("change run", 1, true), nil)
+    eq(text:find("r16", 1, true), nil)
+
+    -- Serve a failed change run beside it and check that one is named
+    assert(
+        fs.write(
+            bin .. "/all.json",
+            listing(
+                local_run("r16", head, "failed", 5),
+                run("r17", "pushed@" .. head:sub(1, 12), "failed", 4)
+            )
+        )
+    )
+    text = land_lines(root, {})
+    ok(text:find("The change run r17 of commit", 1, true), text)
+    eq(text:find("r16", 1, true), nil)
 end)
 
 test("land_problems lands past a run that is going without the opt-in", function()

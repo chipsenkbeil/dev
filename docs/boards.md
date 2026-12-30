@@ -5022,8 +5022,25 @@ lists each one that fails. A refusal can leave the change rebased onto trunk.
   rewrote needs a run of its own. A rebased commit with none refuses and says
   to upload it with `jj submit` or land with `--ignore-change-run REASON`.
   Both refusals come before the landing turn and hold no lock.
-  `--ignore-change-run REASON` skips the check and writes the reason in the
-  `done` note. Other forges skip it.
+  A local run of the commit, which a check row or a land row makes, is no
+  change run. A local run that passed never hides a failed change run, and under
+  `require_change_run` a local run counts as no run of the commit.
+
+  - When the newest local run of the working-copy commit failed, `land`
+    rebases first.
+  - If the rebase moved the commit, trunk has moved past that run. `land`
+    prints a line that names the run, its commit and the base before and
+    after, then judges the rebased commit as usual and reruns the recheck rows
+    by their own rules.
+  - If the commit already sat on the fetched trunk, `land` refuses before any
+    row runs. The refusal names the run, its commit and its failed jobs.
+  - A failed row is tried again only on a commit that a trunk move rebased,
+    and a rerun that fails ends the land.
+  - A card that cannot land for other reasons lists every reason with no
+    rebase. That list names a failed change run only, never a failed local run.
+
+  `--ignore-change-run REASON` skips the change run check and the local run
+  refusal, and writes the reason in the `done` note. Other forges skip it.
 - A `code` and a `style` review of the working-copy change are recorded. A
   review of an earlier commit of the change counts when `jj interdiff` between
   that commit and the landing one is empty, so a clean rebase keeps its reviews

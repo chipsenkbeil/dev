@@ -1324,11 +1324,23 @@ local function started_at(run: unknown): number
     return 0
 end
 
-local function newest_run(runs: { unknown }, digits: string): unknown
+local function is_local_run(run: unknown): boolean
+    local LOCAL_SOURCE = "local"
+    local source = shape.field(run, "source")
+    return json.present(shape.field(run, "commit")) == nil
+        and type(source) == "string"
+        and source:sub(1, #LOCAL_SOURCE) == LOCAL_SOURCE
+end
+
+local function newest_run(runs: { unknown }, digits: string, local_run: boolean): unknown
     local newest: unknown = nil
     for _, run in ipairs(runs) do
         local source = shape.field(run, "source")
-        if type(source) == "string" and source:sub(-COMMIT_CHARS) == digits then
+        if
+            type(source) == "string"
+            and source:sub(-COMMIT_CHARS) == digits
+            and is_local_run(run) == local_run
+        then
             if not newest or started_at(run) > started_at(newest) then
                 newest = run
             end
@@ -1349,6 +1361,31 @@ local function failed_jobs(root: string, run: string): { string }
     return names
 end
 
+local function listed_runs(root: string): ({ unknown }?, string?)
+    local found = forge.resolve(root)
+    if not found or found.kind ~= forge.Kind.GERRIT then
+        return nil, nil
+    end
+    local backend = vcs.backend(root)
+    local url = backend and vcs.config(root, backend, "remote." .. found.remote .. ".url") or ""
+    local _, _, project = abandon.parse_url(url)
+    if not project then
+        return nil,
+            "No change run was looked up. The remote "
+                .. found.remote
+                .. " is not ssh://host/project."
+    end
+    if not ciclient.reachable() then
+        return nil, "No change run was looked up. `ci --json --version` gave no protocol."
+    end
+    local project_flag = ciclient.project_flag()
+    local runs = shape.field(ci_ps(root, "-a", project_flag, project, "-n", RUN_HISTORY), "runs")
+    if type(runs) ~= "table" then
+        return nil, "No change run was looked up. `ci ps -a` failed."
+    end
+    return shape.items(runs), nil
+end
+
 export type ChangeRunProblemOpts = {
     ---true to refuse a run still going
     require_run: boolean?,
@@ -1357,9 +1394,10 @@ export type ChangeRunProblemOpts = {
 ---Say whether the gerrit change run of the commit failed, or is still going when the project
 ---requires finished runs.
 ---
----Outside gerrit it finds nothing to refuse. None at all never refuses here, and the second value
----says so. The third value is true when a run of the commit exists, false when the lookup found
----none, and nil when nothing was looked up.
+---A local run of the commit, such as a land row or a check row, is no change run and never counts
+---here. Outside gerrit it finds nothing to refuse. None at all never refuses here, and the second
+---value says so. The third value is true when a run of the commit exists, false when the lookup
+---found none, and nil when nothing was looked up.
 ---@param root the project root
 ---@param commit the commit to land
 ---@param opts the optional refusals
@@ -1371,30 +1409,12 @@ function M.change_run_problem(
     commit: string,
     opts: ChangeRunProblemOpts?
 ): (string?, string?, boolean?)
-    local found = forge.resolve(root)
-    if not found or found.kind ~= forge.Kind.GERRIT then
-        return nil, nil, nil
-    end
-    local backend = vcs.backend(root)
-    local url = backend and vcs.config(root, backend, "remote." .. found.remote .. ".url") or ""
-    local _, _, project = abandon.parse_url(url)
-    if not project then
-        return nil,
-            "No change run was looked up. The remote "
-                .. found.remote
-                .. " is not ssh://host/project.",
-            nil
-    end
-    if not ciclient.reachable() then
-        return nil, "No change run was looked up. `ci --json --version` gave no protocol.", nil
-    end
-    local project_flag = ciclient.project_flag()
-    local runs = shape.field(ci_ps(root, "-a", project_flag, project, "-n", RUN_HISTORY), "runs")
-    if type(runs) ~= "table" then
-        return nil, "No change run was looked up. `ci ps -a` failed.", nil
+    local runs, why = listed_runs(root)
+    if not runs then
+        return nil, why, nil
     end
     local digits = commit:sub(1, COMMIT_CHARS)
-    local newest = newest_run(shape.items(runs), digits)
+    local newest = newest_run(runs, digits, false)
     if not newest then
         return nil, "No change run of commit " .. digits .. " was found.", false
     end
@@ -1454,6 +1474,58 @@ function M.rebased_run_problem(root: string, commit: string): (string?, string?)
         commit:sub(1, COMMIT_CHARS)
     ),
         nil
+end
+
+export type LocalRun = {
+    ---the run id
+    run: string,
+    ---the first characters of the commit the run tested
+    commit: string,
+}
+
+---Find the newest local ci run of the commit when it failed.
+---
+---A land row and a check row run as local runs of the working-copy commit. Outside gerrit, or when
+---the lookup fails, it finds none.
+---@param root the project root
+---@param commit the commit to land
+---@return run the failed local run, nil when the newest one passed or none was found
+function M.failed_local_run(root: string, commit: string): LocalRun?
+    local runs = listed_runs(root)
+    if not runs then
+        return nil
+    end
+    local digits = commit:sub(1, COMMIT_CHARS)
+    local newest = newest_run(runs, digits, true)
+    if not newest or shape.field(newest, "status") ~= "failed" then
+        return nil
+    end
+    return { run = tostring(shape.field(newest, "run")), commit = digits }
+end
+
+---Say why a failed local run stops a landing whose commit trunk has not moved past.
+---@param root the project root
+---@param failed the failed local run of the commit
+---@return problem the refusal
+function M.local_run_problem(root: string, failed: LocalRun): string
+    local jobs = failed_jobs(root, failed.run)
+    local named = if #jobs > 0 then ` in {table.concat(jobs, ", ")}` else ""
+    return `The local run {failed.run} of commit {failed.commit} failed{named}. `
+        .. "It is a local run and trunk has not moved since, so a rerun would test the same tree. "
+        .. `Read it with \`ci logs {failed.run}\`, or land with \`--ignore-change-run REASON\`.`
+end
+
+---Say that land goes on past a failed local run because the rebase moved the commit.
+---@param failed the failed local run of the commit before the rebase
+---@param before the commit the change sat on before the rebase, nil when unreadable
+---@param after the commit the change sits on after the rebase, nil when unreadable
+---@return line the sentence that names the run, its commit and both bases
+function M.local_run_line(failed: LocalRun, before: string?, after: string?): string
+    local was = if before then M.short(before) else "an unreadable commit"
+    local now = if after then M.short(after) else "an unreadable commit"
+    return `Land goes on past the failed local run {failed.run} of commit {failed.commit}, `
+        .. `which tested the base {was}. The rebase moved the commit onto {now}, `
+        .. "so land judges the rebased commit."
 end
 
 ---Add the reason a failed change run was ignored to a done note.

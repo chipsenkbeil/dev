@@ -2684,6 +2684,149 @@ if has_jj then
         eq(head(project.root), commit)
     end)
 
+    local LOCAL_RUN = '{"run":"r9","source":"local@%s","commit":null,"status":"%s","created_at":%d}'
+
+    local function local_run_project(fails)
+        -- Give the project a recheck row, a gerrit remote and an edit to a check definition
+        local project =
+            jj_project(table.concat({ "", "[board.land]", 'recheck = ["bin/mark"]', "" }, "\n"))
+        jj(project.root, "git", "remote", "add", "gerrit", "ssh://c@g:29418/dotfiles")
+        assert(fs.write(project.root .. "/.luaurc", "{}\n"), "write failed")
+
+        -- Write the row, which marks its run and prints a run id when it fails
+        local body = { "#!/bin/sh", 'echo ran >>"$MARK"' }
+        if fails then
+            body[#body + 1] = "echo ci run r20 failed"
+            body[#body + 1] = "exit 1"
+        end
+        body[#body + 1] = ""
+        assert(fs.write(project.root .. "/bin/mark", table.concat(body, "\n")), "write failed")
+        must(dev_os.run({ "chmod", "755", project.root .. "/bin/mark" }))
+
+        -- Verify the card, then stub ci with a failed local run of its commit
+        local id = verified_card(project)
+        local commit = head(project.root)
+        local stubs = support.tempdir()
+        assert(fs.write(stubs .. "/ci", CI_STUB), "write failed")
+        must(dev_os.run({ "chmod", "755", stubs .. "/ci" }))
+        local failed = LOCAL_RUN:format(commit:sub(1, 12), "failed", 5)
+        assert(fs.write(stubs .. "/runs.json", '{"runs":[' .. failed .. "]}"), "write failed")
+
+        -- Put the stubs ahead of the real tools and name the file the row marks
+        project.env = {
+            FETCH_SKIP = "1",
+            LAND_TRUNK = LAND_TRUNK_KEEP,
+            MARK = support.tempdir() .. "/ran",
+            PATH = stubs .. ":" .. project.root .. "/bin:" .. dev_os.getenv("PATH"),
+        }
+        return project, id, commit
+    end
+
+    local function commit_of(project, revision)
+        return jj(project.root, "log", "-r", revision, "--no-graph", "-T", "commit_id")
+    end
+
+    test(
+        "land rebases past a failed local run once trunk moved and lands the rebased commit",
+        function()
+            -- Fail a local run of the card's commit, then move trunk past it
+            local project, id, commit = local_run_project(false)
+            local before = commit_of(project, "@-")
+            trunk_moves(project, { ["docs.txt"] = "docs\n" })
+            local trunk = commit_of(project, "master")
+
+            -- Land it and expect the line that names the run, its commit and both bases
+            local out, code = dev(project, { "board", "land", id }, project.env)
+            eq(code, 0, out)
+            ok(out:find(`failed local run r9 of commit {commit:sub(1, 12)}`, 1, true), out)
+            ok(out:find("the base " .. before:sub(1, 12), 1, true), out)
+            ok(out:find("onto " .. trunk:sub(1, 12), 1, true), out)
+
+            -- Expect the recheck row to run once on the rebased commit and the card in Done
+            eq(fs.read(project.env.MARK), "ran\n")
+            ok(head(project.root) ~= commit, "the rebase must rewrite the commit")
+            eq(column_of(project.home), support.COLUMN_NAME.DONE)
+        end
+    )
+
+    test("land refuses and pushes nothing when the row fails on the commit it rebased", function()
+        -- Fail a local run of the card's commit, move trunk past it and fail the recheck row
+        local project, id, commit = local_run_project(true)
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
+
+        -- Land it and expect the refusal to name the row and its new run
+        local out = refused(
+            project,
+            id,
+            { "recheck row failed. Nothing was pushed.", "fail - bin/mark", "ci run r20 failed" },
+            project.env
+        )
+        ok(out:find(`failed local run r9 of commit {commit:sub(1, 12)}`, 1, true), out)
+
+        -- Expect the row to have run once
+        eq(fs.read(project.env.MARK), "ran\n")
+    end)
+
+    test("land refuses a failed local run of a commit that already sits on trunk", function()
+        -- Fail a local run of the card's commit and leave trunk where it was
+        local project, id, commit = local_run_project(false)
+
+        -- Land it and expect the refusal before any row runs
+        local out = refused(project, id, {
+            `The local run r9 of commit {commit:sub(1, 12)} failed in test:windows:1`,
+            "It is a local run and trunk has not moved since",
+            "--ignore-change-run REASON",
+        }, project.env)
+        eq(out:lower():find("upload", 1, true), nil, out)
+        eq(fs.read(project.env.MARK), nil)
+        eq(head(project.root), commit)
+    end)
+
+    test(
+        "land refuses a failed change run before the rebase past a newer passed local run",
+        function()
+            -- Serve a failed change run and a newer passed local run of the commit
+            local project, id, commit = gerrit_project()
+            local stubs = project.env.PATH:match("^([^:]+)")
+            local failed = '{"run":"r9","source":"pushed@'
+                .. commit:sub(1, 12)
+                .. '","status":"failed"'
+            local passed = LOCAL_RUN:format(commit:sub(1, 12), "passed", 9)
+            assert(
+                fs.write(
+                    stubs .. "/runs.json",
+                    '{"runs":[' .. failed .. ',"created_at":5},' .. passed .. "]}"
+                ),
+                "write failed"
+            )
+            trunk_moves(project, { ["moved.txt"] = "moved\n" })
+
+            -- Refuse on the change run and keep the commit where it was
+            refused(project, id, {
+                `The change run r9 of commit {commit:sub(1, 12)} failed in test:windows:1`,
+            }, project.env)
+            eq(head(project.root), commit)
+        end
+    )
+
+    test("land lands past a failed local run with ignore-change-run and says why", function()
+        -- Fail a local run of the card's commit and leave trunk where it was
+        local project, id = local_run_project(false)
+
+        -- Land it with a reason, which skips the local run refusal
+        local words = { "board", "land", id, "--ignore-change-run", "the hub was down" }
+        local out, code = dev(project, words, project.env)
+        eq(code, 0, out)
+
+        -- Find the reason in the done note and the card in Done
+        local list = comments(project.home)
+        ok(
+            list[#list].body:find("The change run check was skipped: the hub was down.", 1, true),
+            list[#list].body
+        )
+        eq(column_of(project.home), support.COLUMN_NAME.DONE)
+    end)
+
     local function lands_with_reason(argv)
         -- Verify a card whose change run failed
         local project, id = gerrit_project()

@@ -1529,6 +1529,18 @@ local function failed_change_run(root: string, commit: string, ignore: string?):
     return noted_run_problem(problem, seen)
 end
 
+---Name the failed local run of the commit, whose refusal the rebase decides.
+---@param root the project root
+---@param commit the commit whose run is read
+---@param ignore the reason to land past the run
+---@return failed the failed local run, nil when there is none or the landing ignores it
+local function failed_local_run(root: string, commit: string, ignore: string?): land.LocalRun?
+    if ignore then
+        return nil
+    end
+    return land.failed_local_run(root, commit)
+end
+
 ---Name why the change run of a commit the rebase rewrote stops the landing, when the project
 ---requires one.
 ---@param root the project root
@@ -2286,9 +2298,21 @@ local function land_prepare(opts: LandPrepareOpts): (clock.Result?, Prepared?)
     if uploaded then
         return failure("Card " .. short .. " cannot land for these reasons.\n  - " .. uploaded), nil
     end
+    local root = root_of(backend)
+    local stale = failed_local_run(root, state_ok.commit, opts.ignore_change_run)
+    local before = stale and land.base_commit(root)
     local refused, rebased = land_rebase(backend, card, name)
     if refused then
         return refused, nil
+    end
+    if stale and not rebased then
+        return failure(
+            `Card {short} cannot land for these reasons.\n  - {land.local_run_problem(root, stale)}`
+        ),
+            nil
+    end
+    if stale then
+        command.note(land.local_run_line(stale, before, land.base_commit(root)))
     end
     local problem = rebased and rebased_change_run(root_of(backend), opts.ignore_change_run)
     if problem then
