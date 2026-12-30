@@ -3,6 +3,7 @@ local core = require("@dev/board/core")
 local check = require("@dev/board/check")
 local activity = require("@dev/board/activity")
 local claims = require("@dev/board/claims")
+local conditions = require("@dev/board/conditions")
 local config = require("@dev/config")
 local fs = require("@dev/fs")
 local os = require("@dev/os")
@@ -19,6 +20,7 @@ local standalone = require("@dev/standalone")
 local store = require("@dev/board/store")
 local trunk = require("@dev/board/trunk")
 local turn = require("@dev/board/turn")
+local unanswered = require("@dev/board/unanswered")
 local vcs = require("@dev/vcs")
 local command = require("@dev/command")
 local clock = require("@dev/board/clock")
@@ -1506,38 +1508,72 @@ local function claimant_trail(card: core.Card, comments: { core.Comment }): stri
     return trail
 end
 
----List what keeps the card from landing under the caller.
+---Judge the column, the claim and the outcomes of the card into the ledger.
+---@param ledger the ledger of conditions
 ---@param backend the board backend
 ---@param card the card
 ---@param who the caller and the card's comments
----@return problems the reasons, empty when none apply
-local function card_problems(backend: core.Backend, card: core.Card, who: LandWho): { string }
-    local problems: { string } = {}
+local function card_conditions(
+    ledger: conditions.Ledger,
+    backend: core.Backend,
+    card: core.Card,
+    who: LandWho
+)
     local stages = stages_of(backend)
+    local misplaced: { string } = {}
     if card.column ~= stages.verify then
-        problems[#problems + 1] = "It is in "
+        misplaced[1] = "It is in "
             .. card.column
             .. ", and only a card in "
             .. stages.verify
             .. " lands."
         if card.column == stages.progress then
             local move = `dev board move {card.id:sub(1, core.MIN_PREFIX)} review`
-            problems[#problems] ..= ` Move it to {stages.review} with \`{move}\`.`
+            misplaced[1] ..= ` Move it to {stages.review} with \`{move}\`.`
         end
     end
+    conditions.add(
+        ledger,
+        conditions.KIND.COLUMN,
+        misplaced,
+        `The card is in {card.column}.`,
+        { column = card.column, wanted = stages.verify }
+    )
+    local foreign: { string } = {}
     if card.claimant and card.claimant ~= who.name then
-        problems[#problems + 1] = "It is claimed by "
+        foreign[1] = "It is claimed by "
             .. card.claimant
             .. ", and only that claimant lands it, not "
             .. who.name
             .. "."
             .. claimant_trail(card, who.comments)
     end
+    conditions.add(
+        ledger,
+        conditions.KIND.CLAIMANT,
+        foreign,
+        `The caller {who.name} may land the card.`,
+        { claimant = card.claimant, caller = who.name }
+    )
     local open = guards.done_refusal(card, stages:done_column())
-    if open then
-        problems[#problems + 1] = open.message
-    end
-    return problems
+    conditions.add(
+        ledger,
+        conditions.KIND.OUTCOMES,
+        if open then { open.message or "" } else {},
+        "Every outcome is ticked.",
+        conditions.tick_evidence(card.outcomes, who.comments)
+    )
+end
+
+---List what keeps the card from landing under the caller.
+---@param backend the board backend
+---@param card the card
+---@param who the caller and the card's comments
+---@return problems the reasons, empty when none apply
+local function card_problems(backend: core.Backend, card: core.Card, who: LandWho): { string }
+    local ledger = conditions.new()
+    card_conditions(ledger, backend, card, who)
+    return conditions.texts(ledger)
 end
 
 ---Name each review and tick recorded on the credential that claimed the card.
@@ -1591,40 +1627,131 @@ end
 ---@param state the commit that would land
 ---@param opts the carried commit and the card's comments
 ---@return problems one line per seat, or one naming a failed read
+---@return seats the seats read, nil when none could be
 local function seat_problems(
     backend: core.Backend,
     card: core.Card,
     state: check.State,
     opts: land.SeatsProblemOpts
-): { string }
+): ({ string }, { core.Seat }?)
     if type(backend.seats) ~= "function" then
-        return {}
+        return {}, nil
     end
     local seats, message = backend:seats(card.id)
     if not seats then
-        return { "The card's seats could not be read: " .. tostring(message) }
+        return { "The card's seats could not be read: " .. tostring(message) }, nil
     end
-    return land.seats_problem(seats, state.commit, opts)
+    return land.seats_problem(seats, state.commit, opts), seats
 end
 
----List what keeps the card from landing, from its column to the trunk and the reviews.
+type TestReviewOpts = {
+    ---the project root
+    root: string,
+    ---the card's comments, oldest first
+    comments: { core.Comment },
+    ---the commit that would land
+    state: check.State,
+    ---the paths the commit touches, nil when they could not be read
+    touched: { string }?,
+    ---the label of the version control tool, for a failed read
+    tool: string,
+    ---the commit whose reviews carry over, nil when none do
+    carried: string?,
+}
+
+---Judge whether the change needs a test review and has one.
+---@param ledger the ledger of conditions
+---@param opts the project, the comments and the commit
+local function test_review_conditions(ledger: conditions.Ledger, opts: TestReviewOpts)
+    local test_paths, test_paths_problem = land.test_paths(opts.root)
+    local rust_tests = opts.touched and land.rust_tests(opts.root, opts.state.commit, opts.touched)
+    local lines: { string } = {}
+    if not test_paths and test_paths_problem then
+        lines[#lines + 1] = test_paths_problem
+    end
+    if opts.touched and not rust_tests then
+        lines[#lines + 1] = `{opts.tool} could not read the diff of the Rust files.`
+    end
+    local missing = land.missing_test_review(opts.comments, opts.state, {
+        root = opts.root,
+        touched = opts.touched,
+        test_paths = test_paths,
+        rust_tests = rust_tests,
+        carried = opts.carried,
+    })
+    if missing then
+        lines[#lines + 1] = missing
+    end
+    conditions.add(
+        ledger,
+        conditions.KIND.TEST_REVIEW,
+        lines,
+        "A test review is recorded where the change needs one.",
+        { rust_tests = rust_tests, test_paths = test_paths }
+    )
+end
+
+---Add the advisory records, which show what a lead reads and refuse nothing.
+---@param ledger the ledger of conditions
+---@param comments the card's comments, oldest first
+---@param touched the paths the commit touches, nil when they could not be read
+local function advisory_conditions(
+    ledger: conditions.Ledger,
+    comments: { core.Comment },
+    touched: { string }?
+)
+    local open = unanswered.open_ids(comments)
+    conditions.add(
+        ledger,
+        conditions.KIND.UNANSWERED,
+        if #open > 0
+            then { `No later comment answers an outside comment on the card, {#open} in all.` }
+            else {},
+        "No outside comment is left unanswered.",
+        { comments = open },
+        false
+    )
+    if touched then
+        conditions.add(
+            ledger,
+            conditions.KIND.CHECK_DEFINITION,
+            {},
+            "Check definitions in the diff are listed.",
+            { paths = land.check_definition_paths(touched) },
+            false
+        )
+    end
+end
+
+type LandConditions = {
+    ---the conditions in the order they were judged
+    ledger: conditions.Ledger,
+    ---the commit to land, nil when it could not be read
+    state: check.State?,
+    ---the commit whose check and reviews carry over, nil when none do
+    carried: string?,
+    ---true when only the check carries and the reviews are judged apart
+    check_only: boolean?,
+}
+
+---Judge every condition that keeps the card from landing, from its column to the trunk and the
+---reviews.
 ---@param backend the board backend
 ---@param card the card
 ---@param who the caller and the card's comments
----@return problems the reasons, empty when none apply
----@return state the commit to land, nil when it could not be read
----@return carried the commit whose check and reviews carry over, nil when none do
----@return check_only true when only the check carries and the reviews are judged apart
-local function land_problems(
-    backend: core.Backend,
-    card: core.Card,
-    who: LandWho
-): ({ string }, check.State?, string?, boolean?)
-    local problems = card_problems(backend, card, who)
+---@return found the conditions, the commit judged and what carried over
+local function land_conditions(backend: core.Backend, card: core.Card, who: LandWho): LandConditions
+    local ledger = conditions.new()
+    card_conditions(ledger, backend, card, who)
     local state, message = land_state(root_of(backend))
     if not state then
-        problems[#problems + 1] = command.vcs_sentence(message, root_of(backend))
-        return problems, nil, nil, nil
+        conditions.add(
+            ledger,
+            conditions.KIND.COMMIT,
+            { command.vcs_sentence(message, root_of(backend)) },
+            ""
+        )
+        return { ledger = ledger }
     end
     state = land.resolved(who.comments, state, root_of(backend))
     local added = land.added(root_of(backend), state.commit)
@@ -1633,34 +1760,50 @@ local function land_problems(
     if added then
         standalone_problem = standalone.land_problem(added, card.labels)
     end
-    if standalone_problem then
-        problems[#problems + 1] = standalone_problem
-    end
+    conditions.add(
+        ledger,
+        conditions.KIND.STANDALONE,
+        if standalone_problem then { standalone_problem } else {},
+        "The commit adds no standalone file the card does not allow.",
+        { added = added }
+    )
     local touched = land.touched(root_of(backend), state.commit)
     local template_problem = tool .. " could not list the files the commit touches."
     if touched then
         template_problem = land.template_problem(root_of(backend), touched)
     end
-    if template_problem then
-        problems[#problems + 1] = template_problem
-    end
+    conditions.add(
+        ledger,
+        conditions.KIND.TEMPLATE,
+        if template_problem then { template_problem } else {},
+        "The commit touches no synced template the baked dev lacks.",
+        { touched = touched }
+    )
     local trigger_problem =
         trunk.row_problem(root_of(backend), { checks = card.checks, labels = card.labels })
-    if trigger_problem then
-        problems[#problems + 1] = trigger_problem
-    end
+    conditions.add(
+        ledger,
+        conditions.KIND.TRIGGER,
+        if trigger_problem then { trigger_problem } else {},
+        "No checks row runs a trigger-only pipeline.",
+        { checks = card.checks }
+    )
     local repo = shape.text(config.get(root_of(backend), "board.name"))
         or fs.basename(root_of(backend))
     local frozen = trunk.freeze_problem(root_of(backend), repo, backend, card.labels)
-    if frozen then
-        problems[#problems + 1] = frozen
-    end
+    conditions.add(
+        ledger,
+        conditions.KIND.FREEZE,
+        if frozen then { frozen } else {},
+        "No freeze holds the landing."
+    )
     local waiver = land.review_waiver(root_of(backend), card.checks)
     local lacking: { string } = shape.words(land.missing_reviews(who.comments, state, nil, waiver))
     local unproven = land.checks_problem(who.comments, state, card.checks)
     local carried: string?
     local carry_why: string?
     local check_only: boolean?
+    local review_lines: { string } = {}
     if #lacking > 0 or unproven then
         carried, carry_why, check_only = land.carry({
             root = root_of(backend),
@@ -1677,7 +1820,7 @@ local function land_problems(
             lacking =
                 shape.words(land.missing_reviews(who.comments, state, root_of(backend), waiver))
             if #lacking > 0 then
-                problems[#problems + 1] = string.format(
+                review_lines[#review_lines + 1] = string.format(
                     "The check at commit %s carries over to this commit. Its reviews do not carry over.",
                     land.short(carried)
                 )
@@ -1688,40 +1831,42 @@ local function land_problems(
             lacking =
                 shape.words(land.missing_reviews(who.comments, state, root_of(backend), waiver))
             if carry_why then
-                problems[#problems + 1] = carry_why
+                review_lines[#review_lines + 1] = carry_why
             end
         end
     end
+    ledger.carried = carried
+    ledger.reviews_carried = if check_only then nil else carried
     local refused = shape.words(land.refused_reviews(who.comments, state, root_of(backend)))
     for _, missing in ipairs(lacking) do
         if not (carry_why and string.find(carry_why, missing, 1, true)) then
-            problems[#problems + 1] = missing
+            review_lines[#review_lines + 1] = missing
         end
     end
     for _, line in ipairs(refused) do
-        problems[#problems + 1] = line
+        review_lines[#review_lines + 1] = line
     end
-    local test_paths, test_paths_problem = land.test_paths(root_of(backend))
-    local rust_tests = touched and land.rust_tests(root_of(backend), state.commit, touched)
-    if not test_paths and test_paths_problem then
-        problems[#problems + 1] = test_paths_problem
-    end
-    if touched and not rust_tests then
-        problems[#problems + 1] = `{tool} could not read the diff of the Rust files.`
-    end
-    local test_missing = land.missing_test_review(who.comments, state, {
+    conditions.add(
+        ledger,
+        conditions.KIND.REVIEWS,
+        review_lines,
+        "The code and style reviews are clean at the commit.",
+        conditions.review_evidence(who.comments)
+    )
+    test_review_conditions(ledger, {
         root = root_of(backend),
+        comments = who.comments,
+        state = state,
         touched = touched,
-        test_paths = test_paths,
-        rust_tests = rust_tests,
+        tool = tool,
         carried = not check_only and carried or nil,
     })
-    if test_missing then
-        problems[#problems + 1] = test_missing
-    end
-    for _, line in ipairs(credential_problems(who.comments, state)) do
-        problems[#problems + 1] = line
-    end
+    conditions.add(
+        ledger,
+        conditions.KIND.CREDENTIAL,
+        credential_problems(who.comments, state),
+        "No review or tick sits on the credential that claimed the card."
+    )
     local waived = land.reviews_waived(who.comments, state, waiver)
         or (
             carried ~= nil
@@ -1731,37 +1876,75 @@ local function land_problems(
                 waiver
             )
         )
-    local seat_lines = seat_problems(backend, card, state, {
+    local seat_lines, seats = seat_problems(backend, card, state, {
         carried = not check_only and carried or nil,
         comments = who.comments,
         root = root_of(backend),
         waived = waived,
     })
-    for _, line in ipairs(seat_lines) do
-        problems[#problems + 1] = line
-    end
+    conditions.add(
+        ledger,
+        conditions.KIND.SEATS,
+        seat_lines,
+        "Every seat approves the commit.",
+        if seats then conditions.seat_evidence(seats) else nil
+    )
+    local recheck_lines: { string } = {}
     if not waived and config.get(root_of(backend), REQUIRE_RECHECK) == true then
-        for _, line in
-            ipairs(land.required_rechecks(who.comments, state, root_of(backend), problems))
-        do
-            problems[#problems + 1] = line
-        end
+        recheck_lines =
+            land.required_rechecks(who.comments, state, root_of(backend), conditions.texts(ledger))
     end
-    if unproven then
-        problems[#problems + 1] = unproven
-    end
-    if #problems == 0 and not carried and not who.untaken then
+    conditions.add(
+        ledger,
+        conditions.KIND.RECHECKS,
+        recheck_lines,
+        "Every required recheck is clean at the commit."
+    )
+    conditions.add(
+        ledger,
+        conditions.KIND.CHECK,
+        if unproven then { unproven } else {},
+        "The newest check run passed every row.",
+        conditions.check_evidence(who.comments, carried or state.commit, card.checks)
+    )
+    if not conditions.blocked(ledger) and not carried and not who.untaken then
         local moved = land.trunk_problem(root_of(backend))
-        if moved then
-            problems[#problems + 1] = moved
-        end
+        conditions.add(
+            ledger,
+            conditions.KIND.TRUNK,
+            if moved then { moved } else {},
+            "The change sits on the fetched trunk."
+        )
     end
-    local unfinished = not who.change_run_read
-        and failed_change_run(root_of(backend), state.commit, who.ignore_change_run)
-    if unfinished then
-        problems[#problems + 1] = unfinished
+    if not who.change_run_read then
+        local unfinished = failed_change_run(root_of(backend), state.commit, who.ignore_change_run)
+        conditions.add(
+            ledger,
+            conditions.KIND.CHANGE_RUN,
+            if unfinished then { unfinished } else {},
+            "No failed change run holds the commit."
+        )
     end
-    return problems, state, carried, check_only
+    advisory_conditions(ledger, who.comments, touched)
+    conditions.stamp(ledger, state.commit)
+    return { ledger = ledger, state = state, carried = carried, check_only = check_only }
+end
+
+---List what keeps the card from landing, from its column to the trunk and the reviews.
+---@param backend the board backend
+---@param card the card
+---@param who the caller and the card's comments
+---@return problems the reasons, empty when none apply
+---@return state the commit to land, nil when it could not be read
+---@return carried the commit whose check and reviews carry over, nil when none do
+---@return check_only true when only the check carries and the reviews are judged apart
+local function land_problems(
+    backend: core.Backend,
+    card: core.Card,
+    who: LandWho
+): ({ string }, check.State?, string?, boolean?)
+    local found = land_conditions(backend, card, who)
+    return conditions.texts(found.ledger), found.state, found.carried, found.check_only
 end
 
 type AwaitTurnOpts = {
@@ -2575,6 +2758,7 @@ M.queue_renewer = queue_renewer
 M.land_renewer = land_renewer
 M.card_problems = card_problems
 M.land_problems = land_problems
+M.land_conditions = land_conditions
 M.credential_problems = credential_problems
 M.seat_problems = seat_problems
 M.await_turn = await_turn

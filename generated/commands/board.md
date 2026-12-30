@@ -475,6 +475,8 @@ dev board land [flags] [card] [rest...]
 
 - `--wait <string>`: Seconds to wait for the landing turn
 - `--ignore-change-run <string>`: Why the change run may be ignored
+- `--dry-run`: List every land condition, take no turn and land nothing
+- `--json`: With --dry-run, print the conditions as JSON
 
 **Arguments**
 

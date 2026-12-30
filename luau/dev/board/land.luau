@@ -2326,21 +2326,27 @@ M.CHECK_DEFINITIONS = {
     "sgconfig.yml",
 }
 
+---List the paths of a change that are check definitions.
+---@param touched the paths the change touches
+---@return paths the paths that match `CHECK_DEFINITIONS`, in the order given
+function M.check_definition_paths(touched: { string }): { string }
+    local found: { string } = {}
+    for _, path in ipairs(touched) do
+        for _, glob in ipairs(M.CHECK_DEFINITIONS) do
+            if path:find(glob_pattern(glob)) then
+                found[#found + 1] = path
+                break
+            end
+        end
+    end
+    return found
+end
+
 ---Say whether a change touches a check definition.
 ---@param touched the paths the change touches, nil when they could not be read
 ---@return true when a path matches `CHECK_DEFINITIONS`, or when the paths could not be read
 function M.edits_check_definition(touched: { string }?): boolean
-    if not touched then
-        return true
-    end
-    for _, path in ipairs(touched) do
-        for _, glob in ipairs(M.CHECK_DEFINITIONS) do
-            if path:find(glob_pattern(glob)) then
-                return true
-            end
-        end
-    end
-    return false
+    return not touched or #M.check_definition_paths(touched) > 0
 end
 
 ---Say whether a landing commit touches a path that deploys.
@@ -3395,6 +3401,20 @@ function M.fetched_commit(root: string, revset: string): string?
         return nil
     end
     return out:match("^(%x+)\n$")
+end
+
+---Read the fetched trunk commit and the commit the working copy's change is built on.
+---@param root the project root
+---@return commit the fetched trunk commit, nil when it could not be read
+---@return base the parent of the change, nil when it could not be read
+---@return on_trunk whether the parent is the trunk commit, nil when either is unread
+function M.trunk_standing(root: string): (string?, string?, boolean?)
+    local tip = M.fetched_commit(root, TRUNK_REVSET)
+    local base = M.base_commit(root)
+    if not tip or not base then
+        return tip, base, nil
+    end
+    return tip, base, tip == base
 end
 
 ---Read the git tree id of a commit.

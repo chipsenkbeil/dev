@@ -3,6 +3,7 @@ local check = require("@dev/board/check")
 local claims = require("@dev/board/claims")
 local command = require("@dev/command")
 local common = require("@dev/board/cli/common")
+local conditions = require("@dev/board/conditions")
 local config = require("@dev/config")
 local core = require("@dev/board/core")
 local follow = require("@dev/cmd/follow")
@@ -622,6 +623,41 @@ local function hold_refusal(backend: core.Backend, landing: { string }, short: s
     return if keeping then failure(hold.refusal(keeping, short)) else nil
 end
 
+---Judge every land condition of a card and print them, taking no turn and moving nothing.
+---
+---The report goes to standard output on a met and on an unmet card alike, with exit code 1 while a
+---blocking condition is unmet. A failure to read the board prints no report and a message on
+---standard error instead.
+---@param backend the board
+---@param card the card
+---@param who the caller's name and the card's comments
+---@param opts the parsed flags, `json` among them
+---@return result the report, with exit code 1 while the card would not land
+local function dry_run(
+    backend: core.Backend,
+    card: core.Card,
+    who: { name: string, comments: { core.Comment }, ignore: string? },
+    opts: command.Opts
+): Result
+    local found = wiring.land_conditions(backend, card, {
+        name = who.name,
+        comments = who.comments,
+        untaken = true,
+        ignore_change_run = who.ignore,
+    })
+    local tip, base, on_trunk = land.trunk_standing(backend.root or "")
+    local report = conditions.report(
+        card.id,
+        found.ledger,
+        if found.state then found.state.commit else nil,
+        { commit = tip, base = base, on_trunk = on_trunk }
+    )
+    local output = if opts.json == true
+        then conditions.encode(report)
+        else conditions.render(report)
+    return { output = output, code = if report.lands then nil else guards.FAILURE }
+end
+
 ---Land a card, as `dev board land` does.
 ---@param backend the board
 ---@param opts the parsed flags
@@ -681,6 +717,15 @@ function M.land(backend: core.Backend, opts: command.Opts, args: command.Args): 
     local list, message = backend:comments(card.id)
     if not list then
         return failure(message)
+    end
+    if opts.json == true and opts.dry_run ~= true then
+        return usage("The `--json` flag needs `--dry-run`.")
+    end
+    if opts.dry_run == true then
+        if #words > 1 then
+            return usage("The `--dry-run` flag takes one card.")
+        end
+        return dry_run(backend, card, { name = name, comments = list, ignore = ignore }, opts)
     end
     local early = wiring.card_problems(backend, card, { name = name, comments = list })
     if #early > 0 then

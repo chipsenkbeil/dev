@@ -4769,6 +4769,44 @@ the move is refused.
 `dev board land CARD [CARD...] [--wait SECONDS] [--ignore-change-run REASON]`
 takes the landing turn and lands the card's change on trunk.
 
+`dev board land CARD --dry-run [--json]` judges the same conditions and lands
+nothing. It takes no landing turn, moves no card and writes no note, and it
+reads the conditions through the one evaluation land uses, so the lines land
+prints when it refuses are the unmet records of the dry run. It judges the
+working-copy commit and does not rebase, so an all-met verdict is provisional
+while trunk has moved: land rebases and reruns rows first. It takes one card.
+
+Each record names a `kind`, whether it is `met`, whether it `blocks` the land,
+the full `commit` it was judged at, a `text` and its `evidence`. The kinds, in
+the order land judges them, are `column`, `claimant`, `outcomes` (each outcome
+with its tick and who ticked it), `commit`, `standalone`, `template`, `trigger`,
+`freeze`, `reviews` (the newest review and recheck of each kind with its
+verdict and commit), `test_review`, `credential`, `seats` (each seat with its
+holder, verdict and revision), `rechecks`, `check` (each row with its result
+and ci run), `trunk`, `change_run`, `unanswered` and `check_definition`. A
+record that carried over from an earlier commit, the check, the reviews or the
+seats, also names that commit in `carried`. The `trunk` record appears only when
+land would judge it, which is never in a dry run (a dry run holds no turn).
+The two advisory kinds, `unanswered` (the outside comments no later comment
+answers) and `check_definition` (the paths of the diff that define a check),
+have `blocks` false: they refuse nothing and show what a lead reads.
+
+The plain form prints each record as `met` or `not met` with its text, then
+whether the change sits on the fetched trunk. The `--json` form prints one
+document with the top-level fields `card`, `commit`, `carried`, `lands`,
+`provisional`, `trunk` and `conditions`. `trunk` holds the fetched trunk
+`commit`, the `base` the change is built on and `on_trunk`. `lands` is true
+when no blocking record is unmet, and `provisional` is true when `lands` holds
+but the change does not sit on trunk.
+
+The report goes to standard output whether the card would land or not, and the
+exit code is 1 while a blocking record is unmet and 0 when none is. A refusal
+to run, such as an unknown card, a board that cannot be read or `--json`
+without `--dry-run`, prints nothing on standard output and a message on
+standard error, with exit code 1 or 2 for usage. A script reads `lands` to tell
+an unmet card from an error. A card whose change already sits on trunk or is
+empty settles without these conditions, which a dry run does not model.
+
 When one change carries several cards, name them all. The first names the
 workspace and runs the landing, and each other card is held to the same rules:
 it sits in Verify, the caller claims it, its outcomes are ticked, and it has its

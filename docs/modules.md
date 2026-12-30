@@ -817,6 +817,9 @@ screen) while a step is live.
   labelled `decided`, and with `--ticks` the ticks a lead made.
 - `@dev/board/unanswered`: the `board unanswered` subcommand, which lists the
   cards with an outside comment that no later comment answers.
+- `@dev/board/conditions`: the typed records of the land conditions, which
+  `board land` prints as refusal lines and `board land --dry-run` prints whole,
+  with the evidence builders and the text and JSON forms of the report.
 - `@dev/board/diff`: the `board diff` subcommand, which prints a card's diff
   or interdiff from its workspace.
 - `@dev/board/migrate`: the `board migrate waiting` subcommand, which moves

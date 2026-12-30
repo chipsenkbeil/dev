@@ -68,6 +68,19 @@ local function answered(list: { core.Comment }, at: number): boolean
     return false
 end
 
+---Name the outside comments of a card that no later comment answers.
+---@param list the card's comments, oldest first
+---@return ids the full ids, oldest first
+function M.open_ids(list: { core.Comment }): { string }
+    local open: { string } = {}
+    for at, comment in ipairs(list) do
+        if outside(comment) and not answered(list, at) then
+            open[#open + 1] = comment.id
+        end
+    end
+    return open
+end
+
 ---Read the cards of one board that hold an unanswered outside comment.
 ---@param backend the board
 ---@param name the board's name
@@ -98,12 +111,7 @@ local function board_rows(
             warnings[#warnings + 1] = `Could not read the comments of {name} {card.id} {card.name}.`
             continue
         end
-        local open: { string } = {}
-        for at, comment in ipairs(list) do
-            if outside(comment) and not answered(list, at) then
-                open[#open + 1] = comment.id
-            end
-        end
+        local open = M.open_ids(list)
         if #open > 0 then
             rows[#rows + 1] =
                 { board = name, card = card.id, column = card.column, comments = open }

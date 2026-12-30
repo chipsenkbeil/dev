@@ -9,6 +9,12 @@ return command({
     flags = {
         { name = "wait", kind = "string", help = "Seconds to wait for the landing turn" },
         { name = "ignore-change-run", kind = "string", help = "Why the change run may be ignored" },
+        {
+            name = "dry-run",
+            kind = "boolean",
+            help = "List every land condition, take no turn and land nothing",
+        },
+        { name = "json", kind = "boolean", help = "With --dry-run, print the conditions as JSON" },
     },
     args = {
         { name = "card", help = "The card", complete = "board-card" },
