@@ -3142,7 +3142,7 @@ local function run_rows(
         if ran.refused then
             return string.format(
                 "The ci hub refused land row %d of %d (%s). Nothing was pushed. "
-                    .. "The hub said: %s\nRun `dev board land %s` again once the drain lifts.",
+                    .. "The hub said: %s\nRun `dev board land %s` again once the hub takes work.",
                 i,
                 #argvs,
                 rows[i],

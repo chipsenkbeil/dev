@@ -288,6 +288,21 @@ test("ci's exit code is dev's", function()
     eq(code, 7)
 end)
 
+test("ci's exit 12 for a refused hub is dev's exit 12, never remapped", function()
+    -- Make ci end the run with its draining code and a refusal line
+    local root, base = setup()
+    local out, code = dev(
+        root,
+        base,
+        { "--remote", "test" },
+        { CI_STUB_RC = "12", CI_STUB_WARN = "error: the hub is closed" }
+    )
+
+    -- Check dev exits 12 as ci did and says nothing of its own about it
+    eq(code, 12, out)
+    ok(out:find("the hub is closed", 1, true), out)
+end)
+
 test("remote hands arguments given without -- to the job", function()
     local root, base = setup()
     local _, code, log = dev(root, base, { "--remote", "test", "name", "other" })

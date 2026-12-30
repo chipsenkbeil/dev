@@ -142,14 +142,10 @@ local FNV_OFFSET = 2166136261
 local FNV_MODULUS = 4294967296
 local FNV_HIGH = 16777216
 local FNV_LOW = 403
-local DRAIN_REFUSAL = "is draining"
-local DRAIN_NOTHING_NEW = "nothing new starts"
-local DRAIN_OFF = { "`ci fleet drain off", "`ci hub drain off" }
-local ERROR_PREFIX = "^error: "
 local TIMEOUT_EXIT = 124
 local NEGATED_PASS_EXIT = 1
 local DRAINING_EXIT = 12
-local DRAIN_CAP = "The drain did not lift within"
+local DRAIN_NO_TEXT = "ci exited 12, the draining code, and printed no text."
 local NOT_EXECUTABLE_EXIT = 126
 local NOT_FOUND_EXIT = 127
 local REMOTE_FLAG = "--remote"
@@ -688,43 +684,11 @@ local function last_line(output: string): string?
     return last and last:match("^%s*(.-)%s*$")
 end
 
-local function names_drain_off(line: string): boolean
-    for _, name in ipairs(DRAIN_OFF) do
-        if line:find(name, 1, true) then
-            return true
-        end
-    end
-    return false
-end
-
-local function drain_refusal(output: string): string?
-    for line in output:gmatch("[^\n]+") do
-        if
-            line:find(DRAIN_REFUSAL, 1, true)
-            and line:find(DRAIN_NOTHING_NEW, 1, true)
-            and names_drain_off(line)
-        then
-            return (line:gsub("^%s+", ""):gsub(ERROR_PREFIX, ""))
-        end
+local function hub_refusal(output: string, code: number): string?
+    if code == DRAINING_EXIT then
+        return last_line(output) or DRAIN_NO_TEXT
     end
     return nil
-end
-
-local function drain_cap_refusal(output: string): string?
-    for line in output:gmatch("[^\n]+") do
-        if line:find(DRAIN_CAP, 1, true) then
-            return (line:gsub("^%s+", ""):gsub(ERROR_PREFIX, ""))
-        end
-    end
-    return last_line(output)
-end
-
-local function hub_refusal(output: string, code: number): string?
-    local refused = drain_refusal(output)
-    if not refused and code == DRAINING_EXIT then
-        refused = drain_cap_refusal(output)
-    end
-    return refused
 end
 
 local function tail_of(output: string): string

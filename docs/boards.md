@@ -4412,21 +4412,18 @@ command.
 - A row that failed with no run id adds a second line under it, indented by
   two spaces, with the last line the row printed. A row that printed a run id,
   a negated row and a row that timed out add none.
-- A run the ci hub refused while it drains is not a failed row. The hub's
-  refusal is a line that says it `is draining`, that `nothing new starts` and
-  that names the `ci fleet drain off` or `ci hub drain off` command, for the
-  whole hub or for one target. When a row that printed no run id exits
-  nonzero with that line, a negated row included, dev stops at that row,
-  records no comment, prints
+- A run the ci hub refused is not a failed row. dev spots the refusal by its
+  exit code alone, never by the hub's wording. Exit 12 is the `draining`
+  code, which ci ends a work-starting request with while the hub or a target
+  refuses new work. When a row that printed no run id exits 12, a negated row
+  included, dev stops at that row, records no comment, prints
   `The ci hub refused row N (ROW). Nothing was recorded on card CARD. The hub
-  said: ` and the refusal line, and exits 1. A negated row the hub refused is
-  a fail wherever a row runs. Rows that already ran are not recorded either,
-  and dev does not wait or retry.
-- A row that printed no run id and exits 12 is refused the same way. Exit 12
-  is the `draining` code, which a drain wait ends with after 1 hour. The
-  refusal line is the one holding `The drain did not lift within`, else the
-  last line the row printed. A row that printed a run id and exits 12 is a
-  failed row.
+  said: ` and the refusal line, and exits 1. The refusal line is the last
+  line the row printed that holds text, else a fixed sentence when it printed
+  nothing. A negated row the hub refused is a fail wherever a row runs. Rows
+  that already ran are not recorded either, and dev does not wait or retry.
+- A row that printed a run id and exits 12 is a failed row, and so is a row
+  that prints refusal wording and exits with any other code.
 
 ```
 dev-check: commit=<full commit id> change=<change id, - in git> mode=run rows=2 sum=<hash>
@@ -4894,13 +4891,13 @@ dev board land merges a card once Verify passes.
 A card's change stays unmerged until land merges it.
 `jj land --no-card` is a second merge path, and a forge merge bypasses both.
 
-A `recheck`, `compile` or `always` row that the ci hub refuses while it drains
-stops the land. The refusal reads like the one of `dev board check`: it names
-the row (`The ci hub refused land row N of M (ROW).`), says nothing was pushed,
-quotes the hub's line and tells the caller to run `dev board land CARD` again
-once the drain lifts. A row counts as refused when it prints the hub's drain
-line, or exits 12 with no run. The land never waits for the drain to lift, and
-the rebased change and every record stay on the card.
+A `recheck`, `compile` or `always` row that the ci hub refuses stops the land.
+The refusal reads like the one of `dev board check`: it names the row (`The ci
+hub refused land row N of M (ROW).`), says nothing was pushed, quotes the hub's
+line and tells the caller to run `dev board land CARD` again once the hub takes
+work. A row counts as refused when it exits 12 with no run id, whatever its
+wording. The land never waits for the hub, and the rebased change and every
+record stay on the card.
 
 Once every `recheck` and `compile` row that ran has passed, `land` writes a
 `dev-land-rows:` status note on the card before the turn covers a push, so a

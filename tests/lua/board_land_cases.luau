@@ -7379,12 +7379,12 @@ if has_jj then
         eq(landrows.earlier_rows(comments(project.home), head(project.root)), nil)
     end)
 
-    test("land names the ci hub that refused a recheck row while it drains", function()
-        -- Give the recheck row a ci stub that the draining hub refuses
-        local drain = "error: the hub is draining since 1m ago by agent:ops: protocol 67 deploy; "
-            .. "running jobs finish and nothing new starts until `ci fleet drain off`"
+    test("land names the ci hub that refused a recheck row with exit 12", function()
+        -- Give the recheck row a ci stub that the closed hub refuses
+        local closed = "error: the hub is closed since 1m ago by agent:ops: protocol 67 deploy; "
+            .. "open it with `ci hub open`"
         local project = recheck_project("bin/hub")
-        script(project, "hub", { `echo '{drain}' >&2`, "exit 1" })
+        script(project, "hub", { `echo '{closed}' >&2`, "exit 12" })
         local id = review_ready(project)
         trunk_moves(project, { ["docs.txt"] = "docs\n" })
         rebase_onto_trunk(project.root)
@@ -7392,18 +7392,18 @@ if has_jj then
         -- Expect the row, the hub's line, the push and the way on in the refusal
         local out = refused(project, id, {
             "The ci hub refused land row 1 of 1 (bin/hub). Nothing was pushed.",
-            "The hub said: the hub is draining since 1m ago by agent:ops",
-            `Run \`dev board land {id:sub(1, 8)}\` again once the drain lifts.`,
+            "The hub said: error: the hub is closed since 1m ago by agent:ops",
+            `Run \`dev board land {id:sub(1, 8)}\` again once the hub takes work.`,
         }, { LAND_TRUNK = LAND_TRUNK_KEEP })
         eq(out:find("recheck row failed", 1, true), nil, out)
         eq(landrows.earlier_rows(comments(project.home), head(project.root)), nil)
     end)
 
     test("land names the ci hub that refused a compile row with exit 12", function()
-        -- Give the compile row a stub that exits 12 after the drain cap
+        -- Give the compile row a stub that exits 12 with a reason
         local project = rows_project('compile = ["bin/cap"]')
         script(project, "cap", {
-            "echo 'error: The drain did not lift within 60 minutes.' >&2",
+            "echo 'error: the hub stays shut.' >&2",
             "exit 12",
         })
         local id = review_ready(project)
@@ -7413,16 +7413,16 @@ if has_jj then
         -- Expect the refusal to name the row and the hub's line
         local out = refused(project, id, {
             "The ci hub refused land row 1 of 1 (bin/cap). Nothing was pushed.",
-            "The hub said: The drain did not lift within 60 minutes.",
+            "The hub said: error: the hub stays shut.",
         }, { LAND_TRUNK = LAND_TRUNK_KEEP })
         eq(out:find("compile row failed", 1, true), nil, out)
     end)
 
     test("land names the ci hub that refused an always row", function()
-        -- Give the always row a stub that exits 12 after the drain cap
+        -- Give the always row a stub that exits 12 with a reason
         local project = rows_project('always = ["bin/cap"]')
         script(project, "cap", {
-            "echo 'error: The drain did not lift within 60 minutes.' >&2",
+            "echo 'error: the hub stays shut.' >&2",
             "exit 12",
         })
         local id = review_ready(project)
@@ -7430,7 +7430,7 @@ if has_jj then
         -- Expect the refusal to name the row and the hub's line
         local out = refused(project, id, {
             "The ci hub refused land row 1 of 1 (bin/cap). Nothing was pushed.",
-            "The hub said: The drain did not lift within 60 minutes.",
+            "The hub said: error: the hub stays shut.",
         }, { LAND_TRUNK = LAND_TRUNK_KEEP })
         eq(out:find("always row failed", 1, true), nil, out)
     end)

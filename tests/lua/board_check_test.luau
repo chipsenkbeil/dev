@@ -1648,11 +1648,15 @@ test("check records why a row failed without a run", function()
 end)
 
 local REFUSED_STUB = table.concat({
-    "echo 'error: the hub is draining since 1m ago by agent:ops: protocol 67 deploy; running jobs finish and nothing new starts until `ci fleet drain off`' >&2",
-    "exit 1",
+    "echo 'error: the hub is closed since 1m ago by agent:ops: protocol 67 deploy; open it with `ci hub open`' >&2",
+    "exit 12",
 }, "\n")
 local TARGET_STUB = table.concat({
-    "echo 'error: Target linux is draining since 1m ago by agent:ops. Running jobs finish and nothing new starts on it until `ci fleet drain off linux`.' >&2",
+    "echo 'error: Target linux is closed since 1m ago by agent:ops; open it with `ci host open linux`.' >&2",
+    "exit 12",
+}, "\n")
+local OLD_PROSE_STUB = table.concat({
+    "echo 'error: the hub is draining since 1m ago by agent:ops: protocol 67 deploy; running jobs finish and nothing new starts until it lifts' >&2",
     "exit 1",
 }, "\n")
 local FAILED_STUB = table.concat({
@@ -1660,7 +1664,7 @@ local FAILED_STUB = table.concat({
     "exit 1",
 }, "\n")
 local REFUSAL =
-    "the hub is draining since 1m ago by agent:ops: protocol 67 deploy; running jobs finish and nothing new starts until `ci fleet drain off`"
+    "error: the hub is closed since 1m ago by agent:ops: protocol 67 deploy; open it with `ci hub open`"
 
 test("check records no row for a run the hub refused", function()
     -- Give a card a row that calls a ci stub the hub refuses
@@ -1690,20 +1694,20 @@ test("check prints the refusal reason of a refused run and exits 1", function()
     eq(out:find("passed", 1, true), nil, out)
 end)
 
-test("check reads a refusal that names ci hub drain off as the hub's too", function()
-    -- Give a card a row that calls a ci stub the renamed hub refuses
-    local renamed = REFUSED_STUB:gsub("fleet drain off", "hub drain off")
-    local root, home = git_root({ ["stub-ci.sh"] = renamed })
+test("check treats drain prose with another exit code as a failed row", function()
+    -- Give a card a row that calls a ci stub with the drain prose and exit 1
+    local root, home = git_root({ ["stub-ci.sh"] = OLD_PROSE_STUB })
     local id = card_with(root, home, { "sh stub-ci.sh" })
 
-    -- Check the card
+    -- Check the card and see the hub is not blamed
     local out, code = dev(root, home, { "board", "check", id })
     eq(code, 1, out)
+    eq(out:find("The ci hub refused", 1, true), nil, out)
 
-    -- Check the output carries the hub's reason and no pass
-    ok(out:find("The ci hub refused row 1 (sh stub-ci.sh).", 1, true), out)
-    ok(out:find("`ci hub drain off`", 1, true), out)
-    eq(out:find("passed", 1, true), nil, out)
+    -- Check the record names the failed row and its line
+    local record = check.parse(comments(home)[1].body)
+    eq(record.rows[1].result, "fail")
+    ok(record.rows[1].reason:find("is draining", 1, true), out)
 end)
 
 test("check records no row for a run a draining target refused", function()
@@ -1765,15 +1769,19 @@ test("check tells a refused run from a failed one", function()
     eq(record.rows[1].reason, "error: Failed to run the pipeline")
 end)
 
-local CAP_LINE =
-    "The drain did not lift within 60 minutes. The hub is draining since 1h ago by agent:ops: protocol 67 deploy."
-local CAP_STUB = table.concat({
-    "echo 'error: " .. CAP_LINE .. "' >&2",
-    "exit 12",
-}, "\n")
 local EXIT_12_STUB = table.concat({
     "echo 'error: something else' >&2",
     "exit 12",
+}, "\n")
+local MANY_LINES_12_STUB = table.concat({
+    "echo 'first line' >&2",
+    "echo 'the reason' >&2",
+    "echo '   ' >&2",
+    "exit 12",
+}, "\n")
+local SILENT_EXIT_12_STUB = table.concat({
+    "exit 12",
+    "",
 }, "\n")
 local RUN_THEN_12_STUB = table.concat({
     "echo 'run 8cb600'",
@@ -1814,17 +1822,35 @@ test("a row that exits 12 after its run id is not refused", function()
     eq(row.run_id, "8cb600")
 end)
 
-test("check prints the drain cap message of a refused run", function()
-    -- Give a card a row that calls a ci stub reporting the drain cap
-    local root, home = git_root({ ["stub-ci.sh"] = CAP_STUB })
+test("a row that exits 12 names the last non-empty line as the reason", function()
+    -- Give a card a row that calls a ci stub printing two lines and a blank one
+    local root, home = git_root({ ["stub-ci.sh"] = MANY_LINES_12_STUB })
     local id = card_with(root, home, { "sh stub-ci.sh" })
 
     -- Check the card
     local out, code = dev(root, home, { "board", "check", id })
     eq(code, 1, out)
 
-    -- Check the cap message is printed and no record was written
-    ok(out:find("The hub said: " .. CAP_LINE, 1, true), out)
+    -- Check the reason is the last line with text and no record was written
+    ok(out:find("The hub said: the reason", 1, true), out)
+    eq(comments(home)[1], nil)
+end)
+
+test("a row that prints nothing and exits 12 is refused with a fixed line", function()
+    -- Give a card a row that calls a ci stub exiting 12 with no output at all
+    local root, home = git_root({ ["stub-ci.sh"] = SILENT_EXIT_12_STUB })
+    local id = card_with(root, home, { "sh stub-ci.sh" })
+
+    -- Check the card
+    local out, code = dev(root, home, { "board", "check", id })
+    eq(code, 1, out)
+
+    -- Check the refusal names the code and no record was written
+    ok(out:find("The ci hub refused row 1 (sh stub-ci.sh).", 1, true), out)
+    ok(
+        out:find("The hub said: ci exited 12, the draining code, and printed no text.", 1, true),
+        out
+    )
     eq(comments(home)[1], nil)
 end)
 
