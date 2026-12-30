@@ -46,7 +46,7 @@ local PLACEMENT_CAUSES: { [string]: boolean } = {
     agent_unavailable = true,
 }
 
----One pipeline as `ci run ls --all --json` prints it, with `name`, `pipeline` and `on`.
+---One pipeline as `ci run --list --all --json` prints it, with `name`, `pipeline` and `on`.
 type Pipeline = {
     ---the pipeline's declared name
     name: string,

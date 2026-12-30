@@ -1222,8 +1222,9 @@ of `fallback` when `text` has none, and nil when neither has one.
   `new_forms` reads the client's protocol from `ci --json --version` once per
   process and says whether it is `NEW_FORMS_PROTOCOL` (134) or above, and a
   failed read ends the run with an error. `run_list` and `project_flag` pick
-  the word or flag, and `duration` and `ttl` give a time flag the unit ci
-  needs (`dev help boxes`).
+  the word or flag, and `run_list` answers `ls` only from 134 up to
+  `RUN_LIST_PROTOCOL` (145). `duration` and `ttl` give a time flag the unit
+  ci needs (`dev help boxes`).
 - `@dev/host`: `kernel` and `arch`, the one place that reads the host's
   kernel and machine, and `Kernel`, the names `kernel` answers with
   (`DARWIN`, `LINUX` and `WINDOWS`). `DEV_HOST_KERNEL` and `DEV_HOST_ARCH`

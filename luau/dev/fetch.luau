@@ -52,7 +52,7 @@ local function pipeline_of(doc: unknown): string
 end
 
 ---Find the pipeline and target that run a job on a kernel.
----@param listing the lines of `ci run ls --all --json`, one document per pipeline
+---@param listing the lines of `ci run --list --all --json`, one document per pipeline
 ---@param job the job name
 ---@param kernel the kernel from `M.platform`
 ---@return the pipeline's declared name, nil when none runs the job on the kernel
@@ -74,7 +74,7 @@ function M.pick(listing: string, job: string, kernel: string): (string?, string?
 end
 
 ---Find the pipeline and first target that run a job, whatever the target's OS.
----@param listing the lines of `ci run ls --all --json`, one document per pipeline
+---@param listing the lines of `ci run --list --all --json`, one document per pipeline
 ---@param job the job name
 ---@return the pipeline's declared name, nil when none lists the job
 ---@return the first target the job lists, nil when there is none

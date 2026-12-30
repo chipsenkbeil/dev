@@ -76,7 +76,7 @@ The user file wins over the project file, so a host chooses its own default.
 With neither set the default is remote, and any other value exits 1. With
 `"local"`, only `--remote` and `DEV_REMOTE` go to ci.
 
-The default applies only to a command whose job `ci run ls --json` lists.
+The default applies only to a command whose job `ci run --list --json` lists.
 It never applies to a command that declares `remote: false` (see "What it
 refuses") or as root, which reads no config.
 
@@ -197,8 +197,8 @@ with no ci call, and so does a ci job or a dev box.
 ### When ci cannot be asked
 
 The default fails instead of running here, to keep a ci deploy from moving
-every run onto the laptop. A missing `ci` on PATH, or a `ci run ls` that
-exits non-zero, fails with ci's error and exit code and the hint
+every run onto the laptop. A missing `ci` on PATH, or a `ci run --list`
+that exits non-zero, fails with ci's error and exit code and the hint
 ``Rerun it, or pass `--local` to run it here.``
 
 Local is automatic only for `CI=true`, the box marker, `--local`,
@@ -259,7 +259,7 @@ is `<command>-<sub>-<sub2>`, with a hyphen between every word. ci refuses a
 dot in a job name. A word holding a dot or an underscore is no job, and ci is
 not asked.
 
-dev checks `ci run ls --json` first. A command with no such job exits 1 with
+dev checks `ci run --list --json` first. A command with no such job exits 1 with
 ``No job named <job> exists in the project's default pipeline (.ci/jobs.lua).
 Add one to run it with `--remote`.``, and nothing runs. It never falls back to a
 local run.
@@ -410,12 +410,13 @@ no `--priority`.
 ## The ci client's forms
 
 ci deploy 86 (protocol 134) renamed `ci run --list` to `ci run ls` with no
-alias, and every installed client before it speaks protocol 132. dev reads the
+alias, and every installed client before it speaks protocol 132. Protocol 145
+turned it back: `ci run ls` then runs a pipeline named `ls`. dev reads the
 client's protocol once per process from `ci --json --version` and lists jobs
-with `ci run ls` at protocol 134 or above, else with `ci run --list`. It never
-tries one form and falls back to the other. A read that fails ends the run
-with an error naming the command and its output. Card 4651446f removes the old
-form after ci LIVE 86, and `dev help boxes` lists every form dev picks this
+with `ci run ls` from protocol 134 up to 144, else with `ci run --list`. It
+never tries one form and falls back to the other. A read that fails ends the
+run with an error naming the command and its output. Card 4651446f removes the
+old forms after ci LIVE 86, and `dev help boxes` lists every form dev picks this
 way.
 
 ## Job timeout

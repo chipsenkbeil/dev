@@ -9,9 +9,15 @@ local M = {}
 
 ---The first ci protocol that speaks the forms of ci deploy 86.
 ---
----Those are `ci run ls`, `ci box new`, `ci box rm`, `ci box targets` and `ps --project`. It also
----refuses a bare number on a time flag. Every client installed before it is at protocol 132.
+---Those are `ci run ls` until `RUN_LIST_PROTOCOL`, `ci box new`, `ci box rm`, `ci box targets` and
+---`ps --project`. It also refuses a bare number on a time flag. Every client installed before it is
+---at protocol 132.
 M.NEW_FORMS_PROTOCOL = 134
+
+---The first ci protocol that lists runs with `ci run --list` again.
+---
+---From it on, `ci run ls` runs a pipeline named `ls`, and `--all` and `-o` need `--list`.
+M.RUN_LIST_PROTOCOL = 145
 
 local SECONDS_PER_HOUR = 3600
 ---Seconds in each duration unit.
@@ -71,9 +77,14 @@ function M.new_forms(): boolean
 end
 
 ---Pick the word that lists jobs, which follows `ci run`.
----@return `ls` for a new client, `--list` for an old one
+---
+---A client from `RUN_LIST_PROTOCOL` on runs a pipeline named `ls` for `ci run ls`, so it takes
+---`--list` again. `ls` holds only from `NEW_FORMS_PROTOCOL` up to that protocol.
+---@return `--list` below `NEW_FORMS_PROTOCOL` and from `RUN_LIST_PROTOCOL` on, `ls` between them
 function M.run_list(): string
-    if M.new_forms() then
+    local known: number = protocol or read_protocol()
+    protocol = known
+    if known >= M.NEW_FORMS_PROTOCOL and known < M.RUN_LIST_PROTOCOL then
         return "ls"
     end
     return "--list"

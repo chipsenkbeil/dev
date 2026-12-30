@@ -373,6 +373,20 @@ test("dev picks every ci form by the client protocol for the trunk verdict", fun
     eq(calls:find("--repo", 1, true), nil, calls)
 end)
 
+test("a protocol 145 client lists the trunk pipelines with run --list", function()
+    -- Fail the newest trunk run on a protocol 145 client
+    local root, home = board_sandbox_support.local_sandbox()
+    board_sandbox_support.trunk_run(root, board_sandbox_support.TRUNK.FAILED)
+    local out, code = dev(root, home, { "board", "status" }, { env = { CI_PROTOCOL = "145" } })
+    eq(code, 0, out)
+
+    -- Expect --list with the new project flag and no ls form
+    local calls = read(root, "ci_calls")
+    ok(calls:find("run --list --all --json", 1, true), calls)
+    ok(calls:find("ps -a --project mine --pipeline trunk --json -n 50", 1, true), calls)
+    eq(calls:find("run ls", 1, true), nil, calls)
+end)
+
 test("status prints nothing for a passed, running, interrupted or missing trunk run", function()
     -- Pass the newest trunk run
     local root, home = board_sandbox_support.local_sandbox()
@@ -470,7 +484,7 @@ local function counting_range()
     return reader
 end
 
----Write one line of `ci run ls --all --json`.
+---Write one line of `ci run --list --all --json`.
 local function pipeline_json(name, on)
     local triggers = {}
     for _, trigger in ipairs({ "change", "nightly", "trunk" }) do

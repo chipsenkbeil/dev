@@ -6,7 +6,7 @@ local fetch = require("@dev/fetch")
 
 local TARGET = "linux-x86-base"
 
----Build one line of `ci run ls --all --json` with the given leading fields.
+---Build one line of `ci run --list --all --json` with the given leading fields.
 local function document(head: string): string
     return `\{{head}"jobs":[\{"name":"lint","targets":["{TARGET}"]}]}`
 end

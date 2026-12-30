@@ -22,15 +22,16 @@ ci deploy 86 (protocol 134) renamed commands and flags with no alias, and
 every client installed before it speaks protocol 132. dev reads the client's
 protocol once per process from `ci --json --version` and picks one form for
 every call by it, never by trying one form and falling back. Protocol 134 or
-above gets the new forms:
+above gets the new forms, except that protocol 145 lists jobs with
+`ci run --list` again. There `ci run ls` runs a pipeline named `ls`:
 
-| dev calls | protocol 132 | protocol 134 or above |
-|---|---|---|
-| list jobs | `ci run --list` | `ci run ls` |
-| box targets | `ci fleet targets --box` | `ci box targets` |
-| make a box | `ci box create` | `ci box new` |
-| remove a box | `ci box delete` | `ci box rm` |
-| a project's runs | `ci ps --repo` | `ci ps --project` |
+| dev calls | protocol 132 | protocol 134 to 144 | protocol 145 or above |
+|---|---|---|---|
+| list jobs | `ci run --list` | `ci run ls` | `ci run --list` |
+| box targets | `ci fleet targets --box` | `ci box targets` | `ci box targets` |
+| make a box | `ci box create` | `ci box new` | `ci box new` |
+| remove a box | `ci box delete` | `ci box rm` | `ci box rm` |
+| a project's runs | `ci ps --repo` | `ci ps --project` | `ci ps --project` |
 
 A read that fails, or whose answer holds no protocol, ends the run with an
 error naming the command and its output. Card 4651446f removes the old forms

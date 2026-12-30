@@ -23,11 +23,12 @@ local STUB = table.concat({
     "    ;;",
     '"run --list"|"run ls")',
     "    form=$2",
-    '    if [ "$form" = ls ] && [ "${CI_PROTOCOL:-132}" -lt 134 ]; then',
+    '    protocol="${CI_PROTOCOL:-132}"',
+    '    if [ "$form" = ls ] && { [ "$protocol" -lt 134 ] || [ "$protocol" -ge 145 ]; }; then',
     '        echo "error: no pipeline named ls" >&2',
     "        exit 2",
     "    fi",
-    '    if [ "$form" = --list ] && [ "${CI_PROTOCOL:-132}" -ge 134 ]; then',
+    '    if [ "$form" = --list ] && [ "$protocol" -ge 134 ] && [ "$protocol" -lt 145 ]; then',
     '        echo "error: unexpected argument --list" >&2',
     "        exit 2",
     "    fi",
@@ -2010,8 +2011,14 @@ local function lines_of(path: string): { string }
 end
 
 test("dev picks every ci form by the client protocol for the job listings", function()
-    -- List jobs with the old form at protocol 132 and the new one at 134
-    local forms = { ["132"] = "run --list", ["134"] = "run ls", ["135"] = "run ls" }
+    -- List jobs with --list at protocol 132, ls from 134 to 144 and --list again from 145
+    local forms = {
+        ["132"] = "run --list",
+        ["134"] = "run ls",
+        ["144"] = "run ls",
+        ["145"] = "run --list",
+        ["146"] = "run --list",
+    }
     for protocol, form in pairs(forms) do
         local root, base = setup()
         local out, code = dev(root, base, { "--remote", "test" }, { CI_PROTOCOL = protocol })
