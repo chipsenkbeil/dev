@@ -397,14 +397,14 @@ the ci images are rebuilt from a rev that holds it.
 (`dev.fs.exists`) the dev baked into ci's images provides, and
 `dev.board.land.dev_calls` reads the same entries from a template file's
 `require("@dev/x")` locals, skipping full-line comments, and a type annotation
-such as `lintset.TestCtx` counts as a call. The `sync.templates`
-and `sync.baked` keys of `.dev/config.toml` name the template path prefixes
-and the list file, and `sync.baked_rev` names the rev of the last ci image
+such as `lintset.TestCtx` counts as a call. The `update.templates`
+and `update.baked` keys of `.dev/config.toml` name the template path prefixes
+and the list file, and `update.baked_rev` names the rev of the last ci image
 rebuild. `dev board land` refuses a commit that changes a Lua or Luau template
-file calling an entry the list does not hold at `sync.baked_rev`, or at the
+file calling an entry the list does not hold at `update.baked_rev`, or at the
 landing commit's parent when the key is unset, so entries the landing commit
 adds count as not yet baked. The order is: land the dev change, rebuild the
-ci images, set `sync.baked_rev` to a rev that holds the entries, then land
+ci images, set `update.baked_rev` to a rev that holds the entries, then land
 the template change. The runner blocks the template card on the card for that
 rebuild.
 

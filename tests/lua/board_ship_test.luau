@@ -997,7 +997,7 @@ if os.which("jj") then
 
     local SYNC_TEMPLATES = table.concat({
         "",
-        "[sync]",
+        "[update]",
         'templates = [ "dotfiles/claude/.claude/skills/style/lint",'
             .. ' "dotfiles/claude/.claude/skills/style/lintset.lua", "init/README.md"]',
         "",
@@ -1035,10 +1035,10 @@ if os.which("jj") then
         ok(out:find(path, 1, true), out)
     end)
 
-    test("ship lists the templates sync.templates names", function()
+    test("ship lists the templates update.templates names", function()
         local sync = table.concat({
             "",
-            "[sync]",
+            "[update]",
             'templates = ["docs/other.md"]',
             "",
         }, "\n")
@@ -1047,11 +1047,22 @@ if os.which("jj") then
         ok(out:find("  docs/other.md", 1, true), out)
     end)
 
-    test("ship says nothing about templates without sync.templates", function()
+    test("ship says nothing about templates without update.templates", function()
         local out = ship_template_run("docs/other.md", "")
         ok(not out:find("The dev sync templates changed.", 1, true), out)
         local lint = "dotfiles/claude/.claude/skills/style/lint/lua/stylua.toml"
         ok(not ship_template_run(lint, ""):find("sync templates changed", 1, true))
+    end)
+
+    test("ship ignores templates listed under the old sync table", function()
+        local old = table.concat({
+            "",
+            "[sync]",
+            'templates = ["docs/other.md"]',
+            "",
+        }, "\n")
+        local out = ship_template_run("docs/other.md", old)
+        ok(not out:find("The dev sync templates changed.", 1, true), out)
     end)
 
     test("ship prints no template line when none changed", function()

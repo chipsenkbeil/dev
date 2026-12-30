@@ -5103,7 +5103,7 @@ if has_jj then
     local function template_project()
         return jj_project(table.concat({
             "",
-            "[sync]",
+            "[update]",
             'templates = ["' .. TEMPLATE_DIR .. '"]',
             'baked = ".dev/baked.txt"',
             "",
@@ -5113,7 +5113,7 @@ if has_jj then
     local function rebuilt_project(rev)
         return jj_project(table.concat({
             "",
-            "[sync]",
+            "[update]",
             'templates = ["' .. TEMPLATE_DIR .. '"]',
             'baked = ".dev/baked.txt"',
             'baked_rev = "' .. rev .. '"',
@@ -5126,7 +5126,7 @@ if has_jj then
         local id = template_ready(project, { template = CALLS_EXISTS, baked = "dev.fs\n" })
         refused(project, id, {
             "The lint-set template calls dev.fs, dev.fs.exists, which .dev/baked.txt",
-            "rebuild the ci images, set sync.baked_rev",
+            "rebuild the ci images, set update.baked_rev",
         })
     end)
 
@@ -5142,7 +5142,7 @@ if has_jj then
         refused(project, id, { "The lint-set template calls dev.fs, dev.fs.exists," })
     end)
 
-    test("land refuses entries added since the sync.baked_rev rebuild", function()
+    test("land refuses entries added since the update.baked_rev rebuild", function()
         -- Name the rebuild rev, which holds no entries yet
         local project = rebuilt_project("master@origin-")
         local id = template_ready(project, { template = CALLS_EXISTS })
@@ -5152,7 +5152,7 @@ if has_jj then
         refused(project, id, { "The lint-set template calls dev.fs, dev.fs.exists," })
     end)
 
-    test("land lands a template change once the sync.baked_rev rev holds the entries", function()
+    test("land lands a template change once the update.baked_rev rev holds the entries", function()
         -- Rebuild after the entries reached trunk
         local project = rebuilt_project("master@origin")
         trunk_moves(project, { [".dev/baked.txt"] = "dev.fs\ndev.fs.exists\n" })
@@ -5164,10 +5164,14 @@ if has_jj then
         eq(column_of(project.home), board.DEFAULT_NAMES.done)
     end)
 
-    test("land refuses a template change when sync.baked_rev names no commit", function()
+    test("land refuses a template change when update.baked_rev names no commit", function()
         local project = rebuilt_project("nowhere")
         local id = template_ready(project, { template = CALLS_EXISTS, baked = "dev.fs\n" })
-        refused(project, id, { "The rev nowhere that sync.baked_rev names is not a known commit." })
+        refused(
+            project,
+            id,
+            { "The rev nowhere that update.baked_rev names is not a known commit." }
+        )
     end)
 
     test("land refuses a template change from a subdirectory", function()
@@ -5176,7 +5180,7 @@ if has_jj then
         local subdirectory = project.root .. "/" .. TEMPLATE_DIR
         refused(project, id, {
             "The lint-set template calls dev.fs, dev.fs.exists, which .dev/baked.txt",
-            "rebuild the ci images, set sync.baked_rev",
+            "rebuild the ci images, set update.baked_rev",
         }, { cwd = subdirectory })
     end)
 
@@ -5228,7 +5232,7 @@ if has_jj then
         eq(column_of(project.home), board.DEFAULT_NAMES.done)
     end)
 
-    test("the template guard stays quiet without sync.templates", function()
+    test("the template guard stays quiet without update.templates", function()
         -- Add a template change in a project with no template guard
         local project = jj_project()
         local id = template_ready(project, { template = CALLS_EXISTS })

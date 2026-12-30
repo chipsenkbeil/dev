@@ -456,7 +456,7 @@ test("git template problem reads the template listing", function()
     -- Configure a template folder that syncs to other projects
     local root = repo({
         [".dev/config.toml"] = table.concat({
-            "[sync]",
+            "[update]",
             'templates = ["tpl"]',
             'baked = ".dev/baked.txt"',
             "",
@@ -474,11 +474,32 @@ test("git template problem reads the template listing", function()
     ok(problem and problem:find("calls dev.fs", 1, true), tostring(problem))
 end)
 
+test("git template problem ignores the old sync table", function()
+    -- Configure the template folder under the old table name
+    local root = repo({
+        [".dev/config.toml"] = table.concat({
+            "[sync]",
+            'templates = ["tpl"]',
+            'baked = ".dev/baked.txt"',
+            "",
+        }, "\n"),
+    })
+
+    -- Commit a Lua template that would break the template rules
+    write(root, "tpl/lint.lua", 'local fs = require("@dev/fs")\n')
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "feat: template")
+
+    -- Expect no problem, with the guard quiet
+    local touched = assert(land.touched(root, head(root)))
+    eq(land.template_problem(root, touched), nil)
+end)
+
 test("git template problem reads a Luau template", function()
     -- Configure a template folder and a baked list that lacks one call
     local root = repo({
         [".dev/config.toml"] = table.concat({
-            "[sync]",
+            "[update]",
             'templates = ["tpl"]',
             'baked = ".dev/baked.txt"',
             "",
@@ -501,7 +522,7 @@ test("git template problem passes a Luau template whose calls are listed", funct
     -- Configure a template folder and a baked list that holds every call
     local root = repo({
         [".dev/config.toml"] = table.concat({
-            "[sync]",
+            "[update]",
             'templates = ["tpl"]',
             'baked = ".dev/baked.txt"',
             "",
@@ -523,7 +544,7 @@ test("git template problem refuses entries the landing commit adds", function()
     -- Configure a template folder and a baked list on trunk
     local root = repo({
         [".dev/config.toml"] = table.concat({
-            "[sync]",
+            "[update]",
             'templates = ["tpl"]',
             'baked = ".dev/baked.txt"',
             "",
@@ -545,7 +566,7 @@ end)
 
 local function rebuilt_config(rev)
     return table.concat({
-        "[sync]",
+        "[update]",
         'templates = ["tpl"]',
         'baked = ".dev/baked.txt"',
         'baked_rev = "' .. rev .. '"',
@@ -553,7 +574,7 @@ local function rebuilt_config(rev)
     }, "\n")
 end
 
-test("git template problem follows the sync.baked_rev rebuild", function()
+test("git template problem follows the update.baked_rev rebuild", function()
     -- Land the baked entries first
     local root = repo({})
     write(root, ".dev/baked.txt", "dev.fs\ndev.fs.exists\n")
@@ -579,7 +600,7 @@ test("git template problem skips a synced file that is not Lua", function()
     -- Configure a template folder that syncs to other projects
     local root = repo({
         [".dev/config.toml"] = table.concat({
-            "[sync]",
+            "[update]",
             'templates = ["tpl"]',
             'baked = ".dev/baked.txt"',
             "",

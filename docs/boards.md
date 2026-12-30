@@ -4997,17 +4997,17 @@ lists each one that fails. A refusal can leave the change rebased onto trunk.
 - A commit that changes a synced Lua or Luau template file calls only the dev
   modules and functions that the baked list lists as baked. A type annotation
   such as `lintset.TestCtx` counts as a call, so the list names the type too.
-  `sync.templates` in `.dev/config.toml` is a list of path prefixes, the
-  synced templates, and `sync.baked` is the baked list file, `.dev/baked.txt`
-  here. With either key unset the guard stays quiet. `sync.baked_rev` is the
+  `update.templates` in `.dev/config.toml` is a list of path prefixes, the
+  synced templates, and `update.baked` is the baked list file, `.dev/baked.txt`
+  here. With either key unset the guard stays quiet. `update.baked_rev` is the
   rev of the last ci image rebuild, and only the entries the list holds at
   that rev count as baked. With the key unset the list at the landing
   commit's parent counts, so entries the landing commit adds are not yet
   baked, and a rev dev does not know refuses the landing. The refusal says to
-  land the dev change first, rebuild the ci images, set `sync.baked_rev` to a
+  land the dev change first, rebuild the ci images, set `update.baked_rev` to a
   rev that holds the entries, then land the template change. A template
   change that adds a dev call needs its baked-list entry landed first (the
-  guard reads the parent commit's list), or `sync.baked_rev` set to a rev
+  guard reads the parent commit's list), or `update.baked_rev` set to a rev
   that holds it.
 - In a Gerrit project the ci change run of the landing commit has not failed.
   `land` reads `ci ps -a --json --project PROJECT`, with PROJECT the name in the
@@ -6026,13 +6026,13 @@ Changed templates:
 
 - Repos that sync templates from a shared repo copy them, so a change to one
   makes the sync check fail in each of them until they sync. The
-  `sync.templates` setting in `.dev/config.toml` lists their path prefixes.
+  `update.templates` setting in `.dev/config.toml` lists their path prefixes.
 - After the moves, `ship` reads the files the landed commits of the shipped
-  cards touched. When any starts with a `sync.templates` prefix, it prints
+  cards touched. When any starts with an `update.templates` prefix, it prints
   `The dev sync templates changed. Synced repos run dev sync:` and one indented
   path per template.
 - A batch that changed no template prints no such line, and a project with no
-  `sync.templates` setting never does.
+  `update.templates` setting never does.
 
 ### size
 

@@ -2529,11 +2529,11 @@ function M.dev_calls(text: string): { string }
     return out
 end
 
----Read the path prefixes the project's `sync.templates` setting names.
+---Read the path prefixes the project's `update.templates` setting names.
 ---@param root the project root
 ---@return prefixes the prefixes, nil when the setting is unset or malformed
 function M.sync_templates(root: string): { string }?
-    local value = config.get(root, "sync.templates")
+    local value = config.get(root, "update.templates")
     local items = shape.items(value)
     if type(value) ~= "table" or #items == 0 then
         return nil
@@ -2549,7 +2549,7 @@ function M.sync_templates(root: string): { string }?
 end
 
 ---Tell whether a path starts with one of the synced template prefixes.
----@param prefixes the `sync.templates` prefixes
+---@param prefixes the `update.templates` prefixes
 ---@param path the repo-relative path
 ---@return synced true when a prefix starts the path
 function M.is_synced_template(prefixes: { string }, path: string): boolean
@@ -2565,7 +2565,7 @@ end
 ---@param root the project root
 ---@param backend the vcs backend of the project
 ---@param baked_file the repo-relative path of the baked list
----@param rebuilt_at the `sync.baked_rev` rev of the last image rebuild
+---@param rebuilt_at the `update.baked_rev` rev of the last image rebuild
 ---@return text the list, empty when that rev holds no list, nil when the rev is unknown
 local function baked_text(
     root: string,
@@ -2595,7 +2595,7 @@ end
 ---@return problem the refusal, nil when the landing may go ahead
 function M.template_problem(root: string, touched: { string }): string?
     local prefixes = M.sync_templates(root)
-    local baked_file = config.get(root, "sync.baked")
+    local baked_file = config.get(root, "update.baked")
     if not prefixes or type(baked_file) ~= "string" then
         return nil
     end
@@ -2633,11 +2633,11 @@ function M.template_problem(root: string, touched: { string }): string?
         end
         listed = listed .. part .. "\n"
     end
-    local configured = config.get(root, "sync.baked_rev")
+    local configured = config.get(root, "update.baked_rev")
     local rebuilt_at: string? = if type(configured) == "string" then configured else nil
     local text = baked_text(root, backend, baked_file, rebuilt_at)
     if not text then
-        return `The rev {rebuilt_at} that sync.baked_rev names is not a known commit.`
+        return `The rev {rebuilt_at} that update.baked_rev names is not a known commit.`
     end
     local baked: { [string]: boolean } = {}
     for entry in text:gmatch("[^\n]+") do
@@ -2666,8 +2666,8 @@ function M.template_problem(root: string, touched: { string }): string?
         .. ", which "
         .. baked_file
         .. " does not list as baked into ci's images before this commit or the"
-        .. " sync.baked_rev rebuild. Land the dev change first, rebuild the ci images,"
-        .. " set sync.baked_rev to a rev that holds the entries in "
+        .. " update.baked_rev rebuild. Land the dev change first, rebuild the ci images,"
+        .. " set update.baked_rev to a rev that holds the entries in "
         .. baked_file
         .. ", then land the template change."
 end
