@@ -520,8 +520,25 @@ if command -v jj >/dev/null 2>&1; then
     assert_contains "jj pull fetches every remote" "$out" "git fetch --all-remotes"
     assert_eq "jj pull rebases the working copy onto the fetched commit" "$(jj --no-pager -R "$jp" log --no-graph -r @- -T 'description.first_line()')" "feat: for the jj clone"
     printf 'aliases.sync = ["git", "fetch"]\n' >>"$JJ_CONFIG"
+    echo e >"$TMP/second/e"
+    git -C "$TMP/second" add e
+    gitc -C "$TMP/second" commit -q -m "feat: for the other workspace"
+    git -C "$TMP/second" push -q origin main
+    jj --no-pager -R "$jp" workspace add --revision @ "$TMP/jjpull-other" >/dev/null 2>&1
+    before="$(jj --no-pager -R "$jp" log --no-graph -r @ -T 'commit_id')"
     out="$(run_dev "$jp" -v pull 2>&1)"
-    assert_contains "jj pull runs the sync alias when the config has one" "$out" "-R $jp sync"
+    assert_eq "jj pull refuses while another workspace sits on the branch" "$?" "1"
+    assert_contains "jj pull names the other workspace" "$out" "Pull would move the working copy of workspace jjpull-other. Move that workspace off this branch, or rebase the branch by hand, first."
+    assert_not_contains "jj pull never runs the sync alias" "$out" "-R $jp sync"
+    assert_not_contains "jj pull refuses before the rebase" "$out" "rebase -o trunk()"
+    assert_eq "jj pull moves nothing when it refuses" "$(jj --no-pager -R "$jp" log --no-graph -r @ -T 'commit_id')" "$before"
+    jj --no-pager -R "$jp" workspace forget jjpull-other >/dev/null 2>&1
+    jj --no-pager -R "$jp" workspace add --revision @- "$TMP/jjpull-off" >/dev/null 2>&1
+    out="$(run_dev "$jp" -v pull 2>&1)"
+    assert_eq "jj pull ignores a workspace off the branch" "$?" "0"
+    assert_contains "jj pull rebases onto trunk" "$out" "rebase -o trunk()"
+    assert_eq "jj pull rebases onto the second fetched commit" "$(jj --no-pager -R "$jp" log --no-graph -r @- -T 'description.first_line()')" "feat: for the other workspace"
+    jj --no-pager -R "$jp" workspace forget jjpull-off >/dev/null 2>&1
     notrunk="$(project notrunk)"
     jj git init "$notrunk" >/dev/null 2>&1
     jj --no-pager -R "$notrunk" git remote add origin "$gremote"
@@ -530,6 +547,14 @@ if command -v jj >/dev/null 2>&1; then
     assert_eq "jj push without a trunk bookmark exits 1" "$?" "1"
     assert_contains "jj push without a trunk bookmark explains" "$out" "No master or main bookmark in"
     assert_contains "help push gives the same reason push dies with" "$help_out" "No master or main bookmark in"
+    printf 'revset-aliases."working_copies()" = "(("\n' >>"$JJ_CONFIG"
+    before="$(jj --no-pager -R "$notrunk" log --no-graph -r @ -T 'commit_id' 2>/dev/null)"
+    out="$(run_dev "$notrunk" -v pull 2>&1)"
+    assert_eq "jj pull exits 1 when the moved set cannot be read" "$?" "1"
+    assert_contains "jj pull names the moved set read that failed" "$out" "Pull could not read the working copies its rebase would move, so it moved nothing."
+    assert_not_contains "jj pull never rebases when the moved set cannot be read" "$out" "rebase -o trunk()"
+    cp "$TMP/jj.base.toml" "$JJ_CONFIG"
+    assert_eq "jj pull moves nothing when the moved set cannot be read" "$(jj --no-pager -R "$notrunk" log --no-graph -r @ -T 'commit_id')" "$before"
     git init -q --bare -b main "$TMP/jgerrit.git"
     git -C "$gremote" push -q "$TMP/jgerrit.git" main
     jj --no-pager -R "$jp" git remote add gerrit "$TMP/jgerrit.git"
