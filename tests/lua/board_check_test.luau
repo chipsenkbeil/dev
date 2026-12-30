@@ -15,6 +15,23 @@ local store = require("@dev/board/store")
 local support = require("./support")
 
 local has_jj = os.which("jj") ~= nil
+local MULTILINE_PATTERN = [[ruling\.\n-\x20(?:[^\n]|\n\x20\x20)*?land\s+code]]
+---Row forms an rg row accepts, which must split on whitespace alone.
+local RG_ACCEPTED = {
+    "rg -n foo.*bar file.txt",
+    "rg -nx ^a$ file.txt",
+    "rg -n colou?r file.txt",
+    "rg -n (a|b)+ file.txt",
+    "rg -n a|b file.txt",
+    "rg -n a\\.b file.txt",
+    "rg -n -- a|b file.txt",
+    "rg -n -e ^a$ -e (b|c) file.txt",
+    "rg --regexp a* file.txt",
+    "rg -g *.lua word dir",
+    "rg --glob *.lua --iglob *.md word dir",
+    "! rg -n ^a.*$ file.txt",
+    "rg -U -n " .. MULTILINE_PATTERN .. " README.md",
+}
 local IDENT = { JJ_USER = "t", JJ_EMAIL = "t@example.com" }
 local TARGET_RUN = 'echo "target=[$CI_DEFAULT_TARGET]" >> "$CI_LOG"; echo "run 8cb600"; exit 0'
 local TARGET_CONFIG = table.concat({
@@ -211,8 +228,8 @@ test("a row is split into words and a shell character is refused", function()
         "echo $(x)",
         "echo `x`",
         "a > f",
-        "a 'b'",
         "a\nb",
+        "a 'b\nc'",
     }) do
         local argv, why = check.argv(row)
         eq(argv, nil, row)
@@ -236,7 +253,6 @@ test("checks refuses a row with a shell character", function()
         "`",
         "\\",
         '"',
-        "'",
         "*",
         "?",
         "!",
@@ -254,23 +270,88 @@ test("checks refuses a row with a shell character", function()
 end)
 
 test("an rg row lets regex and glob characters through in its pattern and glob words", function()
-    for _, row in ipairs({
-        "rg -n foo.*bar file.txt",
-        "rg -nx ^a$ file.txt",
-        "rg -n colou?r file.txt",
-        "rg -n (a|b)+ file.txt",
-        "rg -n a|b file.txt",
-        "rg -n a\\.b file.txt",
-        "rg -n -- a|b file.txt",
-        "rg -n -e ^a$ -e (b|c) file.txt",
-        "rg --regexp a* file.txt",
-        "rg -g *.lua word dir",
-        "rg --glob *.lua --iglob *.md word dir",
-        "! rg -n ^a.*$ file.txt",
-    }) do
+    for _, row in ipairs(RG_ACCEPTED) do
         eq(check.refusal(row), nil, row)
         ok(check.argv(row), row)
     end
+end)
+
+test("a row that trunk accepted splits into the words a whitespace split gives", function()
+    for _, row in ipairs(RG_ACCEPTED) do
+        local want = {}
+        for word in row:gsub("^! ", ""):gmatch("%S+") do
+            want[#want + 1] = word
+        end
+        eq(check.argv(row), want, row)
+    end
+    eq(check.argv("rg -U -n " .. MULTILINE_PATTERN .. " README.md")[4], MULTILINE_PATTERN)
+end)
+
+test("a single-quoted part of a row is one word taken as written", function()
+    eq(check.argv("rg -n -F 'a b' f"), { "rg", "-n", "-F", "a b", "f" })
+    eq(check.argv("echo a'b c'd"), { "echo", "ab cd" })
+    eq(check.argv("echo ''"), { "echo", "" })
+    eq(check.argv([[jq -e '.a == "b"' FILE]]), { "jq", "-e", '.a == "b"', "FILE" })
+    eq(check.argv([[echo 'a;b|c\d"e']]), { "echo", [[a;b|c\d"e]] })
+    eq(check.argv("rg -n -F 'Option<string>' src"), { "rg", "-n", "-F", "Option<string>", "src" })
+    eq(check.argv("'rg' -n -e '|' src"), { "rg", "-n", "-e", "|", "src" })
+    eq(check.argv("! rg -n 'a b' f"), { "rg", "-n", "a b", "f" })
+    eq(check.words("a'b c'd e"), { "ab cd", "e" })
+end)
+
+test("a quoted rg row searches for text with a space, a quote and a less-than sign", function()
+    local root = support.tempdir()
+    assert(fs.write(root .. "/a.txt", 'x a "b" <c y\n'))
+    local function ran(row)
+        local argv = assert(check.argv(row))
+        return check.run({ root = root, run = row, argv = argv, seconds = 30 }).result
+    end
+    eq(ran([[rg -c -F 'a "b" <c' a.txt]]), "pass")
+    eq(ran([[rg -c -F 'a "b" <d' a.txt]]), "fail")
+end)
+
+test("a row still refuses a shell character outside its single quotes", function()
+    for _, row in ipairs({
+        "echo 'a b'; true",
+        "echo 'a' | cat",
+        "echo 'a'\\b",
+        [[echo 'a'"b"]],
+        "rg -n 'a' | head",
+        "rg |",
+        "rg -n a<b 'c d'",
+    }) do
+        local why = check.refusal(row)
+        ok(why and why:find("only a shell reads", 1, true), row)
+        eq(check.argv(row), nil, row)
+    end
+end)
+
+test("a row that ends inside a single quote is refused", function()
+    for _, row in ipairs({ "rg -n 'a b file", "echo ab'", "rg -n -F 'a", "rg -n a'b file" }) do
+        local why = check.refusal(row)
+        ok(why and why:find("ends inside a single quote", 1, true), row)
+        eq(check.argv(row), nil, row)
+    end
+end)
+
+test("a refusal prints the row as written and says a single quote passes the character", function()
+    local why = check.refusal([[grep -n a\b docs]])
+    ok(why:find([["grep -n a\b docs"]], 1, true), why)
+    ok(not why:find([[\\]], 1, true), why)
+    ok(why:find("single-quoted word passes the character to the command as written", 1, true), why)
+    local quoted = check.refusal([[grep -n a"b docs]])
+    ok(quoted:find([["grep -n a"b docs"]], 1, true), quoted)
+    ok(check.refusal("a\nb"):find("a\\nb", 1, true), "a line break stays on one line")
+
+    -- Print a quoted row as written in the dotted-run, the not-on-PATH and the rg path messages
+    local dotted = check.refusal([[a.b.c 'x\y "z"']])
+    ok(dotted:find([["a.b.c 'x\y "z"'"]], 1, true), dotted)
+    local root = support.tempdir()
+    local missing = check.unrunnable([[rg -n -F 'a\b "c"' missing.txt]], root)
+    ok(missing:find([["rg -n -F 'a\b "c"' missing.txt"]], 1, true), missing)
+    ok(missing:find("single quotes", 1, true), missing)
+    local off_path = check.unrunnable([[no-such-tool-xyz 'a\b']], root)
+    ok(off_path:find([["no-such-tool-xyz 'a\b'"]], 1, true), off_path)
 end)
 
 test("an rg pattern with regex characters reaches rg as one word", function()
@@ -297,7 +378,6 @@ test("an rg row still refuses a lone bar, shell characters and a glob in a path"
         "rg -n a>b file",
         "rg -n a`b file",
         'rg -n a"b file',
-        "rg -n a'b file",
         "rg -n a!b file",
         "rg -n a\nb file",
         "rg -n word src/*.lua",
@@ -508,6 +588,14 @@ test("an rg row with a word that is no path is unrunnable", function()
     eq(check.unrunnable("rg --color never word a.txt", root), nil)
     ok(check.unrunnable("rg -- word missing.txt", root))
     ok(check.unrunnable("rg word missing.txt", root))
+end)
+
+test("an rg row whose quoted pattern holds a space is runnable when its path exists", function()
+    local root = support.tempdir()
+    assert(fs.write(root .. "/a.txt", "x\n"))
+    eq(check.unrunnable("rg -n -F 'two words' a.txt", root), nil)
+    eq(check.unrunnable("! rg -n 'two words' a.txt", root), nil)
+    ok(check.unrunnable("rg -n -F 'two words' missing.txt", root))
 end)
 
 test("a row holding a glob character is refused with a reason naming rg -g", function()

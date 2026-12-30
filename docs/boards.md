@@ -1533,9 +1533,10 @@ Both `checks` and `add --checks` apply the write-time refusal of
 `dev board check` to every row. A row is a usage error (exit 2) naming the row,
 and nothing is written, when it:
 
-- holds a shell character (a quote, a backslash, `*`, `|` and the rest), apart
-  from the regex and glob characters an rg row may hold in its pattern and glob
-  words
+- holds a shell character (a double quote, a backslash, `*`, `|` and the rest)
+  outside single quotes, apart from the regex and glob characters an rg row may
+  hold in its pattern and glob words, or holds a line break anywhere
+- ends inside a single quote
 - starts with a dotted run such as `dev.--remote.lint`
 - passes a word to `dev --remote test` or `dev --remote lint` before the double
   dash
@@ -4191,17 +4192,24 @@ The workspace rule:
 How a row runs:
 
 - A row runs as a plain command, split on whitespace and started without a
-  shell.
-- A row is refused before anything runs (exit 1) when it holds any of
-  `| & ; < > ( ) $`, a backtick, a backslash, a quote, `*`, `?`, `!` or a line
-  break, or starts with a dotted run such as `dev.--remote.lint`, or passes a
-  word to `dev --remote test` or `dev --remote lint` before the double dash.
+  shell. A single-quoted part is taken as written and joins the text beside it
+  into one word, as a POSIX shell reads it: `a'b c'd` is the one word `ab cd`,
+  and `''` is an empty word. Single quotes are the only quoting.
+- A row is refused before anything runs (exit 1) when, outside single quotes,
+  it holds any of `| & ; < > ( ) $`, a backtick, a backslash, a double quote,
+  `*`, `?` or `!`. It is also refused when it holds a line break anywhere, ends
+  inside a single quote, starts with a dotted run such as `dev.--remote.lint`,
+  or passes a word to `dev --remote test` or `dev --remote lint` before the
+  double dash. Inside single quotes nothing is refused but a line break, and
+  the refusal says a single-quoted word passes the character as written. It
+  prints the row as written.
 - An rg row has one exception. Its pattern word and the value of `-e`,
   `--regexp`, `-g`, `--glob` or `--iglob` may hold `*`, `?`, `$`, `( )`, `|`
-  and a backslash, which rg reads as regex or glob syntax. Each reaches rg as
-  one word, with no shell. A lone `|` word is still refused, as are `& ; < >`,
-  a backtick, `!`, a quote and a line break in any word, and any shell
-  character in a path word or a non-rg row.
+  and a backslash outside quotes, which rg reads as regex or glob syntax. Each
+  reaches rg as one word, with no shell. A lone unquoted `|` word is still
+  refused, as are `& ; < >`, a backtick, `!`, a double quote and a line break
+  in any word, and any shell character in a path word or a non-rg row.
+  Wrap a word in single quotes to pass any of them.
 - A row is a list of words, and any program that runs a stored row must start
   those words as dev splits them (`dev help boards`), never through a shell. A
   shell rewrites what dev passes on: the row `rg -n foo\.bar FILE` reaches rg
@@ -4214,7 +4222,7 @@ How a row runs:
 - `dev board checks` and `add --checks` also refuse a row whose command is not
   on PATH, and an rg row whose words after its pattern are not paths that exist
   in the workspace. A pattern with a space leaves a word that rg reads as a
-  path. A row has no quoting, so write the pattern without a space.
+  path, so wrap a pattern that holds a space in single quotes.
 - A row has no shell to expand a glob, so filter files with rg's own flags:
   `rg -t TYPE` for a file type and `rg -g GLOB` for a glob. The refusal for
   `*` or `?`, and the one for a path holding `{` or `[`, name both.

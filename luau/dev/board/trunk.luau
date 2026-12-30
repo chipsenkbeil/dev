@@ -1,4 +1,5 @@
 --!strict
+local check = require("@dev/board/check")
 local config = require("@dev/config")
 local core = require("@dev/board/core")
 local land = require("@dev/board/land")
@@ -317,10 +318,7 @@ end
 local function runs_pipeline(row: string, doc: Pipeline): boolean
     -- Read every word after `run` up to the `--` that ends the options, so a flag's value cannot
     -- hide the pipeline
-    local words: { string } = {}
-    for word in row:gmatch("%S+") do
-        words[#words + 1] = word
-    end
+    local words = check.words(row)
     if words[1] ~= CI_COMMAND then
         return false
     end

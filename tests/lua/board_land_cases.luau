@@ -2729,6 +2729,8 @@ if has_jj then
             "ci run .ci/platforms.lua",
             "ci run ./.ci/platforms.lua --local",
             "ci run --job test platforms",
+            "ci run 'platforms'",
+            "ci run --job 'test' 'platforms' --local",
         }) do
             with_trigger_ci(trigger_runs("passed"), function()
                 local project = jj_project()

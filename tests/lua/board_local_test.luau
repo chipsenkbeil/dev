@@ -4029,6 +4029,30 @@ test("a local board replaces a card's checks and then lets it enter Ready", func
     eq(document(file_of(home)).cards[1].checks, { "dev fmt" })
 end)
 
+test("a local board keeps a single-quoted row byte for byte", function()
+    -- Plan a card and write a row whose quoted word holds a space, a double quote and a backslash
+    local root, home = local_board()
+    local a = prefix_of((dev(root, home, {
+        "board",
+        "add",
+        "Quoted",
+        "--column",
+        Column.ICEBOX,
+        "--problem",
+        "x",
+        "--size",
+        "1",
+    })))
+    local row = [[echo 'a "b" \c']]
+    local out, code = dev(root, home, { "board", "checks", a, "dev lint", row })
+    eq(code, 0, out)
+
+    -- Read the row back from the stored card and from show
+    eq(document(file_of(home)).cards[1].checks, { "dev lint", row })
+    out = dev(root, home, { "board", "show", a })
+    ok(out:find("\n- " .. row .. "\n", 1, true), out)
+end)
+
 test("a queued checks replaces the rows when Pomb answers again", function()
     -- Take Pomb down
     local root, home = pomb()

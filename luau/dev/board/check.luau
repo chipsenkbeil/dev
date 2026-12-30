@@ -246,15 +246,62 @@ export type Row = {
 ---The test from `runs_own` that says whether a command starts a ci run of its own.
 export type Own = (name: string) -> boolean
 
----Split a row into its words.
+---Split a row into its words, as a POSIX shell reads single quotes.
+---
+---Outside quotes a word ends at whitespace. A single-quoted part is taken verbatim and joins the
+---text beside it into one word, so `a'b c'd` is the one word `ab cd` and `''` is an empty word.
 ---@param row the row without its leading `! `
----@return words the row's words
-local function split_words(row: string): { string }
+---@return words the row's words with the quotes removed
+---@return bare the text of each word that sat outside single quotes
+---@return closed false when the row ends inside a single quote
+local function split_words(row: string): ({ string }, { string }, boolean)
     local words: { string } = {}
-    for word in row:gmatch("%S+") do
-        words[#words + 1] = word
+    local bare: { string } = {}
+    local text: string? = nil
+    local plain = ""
+    local i = 1
+    while i <= #row do
+        local char = row:sub(i, i)
+        if char:match("%s") then
+            if text then
+                words[#words + 1] = text
+                bare[#bare + 1] = plain
+                text, plain = nil, ""
+            end
+        elseif char == "'" then
+            local close = row:find("'", i + 1, true)
+            text = (text or "") .. row:sub(i + 1, (close or #row + 1) - 1)
+            if not close then
+                words[#words + 1] = text
+                bare[#bare + 1] = plain
+                return words, bare, false
+            end
+            i = close
+        else
+            text = (text or "") .. char
+            plain ..= char
+        end
+        i += 1
     end
-    return words
+    if text then
+        words[#words + 1] = text
+        bare[#bare + 1] = plain
+    end
+    return words, bare, true
+end
+
+---Split a row into its words, as `argv` runs them.
+---@param row the row without its leading `! `
+---@return words the row's words with the quotes removed
+function M.words(row: string): { string }
+    return (split_words(row))
+end
+
+---Print a row or a word as written inside double quotes, with a line break kept on one line.
+---@param text the row or word
+---@return shown the text in double quotes
+local function shown(text: string): string
+    return '"' .. text:gsub("\n", "\\n") .. '"'
 end
 
 ---Find the command of a dev row after dev's flags.
@@ -314,9 +361,9 @@ local function bare_name(row: string): string?
         return nil
     end
     return string.format(
-        "The row %q gives %q before the double dash. Write `dev --remote %s -- %s` instead.",
-        row,
-        extra,
+        "The row %s gives %s before the double dash. Write `dev --remote %s -- %s` instead.",
+        shown(row),
+        shown(extra),
         name,
         extra
     )
@@ -356,23 +403,26 @@ end
 
 ---Find the first character in a row that only a shell reads.
 ---
----An rg row lets its pattern words and glob values hold the regex and glob characters, which rg
----reads itself, apart from a lone `|`.
+---Only the text outside single quotes counts, and a line break counts anywhere. An rg row lets its
+---pattern words and glob values hold the regex and glob characters, which rg reads itself, apart
+---from a lone unquoted `|`.
 ---@param row the row without its leading `! `
 ---@return char the character, nil when the row holds none
 local function shell_char(row: string): string?
-    local words = split_words(row)
-    if words[1] ~= RG_COMMAND then
-        return (row:match(SHELL_CHARS))
-    end
     if row:find("\n", 1, true) then
         return "\n"
     end
-    local _, patterns = rg_words(words)
+    local words, bare = split_words(row)
+    local patterns: { [number]: boolean } = {}
+    if words[1] == RG_COMMAND then
+        local _, found = rg_words(words)
+        patterns = found
+    end
     for i, word in ipairs(words) do
+        local text = bare[i]
         local bad = if patterns[i]
-            then (if word == "|" then word else word:match(PATTERN_SHELL_CHARS))
-            else word:match(SHELL_CHARS)
+            then (if word == "|" and text == "|" then text else text:match(PATTERN_SHELL_CHARS))
+            else text:match(SHELL_CHARS)
         if bad then
             return bad
         end
@@ -384,30 +434,46 @@ end
 ---
 ---A row is a command and never shell text, so a character the shell would act on is refused, and
 ---so is a first word that is a dotted run such as `dev.--remote.lint`, which is a row written with
----dots for spaces. An rg row may hold regex and glob characters in its pattern and glob words,
----which reach rg as one word. A `dev --remote test` or `dev --remote lint` row with a word before
----the double dash is refused, so a test name must come after the dash. A leading `! ` marks a
----negated row and is allowed.
+---dots for spaces. A single-quoted part of a word is taken as written, so it may hold any
+---character but a line break, and a row that ends inside a single quote is refused. An rg row may
+---hold regex and glob characters in its pattern and glob words, which reach rg as one word. A
+---`dev --remote test` or `dev --remote lint` row with a word before the double dash is refused,
+---so a test name must come after the dash. A leading `! ` marks a negated row and is allowed.
 ---@param row the row as the card holds it
 ---@return message why the row is refused, nil when it is a plain command
 function M.refusal(row: string): string?
     row = row:match(NEGATED) or row
     local bad = shell_char(row)
     if bad then
+        if bad == "\n" then
+            return string.format(
+                "The row %s holds a line break, which only a shell reads. "
+                    .. "A row runs as a plain command.",
+                shown(row)
+            )
+        end
         local hint = if bad == "*" or bad == "?" then GLOB_HINT else ""
         return string.format(
-            "The row %q holds %q, which only a shell reads. A row runs as a plain command.%s",
-            row,
-            bad == "\n" and "a line break" or bad,
+            "The row %s holds %s, which only a shell reads. A row runs as a plain command. "
+                .. "A single-quoted word passes the character to the command as written.%s",
+            shown(row),
+            shown(bad),
             hint
         )
     end
-    local first = row:match("%S+")
+    local words, _, closed = split_words(row)
+    if not closed then
+        return string.format(
+            "The row %s ends inside a single quote. Close the quote with another `'`.",
+            shown(row)
+        )
+    end
+    local first = words[1]
     if first and not first:find("/", 1, true) and first:find("%.[^.]+%.") then
         return string.format(
-            "The row %q starts with the dotted run %q. Write spaces between the words.",
-            row,
-            first
+            "The row %s starts with the dotted run %s. Write spaces between the words.",
+            shown(row),
+            shown(first)
         )
     end
     return bare_name(row)
@@ -463,15 +529,15 @@ function M.unrunnable(row: string, root: string): string?
         return nil
     end
     if not first:find("/", 1, true) and not on_path(first) then
-        return string.format("The row %q runs %q, which is not on PATH.", row, first)
+        return string.format("The row %s runs %s, which is not on PATH.", shown(row), shown(first))
     end
     for _, path in ipairs(test_paths(words)) do
         local bare = path:gsub("^%./", ""):gsub("/+$", "")
         if not fs.exists(fs.join(root, bare)) then
             return string.format(
-                "The row %q gives dev test the path %q, which names no suite in the workspace.",
-                row,
-                path
+                "The row %s gives dev test the path %s, which names no suite in the workspace.",
+                shown(row),
+                shown(path)
             )
         end
     end
@@ -484,10 +550,10 @@ function M.unrunnable(row: string, root: string): string?
         if not fs.exists(full) then
             local hint = if path:find("[{%[]") then GLOB_HINT else ""
             return string.format(
-                "The row %q gives rg the word %q, which is not a path in the workspace. "
-                    .. "A row has no quoting, so write a pattern without a space.%s",
-                row,
-                path,
+                "The row %s gives rg the word %s, which is not a path in the workspace. "
+                    .. "Wrap a pattern that holds a space in single quotes.%s",
+                shown(row),
+                shown(path),
                 hint
             )
         end
@@ -497,7 +563,8 @@ end
 
 ---Split a checks row into the words of one command.
 ---
----A leading `! ` marks a negated row and is dropped.
+---A leading `! ` marks a negated row and is dropped. A single-quoted part of a word is taken as
+---written and its quotes are removed.
 ---@param row the row as the card holds it
 ---@return argv the command and its arguments
 ---@return message why the row is not a plain command, from `refusal`
@@ -507,10 +574,7 @@ function M.argv(row: string): ({ string }?, string?)
     if message then
         return nil, message
     end
-    local argv: { string } = {}
-    for word in row:gmatch("%S+") do
-        argv[#argv + 1] = word
-    end
+    local argv = split_words(row)
     if #argv == 0 then
         return nil, "A checks row is blank."
     end
