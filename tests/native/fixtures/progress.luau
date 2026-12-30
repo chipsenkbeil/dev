@@ -18,6 +18,28 @@ elseif mode == "say" then
     os.stdout:write("hello\n")
     step:update(3)
     step:finish()
+elseif mode == "details" then
+    local step = progress.start("work")
+    step:detail("one")
+    step:detail("two")
+    step:finish("ok")
+elseif mode == "spin" then
+    local step = progress.start("work")
+    step:detail("fetching index")
+    step:finish("ok")
+elseif mode == "failing" then
+    local step = progress.start("work")
+    for number = 1, 12 do
+        step:detail(`d{number}`)
+    end
+    step:fail("boom")
+elseif mode == "out" then
+    local step = progress.start("work")
+    step:detail("one")
+    os.stdout:write("data\n")
+    step:finish("ok")
+elseif mode == "outbare" then
+    os.stdout:write("data\n")
 elseif mode == "pipe" then
     local step = progress.start("pipe", { unit = arg[3] or "bytes" })
     local from_code, to_code = os.pipe(

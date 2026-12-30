@@ -19,7 +19,7 @@ in_pty() {
 }
 
 marked() {
-    tr -d '\r' <"$OUT.pty" | sed 's/\x1b\[2K/<E>/g'
+    tr -d '\r' <"$OUT.pty" | sed -e 's/\x1b\[2K/<E>/g' -e 's/\x1b\[1A/<U>/g'
 }
 
 @test "a step on a terminal draws one erased line and ends with one final line" {
@@ -37,9 +37,34 @@ marked() {
     marked | grep -qF '<E>copy: 3 B in '
 }
 
-@test "-q draws no live line and still ends with the final line" {
+@test "-q draws no live line and prints nothing for a finished step" {
     in_pty steps -q
     [ "$(cat "$OUT.status")" = 0 ]
-    [ "$(marked | grep -c 'copy  \[')" = 0 ]
-    [ "$(marked | grep -c 'copy: 3 in ')" = 1 ]
+    [ "$(marked | grep -c 'copy')" = 0 ]
+}
+
+@test "-v draws no live line and prints plain lines for the start, each detail and the end" {
+    in_pty details -v
+    [ "$(cat "$OUT.status")" = 0 ]
+    [ "$(marked | grep -c '<E>')" = 0 ]
+    marked | grep -qxF 'work: started'
+    marked | grep -qxF 'work: one'
+    marked | grep -qxF 'work: two'
+    marked | grep -qE '^work: done in [0-9]+s - ok$'
+}
+
+@test "a spinner step shows its newest detail under the label" {
+    in_pty spin
+    [ "$(cat "$OUT.status")" = 0 ]
+    marked | grep -qE '<E>[^ ]+ work  [0-9]+s'
+    marked | grep -qE '^fetching index<E><U><E>work: done in [0-9]+s - ok$'
+}
+
+@test "a failed step prints its failed line and its newest details on a terminal" {
+    in_pty failing
+    [ "$(cat "$OUT.status")" = 0 ]
+    marked | grep -qE 'work: failed in [0-9]+s - boom$'
+    [ "$(marked | grep -cE '^  d[0-9]+$')" = 10 ]
+    marked | grep -qxF '  d3'
+    [ "$(marked | grep -cxF '  d2')" = 0 ]
 }

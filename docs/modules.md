@@ -661,41 +661,76 @@ Links a package of files into a target folder, as GNU stow does.
   live at a time, and a second `start` raises until the first handle
   finishes.
 - `handle:update(done)` sets the count and `handle:add(n)` adds to it.
-  `handle:finish(note?)` ends the step. Every method raises on a handle that
-  already finished. A handle collected before `finish` takes its line off the
-  screen and prints no final line.
+  `handle:detail(line)` sets the newest detail, a line about what the step is
+  doing now. `handle:finish(note?)` ends the step as done and
+  `handle:fail(note?)` ends it as failed. Every method raises on a handle
+  that already ended. A handle collected before it ends takes its line off the
+  screen and prints no ending.
 - A count of bytes shows as B, KiB, MiB or GiB, and a count of items as a
   plain number.
-- A live step also redraws on a timer, once a second on a terminal and every
-  30 seconds off one, so a step that stops counting still shows time passing
-  and its rate falling. The timer stops at `finish` and when dev exits, and
-  writes nothing after the final line.
+- A step with no count, with no total and nothing counted yet, shows a
+  spinner, its label and the elapsed time. A step with a count shows the bar
+  or the rate instead.
+- A live step on a terminal also redraws on a timer, ten times a second, so
+  a step that stops counting still shows its spinner turn and time passing.
+  The timer stops when the step ends and when dev exits, and writes nothing
+  after the ending. Off a terminal no timer runs.
+- A step keeps its newest ten details, each cut to one line, for its failed
+  ending.
 
 On a terminal (standard error is a terminal and `TERM` is not `dumb`) the
 step is one line on standard error, redrawn in place at most ten times a
-second and cut to the terminal width. It holds the label, a 20 cell bar,
-the percent, the count over the total, the mean rate, the elapsed time and
-the ETA. Without a total it holds the label, the count, the rate and the
-elapsed time:
+second and cut to the terminal width, with the newest detail on a second
+line under it once there is one. A step with no count holds a spinner, the
+label and the elapsed time:
+
+```
+⠋ copy  2s
+fetching the index
+```
+
+A step with a count holds the label, a 20 cell bar, the percent, the count
+over the total, the mean rate, the elapsed time and the ETA. Without a total
+it holds the label, the count, the rate and the elapsed time:
 
 ```
 copy  [#####...............]  25%  1.0 GiB/4.0 GiB  512.0 MiB/s  2s  ETA 6s
 ```
 
-Off a terminal, as in ci logs, under `--remote` or in a pipe, the same line
-is printed whole every 30 seconds with no control codes. `finish` leaves one
-final line in both modes, which holds the count, the elapsed time, the mean
-rate and the note:
+Both lines are gone before the one ending. `finish` leaves a line that holds
+the count, the elapsed time, the mean rate and the note, and a step with no
+count leaves `LABEL: done in TIME` and the note:
 
 ```
 copy: 4.0 GiB in 8s, mean 512.0 MiB/s - copied
+work: done in 8s - copied
 ```
 
-`-q` hides every line except the final one. Output written through `say`,
-`print`, a log function or `dev.os.stdout` and `dev.os.stderr` while a live
-line is shown clears that line first and draws it again after, so the two do
-not interleave. Standard output and standard error must not be a full-screen
-view (`@dev/term` raw mode or the alternate screen) while a step is live.
+`fail` leaves a failed line with the elapsed time and the note, then the
+newest details the step kept, ten at most, one to a line:
+
+```
+work: failed in 8s - connection refused
+  fetching the index
+  retrying
+```
+
+Off a terminal, as in ci logs, under `--remote` or in a pipe, a step prints
+one plain line when it starts, `LABEL: started`, and one when it ends, with
+no control code. It prints nothing between them however long it runs, and a
+detail waits for the failed ending.
+
+From `-v` up a step draws no live line, on a terminal or off one. It prints
+`LABEL: started`, each detail once as `LABEL: DETAIL` and its ending as plain
+lines, and a failed ending leaves out the details it printed already. Under
+`-q` a step prints nothing but a failed ending. Standard output holds the
+same bytes at every level, with a step or without one.
+
+Output written through `say`, `print`, a log function or `dev.os.stdout` and
+`dev.os.stderr` while a live line is shown clears that line first and draws
+it again after, so the two do not interleave. Standard output and standard
+error must not be a full-screen view (`@dev/term` raw mode or the alternate
+screen) while a step is live.
 
 ### @dev/spec
 
@@ -1302,6 +1337,7 @@ fails when a listed module or function goes away.
   `getenv`, `getpid`, `getuid`, `isatty`, `name`, `nap`, `on_exit`, `quote`,
   `run`, `which`.
 - `@dev/pipelines`: `jobs`.
+- `@dev/progress`: `start`.
 - `@dev/project`: `detect_type`, `root`.
 - `@dev/prose`: `check`, `kind_of`.
 - `@dev/registry`: `load`.

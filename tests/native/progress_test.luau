@@ -30,7 +30,7 @@ local function check(name, fn)
     end
 end
 
-local function run(mode, flag, ...)
+local function run_with(opts, mode, flag, ...)
     local argv = { runtime.exe }
     if flag then
         table.insert(argv, flag)
@@ -41,9 +41,17 @@ local function run(mode, flag, ...)
     for _, word in { ... } do
         table.insert(argv, word)
     end
-    local out, code = dev_os.capture_timed(argv, RUN_SECS, { merge = true })
+    local out, code = dev_os.capture_timed(argv, RUN_SECS, opts)
     assert(code == 0, out)
     return out
+end
+
+local function run(mode, flag, ...)
+    return run_with({ merge = true }, mode, flag, ...)
+end
+
+local function run_stdout(mode, flag)
+    return run_with({ stderr = "null" }, mode, flag)
 end
 
 check("update, add and finish end a step and a start may follow", function()
@@ -65,7 +73,13 @@ check("a handle used after finish raises from every method", function()
             step:add(1)
         end,
         function()
+            step:detail("late")
+        end,
+        function()
             step:finish()
+        end,
+        function()
+            step:fail("late")
         end,
     }
     for _, call in calls do
@@ -101,9 +115,10 @@ check("a collected handle that never finished frees the live step", function()
     again:finish()
 end)
 
-check("a bad unit or count raises", function()
+check("a bad unit, count or detail raises", function()
     assert(not pcall(progress.start, "x", { unit = "bogus" }))
     local step = start("x")
+    assert(not pcall(step.detail, step, {}))
     assert(not pcall(step.update, step, -1))
     assert(not pcall(step.add, step, "many"))
 end)
@@ -118,42 +133,90 @@ check("download refuses a progress value that is neither a function nor a handle
     assert(string.find(tostring(err), "progress handle", 1, true), tostring(err))
 end)
 
-check("off a terminal a step prints one plain final line with no control codes", function()
+check("off a terminal a step prints one line at its start and one at its end", function()
     local out = run("steps")
-    assert(string.match(out, "^copy: 3 in %ds, mean [%d.]+/s %- done\n$"), out)
+    assert(string.match(out, "^copy: started\ncopy: 3 in %ds, mean [%d.]+/s %- done\n$"), out)
     assert(not string.find(out, "[\r\27]"), out)
+end)
+
+check("a step with no count ends as done in its time with no count or rate", function()
+    local out = run("details")
+    assert(string.match(out, "^work: started\nwork: done in %ds %- ok\n$"), out)
 end)
 
 check("a line printed off a terminal during a step comes before the final line", function()
     local out = run("say")
-    assert(string.match(out, "^hello\ncopy: 3 B in %ds, mean [%d.]+ [KMG]?i?B/s\n$"), out)
+    local pattern = "^copy: started\nhello\n" .. "copy: 3 B in %ds, mean [%d.]+ [KMG]?i?B/s\n$"
+    assert(string.match(out, pattern), out)
 end)
 
-check("-q still shows the final line", function()
-    local out = run("steps", "-q")
-    assert(string.match(out, "^copy: 3 in %ds, mean [%d.]+/s %- done\n$"), out)
+check("a step prints each detail once under v and only a failure under q", function()
+    local out = run("details", "-v")
+    assert(
+        string.match(out, "^work: started\nwork: one\nwork: two\n" .. "work: done in %ds %- ok\n$"),
+        out
+    )
+    assert(run("details", "-q") == "", "a finished step printed under -q")
+    local failed = run("failing", "-q")
+    assert(string.match(failed, "^work: failed in %ds %- boom\n  d3\n"), failed)
+end)
+
+local function failed_text(start_line: string): string
+    local lines = { start_line, "work: failed in %ds %- boom" }
+    for number = 3, 12 do
+        table.insert(lines, `  d{number}`)
+    end
+    table.insert(lines, "")
+    return "^" .. table.concat(lines, "\n") .. "$"
+end
+
+check("a failed step prints its failed line and its newest details", function()
+    local out = run("failing")
+    assert(string.match(out, failed_text("work: started")), out)
+    assert(not string.find(out, "[\r\27]"), out)
+    local verbose = run("failing", "-v")
+    assert(not string.find(verbose, "  d3", 1, true), verbose)
+    assert(string.find(verbose, "work: d12\nwork: failed in", 1, true), verbose)
+end)
+
+check("a step leaves standard output the same at every level", function()
+    for _, flag in { false, "-q", "-v" } do
+        local with = run_stdout("out", flag)
+        local without = run_stdout("outbare", flag)
+        assert(with == "data\n" and without == with, `{flag}: {with} / {without}`)
+    end
 end)
 
 check("a download feeds a handle that counts the bytes", function()
     local out = run("download")
-    assert(string.match(out, "^fetch: 2%.0 KiB in %ds, mean [%d.]+ [KMG]?i?B/s\n$"), out)
+    local pattern = "^fetch: started\n" .. "fetch: 2%.0 KiB in %ds, mean [%d.]+ [KMG]?i?B/s\n$"
+    assert(string.match(out, pattern), out)
 end)
 
 check("a pipe feeds a handle the exact count of bytes it passed", function()
     local out = run("pipe", nil, "1000")
-    assert(string.match(out, "^pipe: 1000 B in %ds, mean [%d.]+ [KMG]?i?B/s\n0 0\n$"), out)
+    local pattern = "^pipe: started\n" .. "pipe: 1000 B in %ds, mean [%d.]+ [KMG]?i?B/s\n0 0\n$"
+    assert(string.match(out, pattern), out)
     out = run("pipe", nil, "300001", "items")
-    assert(string.match(out, "^pipe: 300001 in %ds, mean [%d.]+/s\n0 0\n$"), out)
+    assert(string.match(out, "^pipe: started\npipe: 300001 in %ds, mean [%d.]+/s\n0 0\n$"), out)
 end)
 
 check("a pipe whose to exits early still ends the handle with a last line", function()
     local out = run("early")
-    assert(string.match(out, "^early: %d+ in %ds, mean [%d.]+/s\n141 5\n$"), out)
+    local counted = string.match(out, "^early: started\nearly: %d+ in %ds, mean [%d.]+/s\n141 5\n$")
+    local uncounted = string.match(out, "^early: started\nearly: done in %ds\n141 5\n$")
+    assert(counted or uncounted, out)
 end)
 
 check("a pipe leaves the bytes its to could not take out of the count", function()
     local out = run("dropped")
-    assert(string.match(out, "^dropped: [%d.]+ K?i?B in %ds, mean [%d.]+ [KMG]?i?B/s\n141 5\n$"), out)
+    assert(
+        string.match(
+            out,
+            "^dropped: started\ndropped: [%d.]+ K?i?B in %ds, mean [%d.]+ [KMG]?i?B/s\n141 5\n$"
+        ),
+        out
+    )
 end)
 
 check("a pipe raises when its handle already finished", function()

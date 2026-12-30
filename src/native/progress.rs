@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::io::{self, IsTerminal, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
@@ -15,11 +16,17 @@ pub const NAME: &str = "progress";
 /// Shortest time between two redraws of the live line on a terminal.
 const DRAW_INTERVAL: Duration = Duration::from_millis(100);
 
-/// Time between two plain lines when standard error is not a terminal.
-const PLAIN_INTERVAL: Duration = Duration::from_secs(30);
-
 /// Time between two wakes of the timer that keeps a live step drawn.
-const TIMER_INTERVAL: Duration = Duration::from_secs(1);
+const TIMER_INTERVAL: Duration = Duration::from_millis(100);
+
+/// Time one frame of the spinner stays.
+const FRAME_MILLIS: u128 = 100;
+
+/// Frames of the spinner a step with no count draws.
+const SPINNER: [char; 10] = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+
+/// Details a step keeps for its failed ending, the newest ones.
+const MAX_DETAILS: usize = 10;
 
 /// Cells the bar spans.
 const BAR_CELLS: u128 = 20;
@@ -29,6 +36,9 @@ const FALLBACK_COLS: usize = 80;
 
 /// Escape text that returns to the start of the line and erases it.
 const ERASE: &str = "\r\x1b[2K";
+
+/// Escape text that moves up one line and erases it.
+const UP_ERASE: &str = "\x1b[1A\r\x1b[2K";
 
 /// Bytes in a KiB.
 const KIB: u128 = 1024;
@@ -174,9 +184,32 @@ impl Step {
         Some(Duration::from_millis(clamp(millis)))
     }
 
-    /// Returns the live line: the label, the bar, percent and count when a total is known, the
-    /// rate, the elapsed time and the ETA when a total is known.
+    /// Tells whether the step has a count to show, a total or anything counted.
+    #[must_use]
+    fn counts(&self) -> bool {
+        self.total.is_some() || self.done > 0
+    }
+
+    /// Returns the spinner frame for `elapsed`.
+    #[must_use]
+    fn frame(elapsed: Duration) -> char {
+        let frames = u128::try_from(SPINNER.len()).unwrap_or(1);
+        let index = usize::try_from(elapsed.as_millis() / FRAME_MILLIS % frames).unwrap_or(0);
+        SPINNER.get(index).copied().unwrap_or('-')
+    }
+
+    /// Returns the live line. A step with no count shows a spinner, the label and the elapsed
+    /// time. A step with a count shows the label, the bar, percent and count when a total is
+    /// known, the rate, the elapsed time and the ETA when a total is known.
     fn line(&self, elapsed: Duration) -> String {
+        if !self.counts() {
+            return format!(
+                "{} {}  {}",
+                Self::frame(elapsed),
+                self.label,
+                format_span(elapsed)
+            );
+        }
         let mut parts = vec![self.label.clone()];
         if let Some(total) = self.total {
             let (bar, percent) = self.bar(total);
@@ -198,31 +231,74 @@ impl Step {
     }
 
     /// Returns the line that stays when the step ends: the count, the elapsed time, the mean
-    /// rate and the note.
+    /// rate and the note, or only `done in` the elapsed time and the note for a step with no
+    /// count.
     fn last_line(&self, elapsed: Duration, note: Option<&str>) -> String {
-        let mut line = format!(
-            "{}: {} in {}, mean {}",
-            self.label,
-            self.count(self.done),
-            format_span(elapsed),
-            self.rate(elapsed),
-        );
-        if let Some(note) = note {
-            line.push_str(" - ");
-            line.push_str(note);
-        }
-        line
+        let line = if self.counts() {
+            format!(
+                "{}: {} in {}, mean {}",
+                self.label,
+                self.count(self.done),
+                format_span(elapsed),
+                self.rate(elapsed),
+            )
+        } else {
+            format!("{}: done in {}", self.label, format_span(elapsed))
+        };
+        with_note(line, note)
     }
+
+    /// Returns the line that stays when the step fails: the elapsed time and the note.
+    #[must_use]
+    fn failed_line(&self, elapsed: Duration, note: Option<&str>) -> String {
+        with_note(
+            format!("{}: failed in {}", self.label, format_span(elapsed)),
+            note,
+        )
+    }
+}
+
+/// Returns `line` with `note` after a dash, when there is one.
+#[must_use]
+fn with_note(mut line: String, note: Option<&str>) -> String {
+    if let Some(note) = note {
+        line.push_str(" - ");
+        line.push_str(note);
+    }
+    line
+}
+
+/// Returns `text` with each control character as a space, so it stays on one line.
+#[must_use]
+fn one_line(text: &str) -> String {
+    text.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
+}
+
+/// Returns the start of `text` that fits `cells` terminal cells, counting a character that is
+/// not ASCII as two so that wide text never wraps onto a second row.
+#[must_use]
+fn cut_cells(text: &str, cells: usize) -> String {
+    let mut used = 0;
+    text.chars()
+        .take_while(|c| {
+            used += if c.is_ascii() { 1 } else { 2 };
+            used <= cells
+        })
+        .collect()
 }
 
 /// How a step shows itself before its last line.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 enum Mode {
-    /// One line on a terminal, redrawn in place.
+    /// A spinner or bar line on a terminal, with the newest detail under it, redrawn in place.
     Redraw,
-    /// A plain line now and then.
-    Print,
-    /// Nothing, as `-q` asks.
+    /// A plain line at the start and one at the end, off a terminal.
+    Plain,
+    /// A plain line at the start, for each detail and at the end, from `-v`.
+    Verbose,
+    /// Nothing but a failed ending, as `-q` asks.
     Hidden,
 }
 
@@ -252,8 +328,10 @@ struct Active {
     line: Line,
     /// When the line was last drawn.
     drawn_at: Option<Duration>,
-    /// When the last plain line was printed.
-    printed_at: Duration,
+    /// Rows the live line takes on screen, the cursor being on the last.
+    rows: usize,
+    /// The newest details, the oldest first.
+    details: VecDeque<String>,
 }
 
 impl Active {
@@ -266,44 +344,75 @@ impl Active {
             mode,
             line: Line::Absent,
             drawn_at: None,
-            printed_at: Duration::ZERO,
+            rows: 0,
+            details: VecDeque::new(),
         }
     }
 
-    /// Returns the text that draws the live line over the one on screen, cut to the width.
-    fn draw(&mut self, elapsed: Duration, cols: usize) -> String {
-        let line: String = self
-            .step
-            .line(elapsed)
-            .chars()
-            .take(cols.saturating_sub(1).max(1))
-            .collect();
-        self.line = Line::Drawn;
-        self.drawn_at = Some(elapsed);
-        format!("{ERASE}{line}")
+    /// Returns the text that erases the rows on screen and leaves the cursor at the first one.
+    #[must_use]
+    fn rewind(&self) -> String {
+        format!("{ERASE}{}", UP_ERASE.repeat(self.rows.saturating_sub(1)))
     }
 
-    /// Returns the text to write after the count changed, empty when nothing is due yet.
-    fn tick(&mut self, elapsed: Duration, cols: usize) -> String {
+    /// Returns the text that draws the live line, and the newest detail under it, over what is
+    /// on screen, each cut to the width.
+    fn draw(&mut self, elapsed: Duration, cols: usize) -> String {
+        let width = cols.saturating_sub(1).max(1);
+        let mut text = format!(
+            "{}{}",
+            self.rewind(),
+            cut_cells(&self.step.line(elapsed), width)
+        );
+        self.rows = 1;
+        if let Some(detail) = self.details.back() {
+            text.push('\n');
+            text.push_str(&cut_cells(detail, width));
+            self.rows = 2;
+        }
+        self.line = Line::Drawn;
+        self.drawn_at = Some(elapsed);
+        text
+    }
+
+    /// Returns the text that shows the step has started, empty under `-q`.
+    fn begin(&mut self, cols: usize) -> String {
         match self.mode {
             Mode::Hidden => String::new(),
-            Mode::Redraw => {
-                let due = self
-                    .drawn_at
-                    .is_none_or(|at| elapsed.saturating_sub(at) >= DRAW_INTERVAL);
-                if due {
-                    self.draw(elapsed, cols)
-                } else {
-                    String::new()
-                }
-            }
-            Mode::Print => {
-                if elapsed.saturating_sub(self.printed_at) < PLAIN_INTERVAL {
-                    return String::new();
-                }
-                self.printed_at = elapsed;
-                format!("{}\n", self.step.line(elapsed))
-            }
+            Mode::Redraw => self.draw(Duration::ZERO, cols),
+            Mode::Plain | Mode::Verbose => format!("{}: started\n", self.step.label),
+        }
+    }
+
+    /// Keeps `line` as the newest detail, and returns the text to write for it: a plain line
+    /// from `-v`, nothing otherwise. The first detail adds a row, so it is due to be drawn at
+    /// once.
+    fn add_detail(&mut self, line: &str) -> String {
+        let line = one_line(line);
+        if self.details.is_empty() {
+            self.drawn_at = None;
+        }
+        if self.details.len() == MAX_DETAILS {
+            self.details.pop_front();
+        }
+        self.details.push_back(line.clone());
+        if self.mode == Mode::Verbose {
+            format!("{}: {line}\n", self.step.label)
+        } else {
+            String::new()
+        }
+    }
+
+    /// Returns the text to write after the count or a detail changed, empty when nothing is due
+    /// yet and always off a terminal.
+    fn tick(&mut self, elapsed: Duration, cols: usize) -> String {
+        let due = self
+            .drawn_at
+            .is_none_or(|at| elapsed.saturating_sub(at) >= DRAW_INTERVAL);
+        if self.mode == Mode::Redraw && due {
+            self.draw(elapsed, cols)
+        } else {
+            String::new()
         }
     }
 
@@ -322,7 +431,9 @@ impl Active {
             return String::new();
         }
         self.line = Line::Taken;
-        ERASE.to_owned()
+        let text = self.rewind();
+        self.rows = 0;
+        text
     }
 
     /// Returns the text that puts back a line that [`Self::clear`] took off.
@@ -334,11 +445,41 @@ impl Active {
         }
     }
 
-    /// Returns the text that ends the step with its last line, shown even under `-q`.
-    fn end(&mut self, elapsed: Duration, note: Option<&str>) -> String {
-        let erase = if self.line == Line::Drawn { ERASE } else { "" };
+    /// Returns the text that takes a drawn line off the screen for the step's last line.
+    fn leave(&mut self) -> String {
+        let erase = if self.line == Line::Drawn {
+            self.rewind()
+        } else {
+            String::new()
+        };
         self.line = Line::Absent;
+        self.rows = 0;
+        erase
+    }
+
+    /// Returns the text that ends the step with its last line, empty under `-q`.
+    fn end(&mut self, elapsed: Duration, note: Option<&str>) -> String {
+        let erase = self.leave();
+        if self.mode == Mode::Hidden {
+            return erase;
+        }
         format!("{erase}{}\n", self.step.last_line(elapsed, note))
+    }
+
+    /// Returns the text that ends the step as failed, shown even under `-q`: the failed line and
+    /// the newest details, which `-v` printed already.
+    fn fail(&mut self, elapsed: Duration, note: Option<&str>) -> String {
+        let mut text = self.leave();
+        text.push_str(&self.step.failed_line(elapsed, note));
+        text.push('\n');
+        if self.mode != Mode::Verbose {
+            for detail in &self.details {
+                text.push_str("  ");
+                text.push_str(detail);
+                text.push('\n');
+            }
+        }
+        text
     }
 }
 
@@ -388,13 +529,8 @@ fn run_timer(
         let Some(live) = guard.as_mut().filter(|live| live.id == id) else {
             return;
         };
-        let cols = if live.mode == Mode::Redraw {
-            columns()
-        } else {
-            0
-        };
         let elapsed = live.started.elapsed();
-        out(&live.pulse(elapsed, cols));
+        out(&live.pulse(elapsed, columns()));
     }
 }
 
@@ -427,14 +563,14 @@ pub fn abandon() {
 pub struct Handle {
     /// Id that tells this handle's step from another's.
     id: u64,
-    /// Whether `finish` ran.
+    /// Whether `finish` or `fail` ran.
     finished: bool,
 }
 
 luau_handle!(Handle, "Progress");
 
 impl Handle {
-    /// Raises when `finish` already ran.
+    /// Raises when `finish` or `fail` already ran.
     fn check_open(&self) -> mlua::Result<()> {
         if self.finished {
             return Err(mlua::Error::runtime(
@@ -444,8 +580,9 @@ impl Handle {
         Ok(())
     }
 
-    /// Changes the live step with `change`, then writes what is due.
-    fn with_step(&self, change: impl FnOnce(&mut Step)) -> mlua::Result<()> {
+    /// Changes the live step with `change`, which returns text to write first, then writes what
+    /// is due.
+    fn with_live(&self, change: impl FnOnce(&mut Active) -> String) -> mlua::Result<()> {
         // Find this handle's step and change it
         self.check_open()?;
         let mut guard = active();
@@ -453,7 +590,7 @@ impl Handle {
             .as_mut()
             .filter(|live| live.id == self.id)
             .ok_or_else(|| mlua::Error::runtime("the progress step is no longer live"))?;
-        change(&mut live.step);
+        let mut text = change(live);
 
         // Work out what is due and write it with the lock released
         let elapsed = live.started.elapsed();
@@ -462,9 +599,35 @@ impl Handle {
         } else {
             0
         };
-        let text = live.tick(elapsed, cols);
+        text.push_str(&live.tick(elapsed, cols));
         drop(guard);
         emit(&text);
+        Ok(())
+    }
+
+    /// Changes the count of the live step with `change`, then writes what is due.
+    fn with_step(&self, change: impl FnOnce(&mut Step)) -> mlua::Result<()> {
+        self.with_live(|live| {
+            change(&mut live.step);
+            String::new()
+        })
+    }
+
+    /// Ends the live step with the text `close` returns for its elapsed time.
+    fn close(&mut self, close: impl FnOnce(&mut Active, Duration) -> String) -> mlua::Result<()> {
+        self.check_open()?;
+        self.finished = true;
+        let mut guard = active();
+        if guard.as_ref().is_none_or(|live| live.id != self.id) {
+            return Err(mlua::Error::runtime("the progress step is no longer live"));
+        }
+        let Some(mut live) = guard.take() else {
+            return Ok(());
+        };
+        drop(guard);
+        WAKE.notify_all();
+        let elapsed = live.started.elapsed();
+        emit(&close(&mut live, elapsed));
         Ok(())
     }
 }
@@ -492,21 +655,14 @@ impl UserData for Handle {
         methods.add_method_mut("add", |_, handle, more: u64| {
             handle.with_step(|step| step.done = step.done.saturating_add(more))
         });
+        methods.add_method_mut("detail", |_, handle, line: String| {
+            handle.with_live(|live| live.add_detail(&line))
+        });
         methods.add_method_mut("finish", |_, handle, note: Option<String>| {
-            handle.check_open()?;
-            handle.finished = true;
-            let mut guard = active();
-            if guard.as_ref().is_none_or(|live| live.id != handle.id) {
-                return Err(mlua::Error::runtime("the progress step is no longer live"));
-            }
-            let Some(mut live) = guard.take() else {
-                return Ok(());
-            };
-            drop(guard);
-            WAKE.notify_all();
-            let text = live.end(live.started.elapsed(), note.as_deref());
-            emit(&text);
-            Ok(())
+            handle.close(|live, elapsed| live.end(elapsed, note.as_deref()))
+        });
+        methods.add_method_mut("fail", |_, handle, note: Option<String>| {
+            handle.close(|live, elapsed| live.fail(elapsed, note.as_deref()))
         });
         methods.add_meta_method(MetaMethod::ToString, |_, _, ()| Ok("dev.progress handle"));
     }
@@ -550,10 +706,11 @@ native_fn! {
         // Pick how the step shows itself
         let terminal = io::stderr().is_terminal()
             && std::env::var_os("TERM").is_none_or(|term| term != DUMB_TERM);
-        let mode = match (log::enabled(LogLevel::Info), terminal) {
-            (false, _) => Mode::Hidden,
-            (true, true) => Mode::Redraw,
-            (true, false) => Mode::Print,
+        let mode = match (log::enabled(LogLevel::Info), log::enabled(LogLevel::Debug), terminal) {
+            (false, _, _) => Mode::Hidden,
+            (true, true, _) => Mode::Verbose,
+            (true, false, true) => Mode::Redraw,
+            (true, false, false) => Mode::Plain,
         };
 
         // Claim the one live slot
@@ -567,13 +724,13 @@ native_fn! {
         // Draw the first line with the lock released
         let mut live = Active::new(id, step, mode);
         let cols = if mode == Mode::Redraw { columns() } else { 0 };
-        let text = live.tick(Duration::ZERO, cols);
+        let text = live.begin(cols);
         *guard = Some(live);
         drop(guard);
         emit(&text);
 
         // Keep the line alive while no count arrives
-        if mode != Mode::Hidden {
+        if mode == Mode::Redraw {
             let _ = thread::Builder::new()
                 .name("progress".to_owned())
                 .spawn(move || run_timer(&ACTIVE, &WAKE, id, TIMER_INTERVAL, &emit));
@@ -604,9 +761,21 @@ pub fn register(lua: &Lua) -> mlua::Result<Table> {
     );
     luau::value(
         "Progress",
+        "detail",
+        "(self: Progress, line: string) -> ()".to_owned(),
+        "Sets the newest detail, drawn under the step, and raises after `finish` or `fail`.",
+    );
+    luau::value(
+        "Progress",
         "finish",
         "(self: Progress, note: string?) -> ()".to_owned(),
         "Ends the step with a last line that holds the note, and raises when called again.",
+    );
+    luau::value(
+        "Progress",
+        "fail",
+        "(self: Progress, note: string?) -> ()".to_owned(),
+        "Ends the step as failed with the note and the newest details, and raises when called again.",
     );
     Ok(table)
 }
@@ -675,6 +844,14 @@ mod tests {
     }
 
     #[test]
+    fn line_should_show_a_spinner_the_label_and_the_elapsed_time_for_a_step_with_no_count() {
+        let state = step(Unit::Items, None, 0);
+        assert_eq!(state.line(secs(3)), "⠋ copy  3s");
+        assert_eq!(state.line(Duration::from_millis(3100)), "⠙ copy  3s");
+        assert_eq!(state.line(Duration::from_millis(4000)), "⠋ copy  4s");
+    }
+
+    #[test]
     fn line_should_stop_at_a_full_bar_when_the_count_passes_the_total() {
         let state = step(Unit::Items, Some(10), 12);
         assert!(state.line(secs(3)).contains("[####################]  100%"));
@@ -700,6 +877,31 @@ mod tests {
     }
 
     #[test]
+    fn last_line_should_leave_out_count_and_rate_for_a_step_with_no_count() {
+        let state = step(Unit::Items, None, 0);
+        assert_eq!(state.last_line(secs(2), None), "copy: done in 2s");
+        assert_eq!(
+            state.last_line(secs(2), Some("copied")),
+            "copy: done in 2s - copied"
+        );
+    }
+
+    #[test]
+    fn failed_line_should_hold_the_elapsed_time_and_the_note() {
+        let state = step(Unit::Items, None, 7);
+        assert_eq!(
+            state.failed_line(secs(65), Some("boom")),
+            "copy: failed in 1m05s - boom"
+        );
+        assert_eq!(state.failed_line(secs(1), None), "copy: failed in 1s");
+    }
+
+    #[test]
+    fn one_line_should_turn_control_characters_into_spaces() {
+        assert_eq!(one_line("a\nb\r\x1b[2Kc"), "a b  [2Kc");
+    }
+
+    #[test]
     fn tick_should_draw_at_once_and_at_most_ten_times_a_second_on_a_terminal() {
         let mut state = live(Mode::Redraw);
         assert!(state.tick(Duration::ZERO, 80).starts_with(ERASE));
@@ -719,15 +921,159 @@ mod tests {
     }
 
     #[test]
-    fn tick_should_print_a_plain_line_with_no_control_codes_every_thirty_seconds() {
-        let mut state = live(Mode::Print);
-        assert_eq!(state.tick(Duration::ZERO, 0), "");
-        assert_eq!(state.tick(secs(29), 0), "");
-        let line = state.tick(secs(30), 0);
-        assert!(line.ends_with("30s  ETA --\n"), "{line:?}");
-        assert!(!line.contains('\x1b') && !line.contains('\r'), "{line:?}");
-        assert_eq!(state.tick(secs(59), 0), "");
-        assert!(state.tick(secs(60), 0).ends_with('\n'));
+    fn begin_should_print_one_plain_line_with_no_control_codes_off_a_terminal() {
+        for mode in [Mode::Plain, Mode::Verbose] {
+            let mut state = live(mode);
+            assert_eq!(state.begin(0), "copy: started\n");
+        }
+    }
+
+    #[test]
+    fn begin_should_draw_on_a_terminal_and_show_nothing_under_quiet() {
+        assert!(live(Mode::Redraw).begin(80).starts_with(ERASE));
+        assert_eq!(live(Mode::Hidden).begin(80), "");
+    }
+
+    #[test]
+    fn tick_should_write_nothing_off_a_terminal_however_long_the_step_runs() {
+        for mode in [Mode::Plain, Mode::Verbose] {
+            let mut state = live(mode);
+            state.begin(0);
+            assert_eq!(state.tick(secs(30), 0), "");
+            assert_eq!(state.tick(secs(3600), 0), "");
+            assert_eq!(state.pulse(secs(7200), 0), "");
+        }
+    }
+
+    #[test]
+    fn draw_should_put_the_newest_detail_on_a_line_under_the_label() {
+        let mut state = Active::new(1, step(Unit::Items, None, 0), Mode::Redraw);
+        assert_eq!(state.begin(80), format!("{ERASE}⠋ copy  0s"));
+        state.add_detail("first");
+        state.add_detail("second");
+        let drawn = state.draw(secs(1), 80);
+        assert_eq!(drawn, format!("{ERASE}⠋ copy  1s\nsecond"));
+        assert_eq!(state.rows, 2);
+    }
+
+    #[test]
+    fn tick_should_draw_the_first_detail_at_once_and_later_ones_at_the_draw_interval() {
+        let mut state = Active::new(1, step(Unit::Items, None, 0), Mode::Redraw);
+        state.begin(80);
+        state.add_detail("first");
+        assert!(
+            state
+                .tick(Duration::from_millis(1), 80)
+                .ends_with("\nfirst")
+        );
+        state.add_detail("second");
+        assert_eq!(state.tick(Duration::from_millis(2), 80), "");
+        assert!(state.tick(secs(1), 80).ends_with("\nsecond"));
+    }
+
+    #[test]
+    fn draw_should_cut_the_detail_to_the_terminal_width() {
+        let mut state = Active::new(1, step(Unit::Items, None, 0), Mode::Redraw);
+        state.add_detail("abcdefghijklmnop");
+        let drawn = state.draw(Duration::ZERO, 8);
+        assert!(drawn.ends_with("\nabcdefg"), "{drawn:?}");
+    }
+
+    #[test]
+    fn draw_should_cut_wide_text_by_cells_so_it_never_wraps() {
+        let mut state = Active::new(1, step(Unit::Items, None, 0), Mode::Redraw);
+        state.add_detail("世界世界世界");
+        let drawn = state.draw(Duration::ZERO, 8);
+        assert!(drawn.ends_with("\n世界世"), "{drawn:?}");
+    }
+
+    #[test]
+    fn clear_should_erase_both_rows_and_leave_the_cursor_on_the_first() {
+        let mut state = Active::new(1, step(Unit::Items, None, 0), Mode::Redraw);
+        state.add_detail("detail");
+        state.draw(Duration::ZERO, 80);
+        assert_eq!(state.clear(), format!("{ERASE}{UP_ERASE}"));
+        assert_eq!(state.rows, 0);
+        assert!(state.redraw(secs(1), 80).starts_with(ERASE));
+    }
+
+    #[test]
+    fn draw_should_rewind_both_rows_before_it_draws_again() {
+        let mut state = Active::new(1, step(Unit::Items, None, 0), Mode::Redraw);
+        state.add_detail("detail");
+        state.draw(Duration::ZERO, 80);
+        let again = state.draw(secs(1), 80);
+        assert!(
+            again.starts_with(&format!("{ERASE}{UP_ERASE}")),
+            "{again:?}"
+        );
+    }
+
+    #[test]
+    fn end_should_erase_both_rows_before_the_last_line() {
+        let mut state = Active::new(1, step(Unit::Items, None, 0), Mode::Redraw);
+        state.add_detail("detail");
+        state.draw(Duration::ZERO, 80);
+        assert_eq!(
+            state.end(secs(2), None),
+            format!("{ERASE}{UP_ERASE}copy: done in 2s\n")
+        );
+    }
+
+    #[test]
+    fn add_detail_should_keep_the_newest_ten_and_print_nothing_below_v() {
+        let mut state = live(Mode::Plain);
+        for number in 1..=12 {
+            assert_eq!(state.add_detail(&format!("d{number}")), "");
+        }
+        let kept: Vec<&str> = state.details.iter().map(String::as_str).collect();
+        assert_eq!(
+            kept,
+            [
+                "d3", "d4", "d5", "d6", "d7", "d8", "d9", "d10", "d11", "d12"
+            ]
+        );
+    }
+
+    #[test]
+    fn add_detail_should_print_each_detail_once_under_v() {
+        let mut state = live(Mode::Verbose);
+        assert_eq!(state.add_detail("one"), "copy: one\n");
+        assert_eq!(state.add_detail("two\nlines"), "copy: two lines\n");
+    }
+
+    #[test]
+    fn fail_should_print_the_failed_line_and_the_newest_details_in_every_mode_but_v() {
+        for mode in [Mode::Plain, Mode::Hidden] {
+            let mut state = live(mode);
+            state.add_detail("one");
+            state.add_detail("two");
+            assert_eq!(
+                state.fail(secs(2), Some("boom")),
+                "copy: failed in 2s - boom\n  one\n  two\n"
+            );
+        }
+    }
+
+    #[test]
+    fn fail_should_erase_the_drawn_rows_first_on_a_terminal() {
+        let mut state = Active::new(1, step(Unit::Items, None, 0), Mode::Redraw);
+        state.add_detail("one");
+        state.draw(Duration::ZERO, 80);
+        assert_eq!(
+            state.fail(secs(2), None),
+            format!("{ERASE}{UP_ERASE}copy: failed in 2s\n  one\n")
+        );
+    }
+
+    #[test]
+    fn fail_should_not_repeat_the_details_that_v_printed() {
+        let mut state = live(Mode::Verbose);
+        state.add_detail("one");
+        assert_eq!(
+            state.fail(secs(2), Some("boom")),
+            "copy: failed in 2s - boom\n"
+        );
     }
 
     #[test]
@@ -741,7 +1087,7 @@ mod tests {
     }
 
     fn aged(id: u64) -> Active {
-        let mut state = Active::new(id, step(Unit::Items, None, 0), Mode::Print);
+        let mut state = Active::new(id, step(Unit::Items, None, 0), Mode::Redraw);
         state.started = Instant::now()
             .checked_sub(secs(31))
             .expect("the monotonic clock is older than 31 seconds");
@@ -749,7 +1095,7 @@ mod tests {
     }
 
     #[test]
-    fn run_timer_should_print_a_plain_line_for_a_step_that_never_updates() {
+    fn run_timer_should_redraw_a_step_on_a_terminal_that_never_updates() {
         // A step that started 31 seconds ago and never counted
         let slot = Mutex::new(Some(aged(1)));
         let wake = Condvar::new();
@@ -769,16 +1115,18 @@ mod tests {
             wake.notify_all();
         });
 
-        // Expect exactly one plain line
+        // Expect every write to draw the spinner line over the one on screen
         let lines: Vec<String> = seen
             .into_inner()
             .unwrap()
             .into_iter()
             .filter(|text| !text.is_empty())
             .collect();
-        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(!lines.is_empty(), "{lines:?}");
         assert!(
-            lines[0].starts_with("copy  ") && lines[0].ends_with('\n'),
+            lines
+                .iter()
+                .all(|text| text.starts_with(ERASE) && text.ends_with(" copy  31s")),
             "{lines:?}"
         );
     }
@@ -786,19 +1134,18 @@ mod tests {
     #[test]
     fn run_timer_should_write_nothing_for_a_step_replaced_while_it_waits() {
         // A young step, so the timer has nothing to print for it
-        let slot = Mutex::new(Some(live(Mode::Print)));
+        let slot = Mutex::new(Some(live(Mode::Redraw)));
         let wake = Condvar::new();
         let seen = Mutex::new(Vec::new());
         let out = |text: &str| seen.lock().unwrap().push(text.to_owned());
 
-        // Swap in an overdue step with another id while the timer waits, with no wake
+        // Swap in an overdue step with another id as the timer starts or waits, with no wake
         thread::scope(|scope| {
             scope.spawn(|| run_timer(&slot, &wake, 1, Duration::from_millis(100), &out));
-            thread::sleep(Duration::from_millis(30));
             *slot.lock().unwrap() = Some(aged(2));
         });
 
-        // Expect the timer to have returned without writing for the new step
+        // Expect the timer to have returned without writing for the new step, however it ran
         assert!(seen.into_inner().unwrap().is_empty());
     }
 
@@ -821,7 +1168,7 @@ mod tests {
 
     #[test]
     fn clear_should_do_nothing_when_no_line_is_drawn() {
-        let mut state = live(Mode::Print);
+        let mut state = live(Mode::Plain);
         assert_eq!(state.clear(), "");
         assert_eq!(state.redraw(secs(1), 80), "");
         let mut quiet = live(Mode::Hidden);
@@ -838,8 +1185,8 @@ mod tests {
     }
 
     #[test]
-    fn end_should_leave_one_plain_line_in_print_mode() {
-        let mut state = live(Mode::Print);
+    fn end_should_leave_one_plain_line_off_a_terminal() {
+        let mut state = live(Mode::Plain);
         let last = state.end(secs(1), Some("ok"));
         assert!(
             !last.contains('\x1b') && last.ends_with("- ok\n"),
@@ -854,7 +1201,7 @@ mod tests {
     }
 
     #[test]
-    fn end_should_erase_a_drawn_line_and_leave_one_last_line_even_under_quiet() {
+    fn end_should_erase_a_drawn_line_and_leave_one_last_line_but_none_under_quiet() {
         let mut state = live(Mode::Redraw);
         state.tick(Duration::ZERO, 80);
         let last = state.end(secs(3), Some("ok"));
@@ -862,8 +1209,6 @@ mod tests {
             last.starts_with(ERASE) && last.ends_with("- ok\n"),
             "{last:?}"
         );
-        let mut quiet = live(Mode::Hidden);
-        let last = quiet.end(secs(3), None);
-        assert!(!last.contains('\x1b') && last.ends_with('\n'), "{last:?}");
+        assert_eq!(live(Mode::Hidden).end(secs(3), None), "");
     }
 }
