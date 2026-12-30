@@ -5587,36 +5587,47 @@ if has_jj then
             table.insert(lines, `{key} = [{table.concat(quoted, ", ")}]`)
         end
         table.insert(lines, "")
-        return table.concat(lines, "\n")
+        return table.concat(lines, "\n"), land_rows.compile
     end
 
-    test("land lints a patch-equal change past a moved trunk with this repo's rows", function()
-        -- Set the land rows of this repo and a dev stub that records its arguments
-        local mark = support.tempdir() .. "/args"
-        local project = jj_project(repo_land_rows())
-        stub_dev(project)
-        local id = review_ready(project)
-        trunk_moves(project, { ["docs.txt"] = "docs\n" })
-        rebase_onto_trunk(project.root)
+    test(
+        "land lints and tests a patch-equal change past a moved trunk with this repo's rows",
+        function()
+            -- Set the land rows of this repo and a dev stub that records its arguments
+            local mark = support.tempdir() .. "/args"
+            local config, compile = repo_land_rows()
+            eq(#compile, 2)
+            local project = jj_project(config)
+            stub_dev(project)
+            local id = review_ready(project)
+            trunk_moves(project, { ["docs.txt"] = "docs\n" })
+            rebase_onto_trunk(project.root)
 
-        -- Refuse the land when the stub fails the lint row
-        refused(project, id, {
-            "Rerunning row 1 of 1 with `dev --remote lint`",
-            "The compile row failed. Nothing was pushed.",
-        }, { LAND_TRUNK = LAND_TRUNK_KEEP, MARK = mark, STUB_EXIT = "1" })
-        eq(fs.read(mark), "--remote lint")
+            -- Refuse the land when the stub fails the lint row
+            refused(project, id, {
+                `Rerunning row 1 of 2 with \`{compile[1]}\`.`,
+                "The compile row failed. Nothing was pushed.",
+            }, { LAND_TRUNK = LAND_TRUNK_KEEP, MARK = mark, STUB_EXIT = "1" })
+            eq(fs.read(mark), "--remote lint")
 
-        -- Land it once the stub passes and name the row in the done note
-        local out, code = dev(
-            project,
-            { "board", "land", id },
-            { LAND_TRUNK = LAND_TRUNK_KEEP, MARK = mark }
-        )
-        eq(code, 0, out)
-        ok(out:find("Land reran `dev --remote lint`", 1, true), out)
-        local list = comments(project.home)
-        ok(list[#list].body:find("Land reran `dev --remote lint`", 1, true), list[#list].body)
-    end)
+            -- Land it once the stub passes and expect the test row to rerun after the lint row
+            local out, code = dev(
+                project,
+                { "board", "land", id },
+                { LAND_TRUNK = LAND_TRUNK_KEEP, MARK = mark }
+            )
+            eq(code, 0, out)
+            ok(out:find(`Rerunning row 2 of 2 with \`{compile[2]}\`.`, 1, true), out)
+            eq(fs.read(mark), "--remote test")
+
+            -- Name both rows in the output and the done note
+            local why = "(whole, because trunk moved since the check)"
+            local ran = `Land reran \`{compile[1]}\` {why} and \`{compile[2]}\` {why}`
+            ok(out:find(ran, 1, true), out)
+            local list = comments(project.home)
+            ok(list[#list].body:find(ran, 1, true), list[#list].body)
+        end
+    )
 
     test("land reruns the compile rows past a moved trunk and says the rest carried", function()
         -- Set up two compile rows that leave markers

@@ -5346,7 +5346,8 @@ The settings:
   its scope (`whole`, `narrowed to N suites` or `skipped`) and its reason, and
   say the rest of the check carried over. `land` reads the setting like
   `recheck`, and a value that is not a list of runnable commands refuses the
-  land naming `board.land.compile`. This repo sets it to `dev --remote lint`.
+  land naming `board.land.compile`. This repo sets it to `dev --remote lint` and
+  `dev --remote test`.
 
   A plain `dev --remote test` row among the `compile` rows runs only the suites
   that both the card files and the crossed trunk files reach. The crossed trunk
@@ -5363,9 +5364,10 @@ The settings:
   the card files alone, to cover a changed patch, which can affect any suite
   those files reach.
 
-  The manual second test stays for as long as the suite map misses docs pages
-  and the suites that walk a folder. That second test is the full
-  `dev --remote test` a lead runs by hand before every land.
+  This rerun replaces the full `dev --remote test` a lead used to run by hand
+  before every land. The suite map places docs pages and the suites that walk a
+  folder, as the selection rule above says, and runs the whole row for a file
+  it cannot place.
 - `[board.land] always` lists commands that `land` runs on the landing commit
   at every land, in the same form as `recheck`. Unset or empty, it runs
   nothing. The other two settings rerun rows only when the patch changed or
