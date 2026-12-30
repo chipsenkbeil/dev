@@ -339,6 +339,37 @@ local function report_interrupt(root: string, by: string, started: number): numb
     return code
 end
 
+---Name the ci jobs a verb's remote run starts.
+---
+---The `[remote.jobs]` table of the project's `.dev/config.toml` maps a verb's job name to the
+---list of ci jobs it runs. A verb with no entry runs its own job. A list that is empty or holds
+---anything but job names ends the process.
+---@param root the project root
+---@param job the verb's job name
+---@return the ci job names, in the order the entry lists them
+function M.jobs_for(root: string, job: string): { string }
+    local remote_jobs = config.get(root, "remote.jobs")
+    local listed = shape.field(remote_jobs, job)
+    if listed == nil then
+        return { job }
+    end
+    local malformed = `The \`remote.jobs.{job}\` setting must be a list of job names, not empty.`
+    if type(listed) ~= "table" then
+        return command.die(malformed)
+    end
+    local names: { string } = {}
+    for _, name in ipairs(shape.items(listed)) do
+        if type(name) ~= "string" or not name:find(JOB_NAME) then
+            return command.die(malformed)
+        end
+        names[#names + 1] = name
+    end
+    if #names == 0 then
+        return command.die(malformed)
+    end
+    return names
+end
+
 ---Run a job on ci and return its exit code.
 ---@param run the run
 ---@param opts the ci runner options
@@ -355,14 +386,17 @@ function M.ci_runner(run: Run, opts: CiRunnerOpts): number
         stderr:write("The ci client is not found. Install it and put it on PATH.\n")
         return 1
     end
-    if not M.has_job(run.root, job, pipeline) then
-        command.die(
-            "No job named "
-                .. job
-                .. " exists in the project's "
-                .. (pipeline and ("pipeline " .. pipeline) or "default pipeline (.ci/jobs.lua)")
-                .. ". Add one to run it with `--remote`."
-        )
+    local jobs = M.jobs_for(run.root, job)
+    for _, name in ipairs(jobs) do
+        if not M.has_job(run.root, name, pipeline) then
+            command.die(
+                "No job named "
+                    .. name
+                    .. " exists in the project's "
+                    .. (pipeline and ("pipeline " .. pipeline) or "default pipeline (.ci/jobs.lua)")
+                    .. ". Add one to run it with `--remote`."
+            )
+        end
     end
     local argv = { "ci", "-C", run.root, "run" }
     if pipeline then
@@ -374,7 +408,11 @@ function M.ci_runner(run: Run, opts: CiRunnerOpts): number
         DEV_CI_COMMAND = dev_os.getenv(M.COMMAND_ENV),
         DEV_CI_CARD = dev_os.getenv(M.CARD_ENV),
     }, { tty = dev_os.isatty(0) })
-    local words = { "--local", mode, "--job", job }
+    local words = { "--local", mode }
+    for _, name in ipairs(jobs) do
+        words[#words + 1] = "--job"
+        words[#words + 1] = name
+    end
     local agent = dev_os.getenv("DEV_AGENT")
     if name == nil and agent ~= nil and agent ~= "" then
         words[#words + 1] = "--by"

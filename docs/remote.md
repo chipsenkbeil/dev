@@ -235,6 +235,36 @@ The command it runs is:
 ci -C <root> run --local --follow --job <job> -- <args>
 ```
 
+### Several jobs for one verb
+
+A project that wants `dev --remote lint` to run a second ci job beside `lint`
+maps the verb in `.dev/config.toml`. The key is the verb's job name, with a
+hyphen between its words, and the value lists the ci jobs it runs. dev passes
+one `--job` for each name, in the order listed, to a single `ci run`.
+
+The run passes only when every job passes, and the arguments after `--` reach
+every job. A verb with no entry runs its own job, as before. The list replaces
+the verb's job, so it names `lint` itself when it should run.
+
+The check row keeps one run id, so `dev board check` reads it as it reads any
+other row.
+
+dev asks ci for the pipeline's jobs first. A listed job that the pipeline lacks
+exits 1 with the same sentence as a missing verb job, naming that job and the
+pipeline, and ci starts nothing. An entry that is empty, or that holds anything
+but job names, exits 1 with ``The `remote.jobs.<job>` setting must be a list of
+job names, not empty.``
+
+A `.dev/helpers/remote.luau` that reuses the default runner (see "Reusing the
+default runner") gets the table too. One that starts ci itself ignores it.
+
+This entry runs `lint` and `macos` side by side:
+
+```toml
+[remote.jobs]
+lint = ["lint", "macos"]
+```
+
 ## Agents
 
 An agent sets `DEV_AGENT` to its name, `repo/role[/card]` as `dev board` takes

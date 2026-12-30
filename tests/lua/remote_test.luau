@@ -295,6 +295,50 @@ test("remote hands arguments given without -- to the job", function()
     eq(log, "ci -C " .. root .. " [run] [--local] [--follow] [--job] [test] [--] [name] [other]\n")
 end)
 
+test("a verb runs every job its remote.jobs entry lists in one ci run", function()
+    -- List two jobs for the verb
+    local root, base = setup()
+    assert(fs.write(root .. "/.dev/config.toml", '[remote.jobs]\ntest = ["test", "widget-save"]\n'))
+    local _, code, log = dev(root, base, { "--remote", "test", "--", "a" })
+    eq(code, 0)
+    eq(
+        log,
+        "ci -C "
+            .. root
+            .. " [run] [--local] [--follow] [--job] [test] [--job] [widget-save] [--] [a]\n"
+    )
+
+    -- Leave the entry of another verb alone
+    assert(fs.write(root .. "/.dev/config.toml", '[remote.jobs]\nother = ["widget-save"]\n'))
+    _, code, log = dev(root, base, { "--remote", "test" })
+    eq(code, 0)
+    eq(log, "ci -C " .. root .. " [run] [--local] [--follow] [--job] [test] [--]\n")
+end)
+
+test("a listed job missing from the pipeline is refused before ci starts", function()
+    local root, base = setup()
+    assert(fs.write(root .. "/.dev/config.toml", '[remote.jobs]\ntest = ["test", "macos"]\n'))
+    local out, code, log = dev(root, base, { "--remote", "test" })
+    eq(code, 1)
+    eq(
+        out,
+        "No job named macos exists in the project's default pipeline (.ci/jobs.lua)."
+            .. " Add one to run it with `--remote`.\n"
+    )
+    eq(log, "")
+end)
+
+test("a remote.jobs entry that is empty or holds no job names is refused", function()
+    local root, base = setup()
+    for _, entry in ipairs({ "[]", '["a b"]', "[1]", '"test"' }) do
+        assert(fs.write(root .. "/.dev/config.toml", "[remote.jobs]\ntest = " .. entry .. "\n"))
+        local out, code, log = dev(root, base, { "--remote", "test" })
+        eq(code, 1, entry)
+        eq(out, "The `remote.jobs.test` setting must be a list of job names, not empty.\n", entry)
+        eq(log, "", entry)
+    end
+end)
+
 test("remote refuses arguments on both sides of -- and prints the working command", function()
     local root, base = setup()
     local out, code, log = dev(root, base, { "--remote", "test", "a", "--", "b" })
