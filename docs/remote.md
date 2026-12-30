@@ -3,11 +3,13 @@
 ## Overview
 
 A command that has a ci job runs remote by default. A forgotten flag never
-spikes the laptop.
+spikes the laptop. Lint and fmt are the exception: `dev fmt` always runs here,
+and `dev lint` runs the light checks of its selection here and only the heavy
+ones on ci (see "Where a lint runs"). Tests run on ci by default.
 
 `dev test` and `dev --remote test` are the same, and `dev --local test` runs
 here. A set `DEV_AGENT` refuses a local run of a command that has a ci job
-(see "Agents").
+unless its selection needs no ci (see "Agents").
 
 `--remote` runs the command on a remote runner instead of this machine. It
 works for every command.
@@ -99,6 +101,41 @@ A global command file (`~/.config/dev/commands/`) that replaces a built-in
 with a job also runs here under the default (the runner never has the global
 folder and would run the built-in). A project command file travels with the
 checkout and still goes to ci.
+
+### Where a lint runs
+
+A command whose spec has `checks` holds a table of checks, and its `--only` and
+`--skip` words select from it. Each selected check has a place:
+
+- A check marked `here` reads history or machine state, so it runs where the
+  caller is, in a run that goes to ci and under `--remote` too. A ci job
+  holds no history, so such a check cannot run there. A `here` check whose
+  tool is missing is left out.
+- A check marked `heavy` runs on ci. The Rust set marks only clippy.
+- Any other check is light. It runs here when the tools it needs are on PATH,
+  and goes to ci with a note that names the missing tool when one is not.
+
+A selection with nothing for ci runs here. It starts no ci call, even where
+the remote default would send the command, and a `DEV_AGENT` caller is not
+refused. A selection with a check for ci runs its checks here first and stops
+with their exit code, starting no job, when one fails. The job then gets only
+the checks that did not run here, as `--only` words. When no check ran here
+the job gets the typed words untouched. The job is the verb's ci job, or every
+job that `[remote.jobs]` maps to the verb (see "Several jobs for one verb"), and
+each of them gets those words.
+
+An explicit `--remote` sends every selected check but the `here` ones to ci,
+the light ones included. `--local` runs every check here, and a `DEV_AGENT`
+caller is refused for a selection with a heavy check. Words that pick no check
+run here, so the command prints its own usage error and no job starts. A
+command with no `checks` field routes as before.
+
+The run ends with one line that names the checks that ran here, the ci run and
+what it ran, and the checks left out, for instance:
+
+```
+Ran here: fmt, stylua. Ran on ci (run 9f2c10): cargo-clippy. Left out: deny.
+```
 
 ### Commands that fetch a built file
 
@@ -274,7 +311,9 @@ it (`dev help boards`), such as `proj/implementer/f5f0e007`.
 
 Under `DEV_AGENT`, a run that would happen here for a command with a default
 ci job is refused. It makes no difference what chose the laptop (`--local`,
-`DEV_REMOTE=0` or `[remote] default = "local"`).
+`DEV_REMOTE=0` or `[remote] default = "local"`). Light work is no such run: a
+lint selection that needs no ci runs here under `DEV_AGENT` (see "Where a lint
+runs"), and a selection with a heavy check still refuses a local run.
 
 The refusal exits 2, prints a line that names the command and `--remote`, and
 runs nothing. The default remote run and `--remote` still go to ci. For a
@@ -282,8 +321,9 @@ global command file that replaces the built-in, the line says the command is
 the user's global script and runs only here, with no `--remote` hint.
 
 The refusal does not apply to a `runs_local` command, to a command that sets
-`remote = false`, or inside a ci job or dev box (`CI=true` or the box
-marker). An unset or empty `DEV_AGENT` changes nothing.
+`remote = false`, to a selection of a `checks` table that needs no ci, or
+inside a ci job or dev box (`CI=true` or the box marker). An unset or empty
+`DEV_AGENT` changes nothing.
 
 When ci cannot be asked, the refusal fails with ci's error and the hint
 `An agent runs it on ci, so fix ci and rerun.`

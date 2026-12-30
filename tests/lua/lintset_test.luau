@@ -2194,6 +2194,53 @@ test("a check that declares here is read as bound to the caller", function()
     eq(lintset.is_here(tooled({ heavy = true, needs = { MISSING_TOOL } })), false)
 end)
 
+local function words_in(list: { { word: string } }): { string }
+    local words = {}
+    for _, check in ipairs(list) do
+        words[#words + 1] = check.word
+    end
+    return words
+end
+
+test("place puts a light check here, a heavy one on ci and a bound one here", function()
+    -- Place a table of one check of each weight with every tool present
+    local checks = {
+        tooled({ word = "light" }),
+        tooled({ word = "heavy", heavy = true }),
+        tooled({ word = "bound", here = true }),
+        tooled({ word = "unpicked" }),
+    }
+    local picked = { checks[1], checks[2], checks[3] }
+    local placement = lintset.place(checks, picked, { remote = false })
+    eq(words_in(placement.here), { "light", "bound" })
+    eq(words_in(placement.ci), { "heavy" })
+    eq(words_in(placement.left), { "unpicked" })
+    eq(placement.notes, {})
+
+    -- Send every check but the bound one to ci under a remote run
+    local remote = lintset.place(checks, picked, { remote = true })
+    eq(words_in(remote.here), { "bound" })
+    eq(words_in(remote.ci), { "light", "heavy" })
+end)
+
+test("place sends a light check with a missing tool to ci and skips a bound one", function()
+    -- Move the light check to ci and leave the bound one out, each with its line
+    local light = tooled({ word = "light", needs = { MISSING_TOOL } })
+    local bound = tooled({ word = "bound", needs = { MISSING_TOOL }, here = true })
+    local placement = lintset.place({ light, bound }, { light, bound }, { remote = false })
+    eq(words_in(placement.here), {})
+    eq(words_in(placement.ci), { "light" })
+    eq(words_in(placement.left), { "bound" })
+    eq(#placement.notes, 2)
+    ok(placement.notes[1]:find("The light check goes to ci.", 1, true), placement.notes[1])
+    ok(placement.notes[2]:find("The bound check is skipped.", 1, true), placement.notes[2])
+
+    -- Give a bound check with a missing tool no place under a remote run either
+    local remote = lintset.place({ light, bound }, { light, bound }, { remote = true })
+    eq(words_in(remote.ci), { "light" })
+    eq(words_in(remote.left), { "bound" })
+end)
+
 test("lint_module keeps the needs, heavy and here a check declares", function()
     local root = lint_file(table.concat({
         "return {",

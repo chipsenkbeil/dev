@@ -115,6 +115,26 @@ export type Check<S> = {
 ---What a run does with a check once it knows whether the tools of the check are here.
 export type Gap = "run" | "ci" | "skip" | "fail"
 
+---The shape of the table of `Gap` values.
+type Gaps = {
+    ---every tool is here
+    RUN: Gap,
+    ---a tool is missing and the check goes to ci
+    CI: Gap,
+    ---a tool is missing and the check is skipped
+    SKIP: Gap,
+    ---a tool is missing on ci, where no check is skipped
+    FAIL: Gap,
+}
+
+---The values of `Gap`, by name.
+local Gap: Gaps = {
+    RUN = "run",
+    CI = "ci",
+    SKIP = "skip",
+    FAIL = "fail",
+}
+
 ---Name the function `.dev/project/lint.luau` returns.
 export type LintProject = (lint: Lint, ctx: LintProjectCtx) -> ()
 
@@ -148,6 +168,7 @@ export type TestProject = (ctx: TestCtx, args: { string }) -> (number?, boolean?
 local M = {}
 local COMMENT_COLUMNS = 100
 M.COMMENT_COLUMNS = COMMENT_COLUMNS
+M.Gap = Gap
 
 local PROSE_RUN = 3
 local FAIL_RUN = 7
@@ -1190,12 +1211,12 @@ end
 function M.tool_gap<S>(check: Check<S>, ci: boolean): (Gap, string?)
     local need = M.missing_need(check)
     if need == nil then
-        return "run", nil
+        return M.Gap.RUN, nil
     end
-    local outcome: Gap = if ci then "fail" elseif M.is_here(check) then "skip" else "ci"
+    local outcome: Gap = if ci then M.Gap.FAIL elseif M.is_here(check) then M.Gap.SKIP else M.Gap.CI
     local what = if ci
         then "cannot run. CI never skips a check."
-        elseif outcome == "skip" then "is skipped."
+        elseif outcome == M.Gap.SKIP then "is skipped."
         else "goes to ci."
     return outcome, `Tool {need.binary} not found. The {check.word} check {what} {need.hint}`
 end
@@ -1249,6 +1270,58 @@ function M.select_checks<S>(
         return nil, `The selection leaves no check to run. The words are {listed}.`
     end
     return picked, nil
+end
+
+---Where a run puts each check of a table.
+export type Placement<S> = {
+    ---the checks that run where the caller is, in table order
+    here: { Check<S> },
+    ---the checks the ci job runs, in table order
+    ci: { Check<S> },
+    ---the checks the run leaves out, by selection or for a missing tool
+    left: { Check<S> },
+    ---the line for each check that goes to ci or is skipped for a missing tool
+    notes: { string },
+}
+
+---Place each picked check where it runs.
+---
+---A check bound to the caller runs here, and one whose tool is missing here is skipped. A heavy
+---check runs on ci, and so does every other check when the run is remote. A light check runs here
+---when its tools are, and goes to ci when one is missing.
+---@param checks the whole table, which tells the checks the selection left out
+---@param picked the checks the words selected, from `select_checks`
+---@param opts `remote` is true when the run asked for ci with `--remote`
+---@return the checks of each place, in table order
+function M.place<S>(
+    checks: { Check<S> },
+    picked: { Check<S> },
+    opts: { remote: boolean }
+): Placement<S>
+    local placement: Placement<S> = { here = {}, ci = {}, left = {}, notes = {} }
+    local chosen: { [string]: boolean } = {}
+    for _, check in ipairs(picked) do
+        chosen[check.word] = true
+    end
+    for _, check in ipairs(checks) do
+        if not chosen[check.word] then
+            table.insert(placement.left, check)
+            continue
+        end
+        if not M.is_here(check) and (M.is_heavy(check) or opts.remote) then
+            table.insert(placement.ci, check)
+            continue
+        end
+        local ci = false
+        local gap, line = M.tool_gap(check, ci)
+        if gap == M.Gap.RUN then
+            table.insert(placement.here, check)
+        else
+            table.insert(if gap == M.Gap.SKIP then placement.left else placement.ci, check)
+            table.insert(placement.notes, line or "A tool is missing.")
+        end
+    end
+    return placement
 end
 
 ---Rewrite a file with its `//` one-liner periods dropped.

@@ -1173,7 +1173,13 @@ of `fallback` when `text` has none, and nil when neither has one.
   words select in table order, every check when `only` is empty and none that
   `skip` names by word or category. It returns nil and a sentence that names
   the table's words for an unknown word, and nil and a sentence for a
-  selection that leaves no check.
+  selection that leaves no check. `place(checks, picked, remote)` splits the
+  picked checks into a `Placement` of `here`, `ci`, `left` and `notes`. A
+  `here` check runs here, and one whose tool is missing is left out. A heavy
+  check goes to ci, and so does every other check when `remote` is true. A
+  light check runs here when its tools are, and goes to ci when one is missing.
+  `left` also holds the checks the selection left out, and `notes` the line for
+  each check that went to ci or was left out for a missing tool.
 - `@dev/lintset/rust`: the Rust lint set as three commands. `lint(overrides)`,
   `fmt(overrides)` and `test(overrides)` each return the spec the dotfiles
   Rust template builds for `dev lint`, `dev fmt` and `dev test`, so a repo's
@@ -1373,7 +1379,7 @@ fails when a listed module or function goes away.
 - `@dev/lintset`: `COMMENT_COLUMNS`, `analyze_findings`, `check_words`,
   `dev_alias`, `fix_comment_periods`, `fix_periods`, `fix_summaries`,
   `fix_summary_periods`, `is_heavy`, `is_here`, `join_checks`, `lint_module`,
-  `missing_need`, `new`, `on_ci`, `periods`, `project_module`, `runs`,
+  `missing_need`, `new`, `on_ci`, `periods`, `place`, `project_module`, `runs`,
   `select_checks`, `spacing`, `split_lua`, `summaries`, `test_filters`,
   `tool_gap`, `unheaded`, `width`, `with_files`.
 - `@dev/lintset/rust`: `checks`, `fmt`, `lint`, `project_checks`, `test`.

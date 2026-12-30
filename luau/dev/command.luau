@@ -144,6 +144,8 @@ export type Spec = {
     remote: boolean?,
     ---whether the command runs here even when remote is the default
     runs_local: boolean?,
+    ---the check table, `lintset.Check` entries that the `only` and `skip` flags select
+    checks: { unknown }?,
     ---the preconditions, `workspace` and `lead`
     requires: { string }?,
     ---whether `KEY=value` words stay arguments

@@ -1837,6 +1837,7 @@ function M.lint(overrides: Overrides?): command.Spec
         summary = "Lint the Rust workspace",
         long = `{LINT_LONG}\n\n{word_list(checks)}\n\n{LINT_BASELINE}`,
         group = "Check your work",
+        checks = checks,
         flags = {
             {
                 name = "only",

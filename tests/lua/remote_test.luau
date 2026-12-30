@@ -2046,3 +2046,204 @@ test("dev passes every ci time flag a duration with a unit for the run timeout",
         ok(log:find(`[--job] [test] [--timeout] [{sent}] [--]`, 1, true), log)
     end
 end)
+
+local CHECKED = table.concat({
+    'local c = require("@dev/command")',
+    'local os = require("@dev/os")',
+    "local function noop() end",
+    "return c({",
+    '    summary = "Check it.",',
+    "    checks = {",
+    '        { word = "fmt", category = "tools", run = noop },',
+    '        { word = "style", category = "tools", run = noop },',
+    '        { word = "audit", category = "history", here = true, run = noop },',
+    '        { word = "build", category = "clippy", heavy = true, run = noop },',
+    "    },",
+    "    flags = {",
+    '        { name = "only", kind = "string", repeatable = true },',
+    '        { name = "skip", kind = "string", repeatable = true },',
+    "    },",
+    "    run = function(opts)",
+    '        print("ran:" .. table.concat(opts.only or {}, ","))',
+    '        return tonumber(os.getenv("CHECK_CODE") or "0")',
+    "    end,",
+    "})",
+    "",
+}, "\n")
+
+local AGENT = "dev/implementer/e97e5e37"
+
+local function checked_setup(): (string, string)
+    -- Replace the test command with one that holds a check table
+    return setup({ ["test.luau"] = CHECKED })
+end
+
+test("a light selection runs here under an agent name", function()
+    -- Run the light category under an agent, which refuses a plain local run
+    local root, base = checked_setup()
+    local out, code, log = dev(root, base, { "test", "--only", "tools" }, { DEV_AGENT = AGENT })
+    eq(code, 0, out)
+    ok(out:find("ran:tools\n", 1, true), out)
+    eq(log, "")
+    eq(fs.read(base .. "/log.list"), nil)
+
+    -- Keep a selection of the caller-bound check here as well
+    out, code, log = dev(root, base, { "test", "--only", "audit" }, { DEV_AGENT = AGENT })
+    eq(code, 0, out)
+    ok(out:find("ran:audit\n", 1, true), out)
+    eq(log, "")
+
+    -- Run words that name no check here too, for the command to refuse itself
+    out, code, log = dev(root, base, { "test", "--only", "nope", "FOO=1" }, { DEV_AGENT = AGENT })
+    eq(code, 0, out)
+    ok(out:find("ran:nope\n", 1, true), out)
+    eq(log, "")
+end)
+
+test("a KEY=value word does not hide the heavy check from the job", function()
+    -- Run the full table with a variable word under an agent name
+    local root, base = checked_setup()
+    local out, code, log = dev(root, base, { "test", "FOO=1" }, { DEV_AGENT = AGENT })
+    eq(code, 0, out)
+
+    -- Keep the heavy check off this host and hand it to the job
+    ok(out:find("ran:fmt,style,audit\n", 1, true), out)
+    ok(log:find("[--] [--only] [build]\n", 1, true), log)
+end)
+
+test("a caller bound check with a missing tool is left out of the job", function()
+    -- Make the audit check need a tool the host lacks
+    local source = CHECKED:gsub("here = true, run = noop }", function(): string
+        return 'here = true, run = noop, needs = { { binary = "no-such-tool-zz", hint = "Get it." } } }'
+    end)
+    local root, base = setup({ ["test.luau"] = source })
+    local out, code, log = dev(
+        root,
+        base,
+        { "test", "--only", "audit", "--only", "build" },
+        { DEV_AGENT = AGENT }
+    )
+    eq(code, 0, out)
+
+    -- Hand the job the heavy check alone, with nothing run here
+    ok(log:find("[--] [--only] [build]\n", 1, true), log)
+    ok(not log:find("audit", 1, true), log)
+    ok(out:find("The audit check is skipped.", 1, true), out)
+end)
+
+test("the last line says so when ci starts no run", function()
+    -- Refuse the job at ci
+    local root, base = checked_setup()
+    local env = { DEV_AGENT = AGENT, CI_STUB_RC = "1", CI_STUB_PS = "none" }
+    local out, code = dev(root, base, { "test", "--only", "build" }, env)
+    eq(code, 1, out)
+    ok(out:find("Ran on ci: none, since no ci run started. Left to ci: build.", 1, true), out)
+end)
+
+test("a light check whose tool is missing goes to the ci job", function()
+    -- Add a light check that needs a tool the host lacks
+    local gap = table.concat({
+        '        { word = "gap", category = "tools", run = noop,',
+        '          needs = { { binary = "no-such-tool-zz", hint = "Install it." } } },',
+        '        { word = "build"',
+    }, "\n")
+    local source = CHECKED:gsub('        { word = "build"', function(): string
+        return gap
+    end)
+    local root, base = setup({ ["test.luau"] = source })
+    local out, code, log = dev(root, base, { "test", "--only", "tools" }, { DEV_AGENT = AGENT })
+    eq(code, 0, out)
+
+    -- Say where the check goes and hand the job that check alone
+    ok(out:find("The gap check goes to ci.", 1, true), out)
+    ok(log:find("[--] [--only] [gap]\n", 1, true), log)
+    ok(out:find("Ran here: fmt, style. Ran on ci", 1, true), out)
+end)
+
+test("a full run starts no ci job when a light check fails", function()
+    -- Fail the checks that run here
+    local root, base = checked_setup()
+    local env = { DEV_AGENT = AGENT, CHECK_CODE = "1" }
+    local out, code, log = dev(root, base, { "test" }, env)
+
+    -- Exit with their code and start no job
+    eq(code, 1, out)
+    ok(out:find("ran:fmt,style,audit\n", 1, true), out)
+    ok(out:find("Ran on ci: none, since a check here failed.", 1, true), out)
+    eq(log, "")
+end)
+
+test("the ci job runs only the heavy checks", function()
+    -- Pass the checks that run here, then start the job
+    local root, base = checked_setup()
+    local out, code, log = dev(root, base, { "test" }, { DEV_AGENT = AGENT })
+    eq(code, 0, out)
+    ok(out:find("ran:fmt,style,audit\n", 1, true), out)
+
+    -- Hand the job the heavy check alone
+    ok(log:find("[--job] [test]", 1, true), log)
+    ok(log:find("[--] [--only] [build]\n", 1, true), log)
+end)
+
+test("a caller bound check runs here even under remote", function()
+    -- Send the rest to ci under the flag, and keep the bound check here
+    local root, base = checked_setup()
+    local out, code, log = dev(root, base, { "--remote", "test" })
+    eq(code, 0, out)
+    ok(out:find("ran:audit\n", 1, true), out)
+    ok(log:find("[--] [--only] [fmt] [--only] [style] [--only] [build]\n", 1, true), log)
+    ok(not log:find("audit", 1, true), log)
+
+    -- Start no job when the selection holds nothing else
+    out, code, log = dev(root, base, { "--remote", "test", "--only", "audit" })
+    eq(code, 0, out)
+    ok(out:find("ran:audit\n", 1, true), out)
+    eq(log, "")
+end)
+
+test("the last line names what ran here what ran on ci and what was left out", function()
+    -- Leave one light check out of a full run and find the ci run by the agent
+    local root, base = checked_setup()
+    local env = { DEV_AGENT = AGENT, CI_STUB_BY = AGENT }
+    local out, code = dev(root, base, { "test", "--skip", "style" }, env)
+    eq(code, 0, out)
+    local want = "Ran here: fmt, audit. Ran on ci (run 9f2c10): build. " .. "Left out: style.\n"
+    ok(out:find(want, 1, true), out)
+
+    -- Name no job when the whole selection stays here
+    out = dev(root, base, { "test", "--only", "tools" }, env)
+    ok(out:find("Ran here: fmt, style. Ran on ci: none. Left out: audit, build.\n", 1, true), out)
+end)
+
+test("the ci job of a split run uses every job the verb maps to", function()
+    -- Map the verb to two jobs
+    local root, base = checked_setup()
+    assert(fs.write(root .. "/.dev/config.toml", '[remote.jobs]\ntest = ["test", "widget-save"]\n'))
+    local out, code, log = dev(root, base, { "test" }, { DEV_AGENT = AGENT })
+    eq(code, 0, out)
+
+    -- Hand each job the heavy check alone
+    ok(log:find("[--job] [test] [--job] [widget-save] ", 1, true), log)
+    ok(log:find("[--] [--only] [build]\n", 1, true), log)
+end)
+
+test("an explicit remote sends a light selection to ci", function()
+    -- Send the light category to ci whatever the agent refusal says
+    local root, base = checked_setup()
+    local out, code, log = dev(root, base, { "--remote", "test", "--only", "tools" }, {
+        DEV_AGENT = AGENT,
+    })
+    eq(code, 0, out)
+    ok(not out:find("ran:", 1, true), out)
+    ok(log:find("[--] [--only] [tools]\n", 1, true), log)
+end)
+
+test("--local still refuses a heavy selection under an agent name", function()
+    -- Refuse the full table, which holds a heavy check, and run nothing
+    local root, base = checked_setup()
+    local out, code, log = dev(root, base, { "--local", "test" }, { DEV_AGENT = AGENT })
+    eq(code, 2)
+    ok(out:find("DEV_AGENT is set.", 1, true), out)
+    ok(not out:find("ran:", 1, true), out)
+    eq(log, "")
+end)

@@ -329,6 +329,11 @@ The fields:
   `DEV_AGENT` names the lead role, under the same checkout test. A command
   lists both words to refuse every agent role there.
 - `runs_local`: the command runs here under the remote default.
+- `checks`: the command's check table, a list of `lintset.Check` entries that
+  its `--only` and `--skip` flags select. A run that selects only light checks
+  runs here under the remote default and under a `DEV_AGENT`, and a selection
+  with a heavy check runs its light checks here before it starts the ci job
+  (see "Where a lint runs" in `dev help remote`).
 - `inherit = true`: a script that replaces a built-in also takes the built-in's
   guards. Its `requires` becomes the built-in's words plus its own, and it
   takes the built-in's `remote = false` when it sets no `remote`. Without it a

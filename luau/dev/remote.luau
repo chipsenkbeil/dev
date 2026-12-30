@@ -35,7 +35,7 @@ export type Run = {
     verbose: number,
 }
 
-type Flags = {
+export type Flags = {
     ---whether to start the job and return
     detach: boolean,
     ---whether to start its ci jobs ahead of normal ones
@@ -292,6 +292,17 @@ local function caller_name(): string
     return `human:{user}`
 end
 
+---Choose the label a run from this process carries, from its environment.
+---@param root the project root
+---@return the `DEV_AGENT` label to set, nil to set none
+local function env_label(root: string): string?
+    return M.run_label(root, {
+        DEV_AGENT = dev_os.getenv("DEV_AGENT"),
+        DEV_CI_COMMAND = dev_os.getenv(M.COMMAND_ENV),
+        DEV_CI_CARD = dev_os.getenv(M.CARD_ENV),
+    }, { tty = dev_os.isatty(0) })
+end
+
 ---Find the newest ci run a caller started since a time.
 ---@param root the project root
 ---@param by who ci recorded as the run's creator
@@ -403,15 +414,11 @@ function M.ci_runner(run: Run, opts: CiRunnerOpts): number
         argv[#argv + 1] = pipeline
     end
     local mode = run.detach and "--detach" or "--follow"
-    local name = M.run_label(run.root, {
-        DEV_AGENT = dev_os.getenv("DEV_AGENT"),
-        DEV_CI_COMMAND = dev_os.getenv(M.COMMAND_ENV),
-        DEV_CI_CARD = dev_os.getenv(M.CARD_ENV),
-    }, { tty = dev_os.isatty(0) })
+    local name = env_label(run.root)
     local words = { "--local", mode }
-    for _, name in ipairs(jobs) do
+    for _, entry in ipairs(jobs) do
         words[#words + 1] = "--job"
-        words[#words + 1] = name
+        words[#words + 1] = entry
     end
     local agent = dev_os.getenv("DEV_AGENT")
     if name == nil and agent ~= nil and agent ~= "" then
@@ -533,6 +540,25 @@ function M.run(ctx: command.Ctx, words: { string }, args: { string }, flags: Fla
         return file_runner(override, run)
     end
     return M.ci_runner(run, { verbosity = ctx.verbose })
+end
+
+---Run a command somewhere else as `run` does, and find the ci run it started.
+---@param ctx the command's context
+---@param words the command words
+---@param args the arguments after `--`
+---@param flags how to start the job
+---@return code the runner's exit code
+---@return run the id of the newest ci run the caller started since the call, nil when ci lists none
+function M.run_found(
+    ctx: command.Ctx,
+    words: { string },
+    args: { string },
+    flags: Flags
+): (number, string?)
+    local started = os.time()
+    local code = M.run(ctx, words, args, flags)
+    local by = env_label(ctx.root) or caller_name()
+    return code, newest_run(ctx.root, by, started)
 end
 
 return M

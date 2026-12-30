@@ -21,6 +21,7 @@ const SPEC_FIELDS: &[&str] = &[
     "hidden",
     "remote",
     "runs_local",
+    "checks",
     "requires",
     "positional",
     "inherit",
@@ -505,6 +506,7 @@ fn read(spec: &Table) -> Result<Def> {
     let passthrough = bool_field(spec, "passthrough", "spec")?.unwrap_or(false);
     let pass_unknown = bool_field(spec, "pass_unknown", "spec")?.unwrap_or(false);
     string_field(spec, "long", "spec")?;
+    list_field(spec, "checks", "spec")?;
     if matches!(spec.get::<Value>(SEE_ALSO_FIELD), Ok(Value::String(_))) {
         return fail(format!(
             "The spec field `{SEE_ALSO_FIELD}` must be a list of help page names, such as \
@@ -979,6 +981,22 @@ mod tests {
             "{ summary = 'x', see_also = { 'boards', 'flags' }, long = '# Hi' }",
         ))
         .expect("ok");
+    }
+
+    #[test]
+    fn validate_should_take_checks_as_a_list_only() {
+        let lua = Lua::new();
+
+        // Refuse a value that is no list
+        let message = read(&spec(&lua, "{ summary = 'x', checks = 'fmt' }")).expect_err("string");
+        assert!(message.to_string().contains("`checks`"), "{message}");
+
+        // Accept a list of checks
+        read(&spec(
+            &lua,
+            "{ summary = 'x', checks = { { word = 'fmt' } } }",
+        ))
+        .expect("list");
     }
 
     #[test]

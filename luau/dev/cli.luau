@@ -8,6 +8,7 @@ local fs = require("@dev/fs")
 local help = require("@dev/help")
 local host = require("@dev/host")
 local log = require("@dev/log")
+local lintset = require("@dev/lintset")
 local luautypes = require("@dev/luautypes")
 local project = require("@dev/project")
 local registry = require("@dev/registry")
@@ -635,6 +636,168 @@ local function run_shell(
     exec_or_exit(argv)
 end
 
+type Checks = { lintset.Check<any> }
+
+---Pick the checks that the words typed after the command select.
+---@param table_spec the spec that holds the check table and the `only` and `skip` flags
+---@param all the check table
+---@param rest the words after the command words
+---@param after how many of them follow `--`
+---@return the picked checks, nil when the words do not parse or name no check
+local function pick_checks(
+    table_spec: command.Spec,
+    all: Checks,
+    rest: { string },
+    after: number
+): Checks?
+    -- Drop the KEY=value words as the command does before it parses its words
+    local words = with_dashes(rest, after)
+    if not table_spec.positional then
+        words = command.split_vars(words)
+    end
+    local opts = spec.parse(table_spec, words)
+    if not opts then
+        return nil
+    end
+    return (lintset.select_checks(all, shape.words(opts.only), shape.words(opts.skip)))
+end
+
+---Build the `--only` words that pick exactly the checks of a list.
+local function only_argv(list: Checks): { string }
+    local argv: { string } = {}
+    for _, check in ipairs(list) do
+        argv[#argv + 1] = "--only"
+        argv[#argv + 1] = check.word
+    end
+    return argv
+end
+
+local function words_of(list: Checks): string
+    local words: { string } = {}
+    for _, check in ipairs(list) do
+        words[#words + 1] = check.word
+    end
+    return if #words > 0 then table.concat(words, ", ") else "none"
+end
+
+type JobState = "none" | "blocked" | "refused" | "ran"
+
+---The shape of the table of ci job states.
+type JobStates = {
+    ---no job was due
+    NONE: JobState,
+    ---a check here failed before the job
+    BLOCKED: JobState,
+    ---ci started no run
+    REFUSED: JobState,
+    ---the job ran
+    RAN: JobState,
+}
+
+---The states of the ci job a run ends in, by name.
+local Job: JobStates = {
+    NONE = "none",
+    BLOCKED = "blocked",
+    REFUSED = "refused",
+    RAN = "ran",
+}
+
+type JobEnd = {
+    ---what became of the ci job
+    state: JobState,
+    ---the id of the ci run, nil when ci lists none
+    run: string?,
+}
+
+---Say which checks ran here, which ran on ci and which the run left out.
+---@param plan where each check of the run went
+---@param job what became of the ci job
+---@return the one line that ends the run
+local function summary_line(plan: lintset.Placement<any>, job: JobEnd): string
+    local listed = words_of(plan.ci)
+    local on_ci = `Ran on ci: {listed}.`
+    if job.state == Job.BLOCKED then
+        on_ci = `Ran on ci: none, since a check here failed. Left to ci: {listed}.`
+    elseif job.state == Job.REFUSED then
+        on_ci = `Ran on ci: none, since no ci run started. Left to ci: {listed}.`
+    elseif job.state == Job.RAN and job.run then
+        on_ci = `Ran on ci (run {job.run}): {listed}.`
+    end
+    return `Ran here: {words_of(plan.here)}. {on_ci} Left out: {words_of(plan.left)}.`
+end
+
+---Run a command in this process on the checks of a list alone.
+local function run_checks_here(
+    ctx: command.Ctx,
+    script: string,
+    table_spec: command.Spec,
+    list: Checks
+): number
+    local argv = only_argv(list)
+    local here_ctx = table.clone(ctx)
+    here_ctx.argv = argv
+    here_ctx.args = argv
+    here_ctx.passthrough = {}
+    here_ctx.after = 0
+    here_ctx.dashed = false
+    prepare(ctx)
+    os.defaults.show = ctx.verbose >= 1
+    return command.run(script, here_ctx, table_spec)
+end
+
+type SplitRun = {
+    ---the command's context
+    ctx: command.Ctx,
+    ---the command's script
+    script: string,
+    ---the command's spec
+    table_spec: command.Spec,
+    ---where each check of the run goes
+    plan: lintset.Placement<any>,
+    ---the arguments for the job when every check goes to it
+    args: { string },
+    ---how to start the job
+    flags: remote.Flags,
+}
+
+---Run the checks that stay with the caller here, then the job for the rest.
+---
+---A failed check here ends the run with its code and starts no job.
+---@param split the run
+---@return code the exit code
+local function run_split(split: SplitRun): number
+    -- Say why a check went to ci or was left out
+    local plan = split.plan
+    for _, line in ipairs(plan.notes) do
+        command.note(line)
+    end
+
+    -- Run the checks that stay with the caller first
+    local code = 0
+    if #plan.here > 0 then
+        code = run_checks_here(split.ctx, split.script, split.table_spec, plan.here)
+    end
+    if code ~= 0 or #plan.ci == 0 then
+        local state = if #plan.ci > 0 then Job.BLOCKED else Job.NONE
+        stderr:write(summary_line(plan, { state = state }), "\n")
+        return code
+    end
+
+    -- Start the job with only the checks that did not run here
+    local job_ctx = split.ctx
+    local args = split.args
+    if #plan.here > 0 or #plan.notes > 0 then
+        args = only_argv(plan.ci)
+        job_ctx = table.clone(split.ctx)
+        job_ctx.args = args
+        job_ctx.dashed = false
+    end
+    local job_code, run = remote.run_found(job_ctx, split.ctx.words, args, split.flags)
+    local state = if job_code == 0 or run then Job.RAN else Job.REFUSED
+    stderr:write(summary_line(plan, { state = state, run = run }), "\n")
+    return job_code
+end
+
 local function run_as_root(parsed: Globals): number
     local args = parsed.args
     local is_driver = args[1] == root.DRIVER
@@ -738,6 +901,7 @@ end
 ---@param parsed the global flags and the words after them, from the core
 ---@return code the exit code, nil for 0
 function M.main(parsed: Globals): number?
+    -- Check the flags and find the command to run
     check_flags(parsed)
     if parsed.local_flag then
         os.setenv("DEV_LOCAL", "1")
@@ -848,16 +1012,46 @@ function M.main(parsed: Globals): number?
             `--{pinned} runs on this machine only, so --remote does not apply`
         )
     end
+    local is_global = row ~= nil and row.source == registry.Source.GLOBAL
+    local script = row and row.script
+
+    -- Place the checks the typed words select, for a command that holds a check table
+    local plan: lintset.Placement<any>?
+    local unpicked = false
+    if row_spec and row_spec.checks and not (on_remote_host or source or is_global) then
+        local all = row_spec.checks :: Checks
+        local picked = pick_checks(row_spec, all, rest, parsed.after)
+        if picked then
+            plan = lintset.place(all, picked, { remote = parsed.remote })
+        else
+            unpicked = true
+        end
+    end
+
+    -- Keep a selection that needs no ci here, and let the command refuse words that pick no check
+    local stays_here = not parsed.remote and (unpicked or (plan ~= nil and #plan.ci == 0))
+    runs_local = runs_local or stays_here
     if parsed.remote and not fetch_job and not patch_job then
         refuse_misplaced_global(ctx, row_spec, rest, parsed.after)
-        return remote.run(ctx, words, tail(rest, math.max(1, #rest - parsed.after + 1)), {
+        local job_args = tail(rest, math.max(1, #rest - parsed.after + 1))
+        local flags: remote.Flags = {
             detach = parsed.detach,
             priority = parsed.priority,
             job_timeout = parsed.job_timeout,
             never_remote = never_remote == false,
-        })
+        }
+        if plan and script and row_spec then
+            return run_split({
+                ctx = ctx,
+                script = script,
+                table_spec = row_spec,
+                plan = plan,
+                args = job_args,
+                flags = flags,
+            })
+        end
+        return remote.run(ctx, words, job_args, flags)
     end
-    local is_global = row ~= nil and row.source == registry.Source.GLOBAL
     if
         not (
             parsed.local_flag
@@ -869,7 +1063,18 @@ function M.main(parsed: Globals): number?
         ) and remote_default(project_root, words, never_remote == false)
     then
         refuse_misplaced_global(ctx, row_spec, rest, parsed.after)
-        return remote.run(ctx, words, rest, { detach = false, priority = false })
+        local flags: remote.Flags = { detach = false, priority = false }
+        if plan and script and row_spec then
+            return run_split({
+                ctx = ctx,
+                script = script,
+                table_spec = row_spec,
+                plan = plan,
+                args = rest,
+                flags = flags,
+            })
+        end
+        return remote.run(ctx, words, rest, flags)
     end
     if not on_remote_host and not runs_local then
         refuse_agent_local({
@@ -883,7 +1088,6 @@ function M.main(parsed: Globals): number?
     if not on_remote_host then
         refuse_agent_primary(project_root, words, requires, patch_job ~= nil)
     end
-    local script = row and row.script
     if not (row and script) then
         return help.usage_error(ctx, reg, "unknown command " .. name)
     end
@@ -899,7 +1103,11 @@ function M.main(parsed: Globals): number?
     if row.lang == registry.Lang.LUAU then
         prepare(ctx)
         os.defaults.show = ctx.verbose >= 1
-        return command.run(script, ctx, row_spec)
+        local code = command.run(script, ctx, row_spec)
+        if plan and stays_here then
+            stderr:write(summary_line(plan, { state = Job.NONE }), "\n")
+        end
+        return code
     end
     run_shell(row, script, row_spec, ctx)
     return nil
