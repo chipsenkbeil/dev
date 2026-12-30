@@ -550,6 +550,72 @@ unix_only("which finds sh by an absolute path", "it needs sh at an absolute unix
     same(os.which("sh"):sub(1, 1), "/")
 end)
 
+local EXECUTABLE = 493
+
+local function windows_only(name, body)
+    if not WINDOWS then
+        print("skip " .. name .. ": it needs PATHEXT, which only Windows reads")
+        return
+    end
+    check(name, body)
+end
+
+local function program_in(dir, file)
+    assert(fs.write(fs.join(dir, file), "", { mode = EXECUTABLE }))
+    return fs.join(dir, file)
+end
+
+local function which_under(path, pathext, name)
+    local old_path, old_pathext = os.getenv("PATH"), os.getenv("PATHEXT")
+    os.setenv("PATH", path)
+    os.setenv("PATHEXT", pathext)
+    local found = os.which(name)
+    os.setenv("PATH", old_path)
+    os.setenv("PATHEXT", old_pathext)
+    return found
+end
+
+check("which finds a program in a folder only the overlay PATH names", function()
+    local dir = scratch()
+    local program = program_in(dir, "dev-which-tool.exe")
+    local found = which_under(dir, nil, "dev-which-tool.exe")
+    discard(dir)
+    same(fs.realpath(found), fs.realpath(program))
+end)
+
+unix_only("which finds no bare name once the overlay removes PATH", SHELL, function()
+    same(os.which("sh") ~= nil, true)
+    same(which_under(nil, nil, "sh"), nil)
+end)
+
+unix_only("which tries no extension off Windows, whatever PATHEXT holds", SHELL, function()
+    local dir = scratch()
+    program_in(dir, "tool.foo")
+    local found = which_under(dir, ".FOO", "tool")
+    discard(dir)
+    same(found, nil)
+end)
+
+windows_only("which tries the extensions of the overlay PATHEXT on Windows", function()
+    local dir = scratch()
+    local program = program_in(dir, "tool.foo")
+    local found = which_under(dir, ".FOO", "tool")
+    discard(dir)
+    same(fs.realpath(found), fs.realpath(program))
+end)
+
+windows_only("which uses the default extensions once the overlay removes PATHEXT", function()
+    local dir = scratch()
+    local program = program_in(dir, "tool.exe")
+    program_in(dir, "script.js")
+    local out, code = os.capture(child("which", dir), { env = { PATHEXT = ".JS" } })
+    discard(dir)
+    same(code, 0)
+    local found, missed = out:match("^(.-)\n(.*)$")
+    same(fs.realpath(found), fs.realpath(program))
+    same(missed, "none")
+end)
+
 if failures > 0 then
     print(failures .. " failed")
     os.exit(1)

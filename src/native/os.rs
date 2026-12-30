@@ -1,13 +1,15 @@
 use std::collections::BTreeMap;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io::{self, BufRead, IsTerminal, Read};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::result::Result as StdResult;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use std::{env, thread};
 
+use ::which::WhichConfig;
+use ::which::sys::{RealSys, Sys};
 use mlua::{
     AnyUserData, Function, IntoLuaMulti, Lua, LuaString, MultiValue, Nil, Table, Value, Variadic,
 };
@@ -426,18 +428,79 @@ native_fn! {
 /// slash.
 fn find_program(name: &str) -> Option<PathBuf> {
     let cwd = env::current_dir().ok()?;
-    find_in(name, overlay::get("PATH").as_deref(), cwd)
+    find_in(name, overlay::get("PATH").as_deref(), &pathext(), cwd)
 }
 
 /// Returns the executable file `name` names, searching the folders of `path` and reading a name
-/// with a slash from `cwd`, with the `PATHEXT` extensions tried on Windows.
+/// with a slash from `cwd`, with the extensions of `pathext` tried on Windows.
 ///
 /// A missing `path` leaves only a name with a slash to find.
-fn find_in(name: &str, path: Option<&str>, cwd: PathBuf) -> Option<PathBuf> {
+fn find_in(name: &str, path: Option<&str>, pathext: &str, cwd: PathBuf) -> Option<PathBuf> {
     if name.is_empty() {
         return None;
     }
-    ::which::which_in(name, path, cwd).ok()
+    WhichConfig::new_with_sys(LookupSys { path, pathext })
+        .binary_name(OsString::from(name))
+        .custom_cwd(cwd)
+        .first_result()
+        .ok()
+}
+
+/// The system a program lookup sees: the `PATH` and `PATHEXT` it was given, and the real system
+/// for everything else.
+struct LookupSys<'a> {
+    /// The `PATH` to search, or none when it is unset.
+    path: Option<&'a str>,
+    /// The `PATHEXT` that lists the extensions to try on Windows.
+    pathext: &'a str,
+}
+
+impl Sys for LookupSys<'_> {
+    type Metadata = <RealSys as Sys>::Metadata;
+    type ReadDirEntry = <RealSys as Sys>::ReadDirEntry;
+
+    fn is_windows(&self) -> bool {
+        RealSys.is_windows()
+    }
+
+    fn current_dir(&self) -> io::Result<PathBuf> {
+        RealSys.current_dir()
+    }
+
+    fn home_dir(&self) -> Option<PathBuf> {
+        RealSys.home_dir()
+    }
+
+    fn env_split_paths(&self, paths: &OsStr) -> Vec<PathBuf> {
+        RealSys.env_split_paths(paths)
+    }
+
+    fn env_path(&self) -> Option<OsString> {
+        self.path.map(OsString::from)
+    }
+
+    fn env_path_ext(&self) -> Option<OsString> {
+        Some(OsString::from(self.pathext))
+    }
+
+    fn metadata(&self, path: &Path) -> io::Result<Self::Metadata> {
+        RealSys.metadata(path)
+    }
+
+    fn symlink_metadata(&self, path: &Path) -> io::Result<Self::Metadata> {
+        RealSys.symlink_metadata(path)
+    }
+
+    fn read_dir(
+        &self,
+        path: &Path,
+    ) -> io::Result<Box<dyn Iterator<Item = io::Result<Self::ReadDirEntry>>>> {
+        RealSys.read_dir(path)
+    }
+
+    fn is_valid_executable(&self, path: &Path) -> io::Result<bool> {
+        RealSys.is_valid_executable(path)
+    }
 }
 
 /// Returns whether `name` ends in one of the `;`-separated extensions of `pathext`, ignoring case.
@@ -1630,15 +1693,26 @@ mod tests {
     #[test]
     fn find_in_should_add_pathext_extensions_to_a_bare_name_only_on_windows() {
         let (dir, program) = program_in_new_dir("pathext", "tool.exe", true);
-        let found = find_in("tool", dir.to_str(), env::current_dir().unwrap());
+        let found = find_in("tool", dir.to_str(), ".EXE", env::current_dir().unwrap());
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(found, cfg!(windows).then_some(program));
     }
 
     #[test]
+    fn find_in_should_try_the_extensions_it_was_given_and_no_others_only_on_windows() {
+        let (dir, program) = program_in_new_dir("given", "tool.foo", true);
+        let cwd = env::current_dir().unwrap();
+        let given = find_in("tool", dir.to_str(), ".FOO", cwd.clone());
+        let other = find_in("tool", dir.to_str(), ".EXE", cwd);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(given, cfg!(windows).then_some(program));
+        assert_eq!(other, None);
+    }
+
+    #[test]
     fn find_in_should_find_the_exact_file_name_on_path() {
         let (dir, program) = program_in_new_dir("exact", "tool.exe", true);
-        let found = find_in("tool.exe", dir.to_str(), env::current_dir().unwrap());
+        let found = find_in("tool.exe", dir.to_str(), "", env::current_dir().unwrap());
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(found, Some(program));
     }
@@ -1647,7 +1721,7 @@ mod tests {
     #[test]
     fn find_in_should_skip_a_file_without_an_execute_bit() {
         let (dir, _program) = program_in_new_dir("mode", "tool", false);
-        let found = find_in("tool", dir.to_str(), env::current_dir().unwrap());
+        let found = find_in("tool", dir.to_str(), "", env::current_dir().unwrap());
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(found, None);
     }
@@ -1655,7 +1729,7 @@ mod tests {
     #[test]
     fn find_in_should_read_a_name_with_a_slash_from_the_cwd() {
         let (dir, program) = program_in_new_dir("slash", "sub/tool.exe", true);
-        let found = find_in("sub/tool.exe", None, dir.clone());
+        let found = find_in("sub/tool.exe", None, "", dir.clone());
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(found, Some(program));
     }
@@ -1663,14 +1737,17 @@ mod tests {
     #[test]
     fn find_in_should_find_no_bare_name_when_path_is_unset() {
         let (dir, _program) = program_in_new_dir("unset", "tool.exe", true);
-        let found = find_in("tool.exe", None, dir.clone());
+        let found = find_in("tool.exe", None, "", dir.clone());
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(found, None);
     }
 
     #[test]
     fn find_in_should_refuse_an_empty_name() {
-        assert_eq!(find_in("", Some("/"), env::current_dir().unwrap()), None);
+        assert_eq!(
+            find_in("", Some("/"), "", env::current_dir().unwrap()),
+            None
+        );
     }
 
     #[test]

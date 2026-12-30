@@ -46,6 +46,13 @@ function modes.envout(name)
     finish(0)
 end
 
+function modes.which(dir)
+    os.setenv("PATH", dir)
+    os.setenv("PATHEXT", nil)
+    os.stdout:write(os.which("tool") or "none", "\n", os.which("script") or "none")
+    finish(0)
+end
+
 function modes.touch(path)
     assert(fs.write(path, "x"))
     finish(0)

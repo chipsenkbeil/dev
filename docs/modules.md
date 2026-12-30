@@ -62,7 +62,11 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
 - `append_path(dirs)`, `which(name)`, `quote(arg)`, `command(argv)` and
   `kind_of(mode)`.
 - `which(name)` returns the absolute path of the program on `PATH`, or `nil`.
-  On Windows it tries each extension of `PATHEXT`, so `git` finds `git.exe`.
+  It reads `PATH` and `PATHEXT` as `getenv` does, the overlay of `setenv`
+  first and then dev's own environment. On Windows it tries each extension of
+  `PATHEXT`, so `git` finds `git.exe`, and `.COM;.EXE;.BAT;.CMD` is the list
+  when `PATHEXT` is unset. Off Windows no extension is tried. A `PATH` that
+  `setenv` removed finds only a name with a slash.
 - `defaults = { env, unset, show }`, read at every spawn. `show` echoes each
   command to standard error and never silences the `-vv` spawn log, which
   records every spawn.
