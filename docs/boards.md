@@ -2172,9 +2172,9 @@ board check` exit 1 and name `board.check.source_tree_rows`:
 source_tree_rows = ["dev regress", "dev oracle check"]
 ```
 
-`dev board check` and the `dev board land` recheck narrow a plain
-`dev --remote test` row, one with no words after it, to the suites that cover
-the working-copy change. This is the selection rule:
+`dev board check` and the `dev board land` recheck and compile rows narrow a
+plain `dev --remote test` row, one with no words after it, to the suites that
+cover the working-copy change. This is the selection rule:
 
 - A touched suite is picked itself. A touched suite under `tests/native/`
   leaves the whole row running, alone or beside a Lua module. A path-filtered
@@ -2253,9 +2253,9 @@ it. A lead who wants a full run first runs plain `dev --remote test`, or sets
 
 Every repo on a board gets this. A repo that wants the whole suite before each
 land sets `narrow` to `false` in `[board.check]`. Then `check` and the land
-recheck run every row as written and record no `ran=` field. With no setting,
-or `true`, narrowing is on. A `narrow` that is not a boolean makes them exit 1
-and name `board.check.narrow`:
+recheck and compile rows run every row as written and record no `ran=` field.
+With no setting, or `true`, narrowing is on. A `narrow` that is not a boolean
+makes them exit 1 and name `board.check.narrow`:
 
 ```toml
 [board.check]
@@ -4784,7 +4784,8 @@ In order, it:
 - rebases the working-copy change onto trunk and reruns the `recheck` rows on
   the rebased commit when its patch differs from the checked one, with no turn
   held. When trunk's base moved and no `recheck` row ran, it runs the `compile`
-  rows instead
+  rows instead, with a plain test row narrowed to the suites that both the card
+  files and the crossed trunk files reach
 - takes the landing turn, and fetches trunk again. When trunk moved or the
   working copy changed since the recheck or compile rows, it gives the turn
   back and starts over with a new rebase and rows, up to 5 times, and pushes
@@ -5341,10 +5342,30 @@ The settings:
   `recheck` rows did not run, `land` runs each `compile` row on the rebased
   commit before it takes the landing turn. The first row that fails refuses the
   land with the row, its run id and the end of its output. When every row
-  passes, the output and the done note name the rows it reran and say the rest
-  of the check carried over. `land` reads the setting like `recheck`, and a
-  value that is not a list of runnable commands refuses the land naming
-  `board.land.compile`. This repo sets it to `dev --remote lint`.
+  passes, the output and the done note name each row it reran or skipped, with
+  its scope (`whole`, `narrowed to N suites` or `skipped`) and its reason, and
+  say the rest of the check carried over. `land` reads the setting like
+  `recheck`, and a value that is not a list of runnable commands refuses the
+  land naming `board.land.compile`. This repo sets it to `dev --remote lint`.
+
+  A plain `dev --remote test` row among the `compile` rows runs only the suites
+  that both the card files and the crossed trunk files reach. The crossed trunk
+  files are the files trunk changed between the trunk commit the check sat on
+  and the one the landing commit sits on. The rebase kept the patch, so a suite
+  that reads only one of the two sets gives on the landing commit what it gave
+  at the check or on trunk alone. Only a suite that reads both can change its
+  result. `land` picks the suites of each set the way `dev board check` does,
+  and a set the suite map cannot place counts as every suite, which leaves the
+  suites of the other set. The row is skipped, with a note, when the two sets
+  share no suite. It runs whole, never lint alone, when neither set can be
+  placed, when either set cannot be read, when the checked base cannot be read,
+  or when `[board.check] narrow = false`. The `recheck` rows keep narrowing by
+  the card files alone, to cover a changed patch, which can affect any suite
+  those files reach.
+
+  The manual second test stays for as long as the suite map misses docs pages
+  and the suites that walk a folder. That second test is the full
+  `dev --remote test` a lead runs by hand before every land.
 - `[board.land] always` lists commands that `land` runs on the landing commit
   at every land, in the same form as `recheck`. Unset or empty, it runs
   nothing. The other two settings rerun rows only when the patch changed or

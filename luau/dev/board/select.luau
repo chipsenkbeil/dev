@@ -475,10 +475,43 @@ function M.full_run_note(root: string): string
         .. " `dev --remote test` first when the card needs one."
 end
 
----Narrow a plain `dev --remote test` row to the suites a change covers.
+---Say whether a row is a plain `dev --remote test` row that the project lets narrow.
+---@param root the project root
+---@param argv the row's words
+---@return whether the row is that row and narrowing is on
+local function narrowable(root: string, argv: { string }): boolean
+    if #argv ~= #ROW then
+        return false
+    end
+    for i, word in ipairs(ROW) do
+        if argv[i] ~= word then
+            return false
+        end
+    end
+    return M.enabled(root)
+end
+
+---Name the suites on a plain test row.
 ---
 ---A project that holds a suite under `tests/native/` also gets the word `Cargo.toml` ahead of the
 ---suites, which makes the run start every Rust test and is no filter.
+---@param argv the row's words
+---@param sources the text of each Lua file and suite by path from the root
+---@param suites the suite paths to name
+---@return the row with `-- SUITES` after it
+local function with_suites(argv: { string }, sources: Sources, suites: { string }): { string }
+    local out = { table.unpack(argv) }
+    out[#out + 1] = "--"
+    if has_native_suite(sources) then
+        out[#out + 1] = lintset.MANIFEST_WORD
+    end
+    for _, suite in ipairs(suites) do
+        out[#out + 1] = suite
+    end
+    return out
+end
+
+---Narrow a plain `dev --remote test` row to the suites a change covers.
 ---@param root the project root
 ---@param argv the row's words
 ---@param touched the paths the change touches, called for a plain test row only
@@ -491,15 +524,7 @@ function M.narrow(
     touched: () -> { string }?
 ): ({ string }, number, { string })
     local none: { string } = {}
-    if #argv ~= #ROW then
-        return argv, 0, none
-    end
-    for i, word in ipairs(ROW) do
-        if argv[i] ~= word then
-            return argv, 0, none
-        end
-    end
-    if not M.enabled(root) then
+    if not narrowable(root, argv) then
         return argv, 0, none
     end
     local paths = touched()
@@ -511,15 +536,76 @@ function M.narrow(
     if not suites or not sources then
         return argv, 0, none
     end
-    local out = { table.unpack(argv) }
-    out[#out + 1] = "--"
-    if has_native_suite(sources) then
-        out[#out + 1] = lintset.MANIFEST_WORD
+    return with_suites(argv, sources, suites), #suites, added
+end
+
+---Pick the suites a set of files reaches, an empty set reaching none.
+---@param sources the text of each Lua file and suite by path from the root
+---@param files the paths of the set
+---@return the sorted suite paths, nil when the map cannot place the set
+local function reached(sources: Sources, files: { string }): { string }?
+    if #files == 0 then
+        return {}
     end
-    for _, suite in ipairs(suites) do
-        out[#out + 1] = suite
+    return (M.pick(sources, files))
+end
+
+---Pick the suites that two sets of files both reach.
+---
+---A suite can change its result only when it reads files of both sets, so these are the only
+---suites worth running. A set the map cannot place counts as every suite, which leaves the suites
+---of the other set.
+---@param sources the text of each Lua file and suite by path from the root
+---@param mine the first set of files
+---@param theirs the second set of files
+---@return the sorted common suites, empty when they share none, nil when neither set can be placed
+function M.common(sources: Sources, mine: { string }, theirs: { string }): { string }?
+    local first, second = reached(sources, mine), reached(sources, theirs)
+    if first == nil then
+        return second
     end
-    return out, #suites, added
+    if second == nil then
+        return first
+    end
+    local in_second: { [string]: boolean } = {}
+    for _, suite in ipairs(second) do
+        in_second[suite] = true
+    end
+    local out: { string } = {}
+    for _, suite in ipairs(first) do
+        if in_second[suite] then
+            out[#out + 1] = suite
+        end
+    end
+    return out
+end
+
+---Narrow a plain `dev --remote test` row to the suites that two sets of files both reach.
+---@param root the project root
+---@param argv the row's words
+---@param mine the first set of files, called for a plain test row only
+---@param theirs the second set of files, called for a plain test row only
+---@return the row with `-- SUITES` after it, or the row as given when unsure, nil when the sets share no suite and the row has nothing to run
+---@return how many suites the row names, 0 when it is unchanged
+function M.narrow_common(
+    root: string,
+    argv: { string },
+    mine: () -> { string }?,
+    theirs: () -> { string }?
+): ({ string }?, number)
+    if not narrowable(root, argv) then
+        return argv, 0
+    end
+    local first, second = mine(), theirs()
+    local sources = first and second and M.sources(root)
+    local suites = if sources and first and second then M.common(sources, first, second) else nil
+    if not suites or not sources then
+        return argv, 0
+    end
+    if #suites == 0 then
+        return nil, 0
+    end
+    return with_suites(argv, sources, suites), #suites
 end
 
 ---Narrow every plain test row of a card's checks, leaving a negated row as it is.

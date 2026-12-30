@@ -5634,12 +5634,45 @@ if has_jj then
         ok(fs.is_file(marks .. "/one") and fs.is_file(marks .. "/two"), out)
 
         -- Name the rows and the carry in the output and the done note
-        local rows = "`touch " .. marks .. "/one` and `touch " .. marks .. "/two`"
-        ok(out:find("Land reran " .. rows, 1, true), out)
+        local because = " (whole, because trunk moved since the check)"
+        local rows = "`touch " .. marks .. "/one`" .. because .. " and `touch " .. marks .. "/two`"
+        ok(out:find("Land reran " .. rows .. because, 1, true), out)
         ok(out:find("the rest of the check carried over", 1, true), out)
         local list = comments(project.home)
         carried_note(list[#list].body, before)
         ok(list[#list].body:find("Land reran `touch", 1, true), list[#list].body)
+    end)
+
+    test("land narrows the compile test row by the crossed trunk files and says so", function()
+        -- Set a lint row and a test row, and a dev stub that records its arguments
+        local mark = support.tempdir() .. "/args"
+        local project = compile_project('compile = ["dev --remote lint", "dev --remote test"]')
+        stub_dev(project)
+        local id = review_ready(project)
+
+        -- Move trunk through a module with a suite, which the card files do not touch
+        trunk_moves(project, {
+            ["a/lua/n.lua"] = "return 1\n",
+            ["tests/lua/n_test.lua"] = 'require("n")\n',
+        })
+        rebase_onto_trunk(project.root)
+
+        -- Land it and expect the test row to run the suite of the crossed module
+        local out, code = dev(
+            project,
+            { "board", "land", id },
+            { LAND_TRUNK = LAND_TRUNK_KEEP, MARK = mark }
+        )
+        eq(code, 0, out)
+        eq(fs.read(mark), "--remote test -- tests/lua/n_test.lua")
+
+        -- Name both rows with their scope and reason in the output and the done note
+        local note = "Land reran `dev --remote lint` (whole, because trunk moved since the check)"
+            .. " and `dev --remote test` (narrowed to 1 suite, because trunk moved since the"
+            .. " check, and these suites read both the card files and the files trunk changed)"
+        ok(out:find(note, 1, true), out)
+        local list = comments(project.home)
+        ok(list[#list].body:find(note, 1, true), list[#list].body)
     end)
 
     local EXEMPT_SETTING = 'review_exempt_check = "true"'
@@ -5848,6 +5881,15 @@ if has_jj then
         eq(code, 0, out)
         ok(fs.is_file(marks .. "/recheck"), "the recheck row never ran")
         ok(not fs.is_file(marks .. "/compile"), "the compile row ran")
+
+        -- Name the recheck row and why it ran in the output and the done note
+        local note = "Land reran `touch "
+            .. marks
+            .. "/recheck` (whole, because the change edits"
+            .. " a check definition)"
+        ok(out:find(note, 1, true), out)
+        local list = comments(project.home)
+        ok(list[#list].body:find(note, 1, true), list[#list].body)
     end)
 
     test("land refuses a compile value that is not a list of commands", function()

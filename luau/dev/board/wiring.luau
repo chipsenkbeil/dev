@@ -1829,8 +1829,8 @@ type Prepared = {
     check_only: boolean?,
     ---the other cards that land with it, each read after the rebase
     companions: { core.Card },
-    ---the compile rows that reran on the rebased commit, nil when none did
-    compiled: { string }?,
+    ---the recheck or compile rows that reran or were skipped on the rebased commit, empty when none
+    reruns: { land.Rerun },
     ---the always rows that ran on the landing commit, nil when none did
     always: { string }?,
     ---the reason the failed change run was ignored
@@ -2088,6 +2088,10 @@ local function land_prepare(opts: LandPrepareOpts): (clock.Result?, Prepared?)
     end
     local unchecked: string?
     local compiled: { string }?
+    local reruns: { land.Rerun } = {}
+    local function report(rerun: land.Rerun)
+        reruns[#reruns + 1] = rerun
+    end
     local always: { string }?
     local ran: { string } = {}
 
@@ -2105,6 +2109,7 @@ local function land_prepare(opts: LandPrepareOpts): (clock.Result?, Prepared?)
             card = short,
             rows = recheck_rows,
             note = command.note,
+            report = report,
             renew = renew_rows,
         })
         if rechecked then
@@ -2117,6 +2122,7 @@ local function land_prepare(opts: LandPrepareOpts): (clock.Result?, Prepared?)
                 card = short,
                 rows = config.get_text(root_of(backend), "board.land.compile", trunk_text),
                 note = command.note,
+                report = report,
                 renew = renew_rows,
             })
             ran = compiled or ran
@@ -2149,7 +2155,7 @@ local function land_prepare(opts: LandPrepareOpts): (clock.Result?, Prepared?)
             carried = carried,
             check_only = check_only,
             companions = others,
-            compiled = compiled,
+            reruns = reruns,
             always = always,
             ignore_change_run = opts.ignore_change_run,
         }
@@ -2295,14 +2301,8 @@ local function land_held(opts: LandHeldOpts): clock.Result
         end
         return table.concat(rows, " and ")
     end
-    local compiled, always = opts.prepared.compiled, opts.prepared.always
-    local reran = ""
-    if compiled then
-        reran = string.format(
-            "Land reran %s on the rebased commit, and the rest of the check carried over.",
-            quoted(compiled)
-        )
-    end
+    local always = opts.prepared.always
+    local reran = land.reran_text(opts.prepared.reruns)
     if always then
         reran ..= string.format(
             "%sLand ran the always rows %s on the landing commit.",

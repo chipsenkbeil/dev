@@ -880,6 +880,244 @@ test("git recheck narrows a plain remote test row to the suites the change cover
     eq(ran[2].argv, { "dev", "--remote", "test", "--", "tests/lua/m_test.lua" })
 end)
 
+local SUITE_FILES = {
+    ["a/lua/m.lua"] = "return 1\n",
+    ["a/lua/n.lua"] = "return 1\n",
+    ["tests/lua/m_test.lua"] = 'require("m")\n',
+    ["tests/lua/n_test.lua"] = 'require("n")\n',
+}
+
+local function with_files(extra)
+    local files = {}
+    for path, text in pairs(SUITE_FILES) do
+        files[path] = text
+    end
+    for path, text in pairs(extra or {}) do
+        files[path] = text
+    end
+    return files
+end
+
+local function edit_over_moved_trunk(files, card_edit, trunk_edit)
+    -- Check in an edit to one file on a work branch
+    local root = with_origin(files)
+    git(root, "checkout", "-q", "-b", "work")
+    write(root, card_edit, "return 2\n")
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "feat: card")
+    local checked = head(root)
+
+    -- Move trunk through another file and push it
+    git(root, "checkout", "-q", "main")
+    write(root, trunk_edit, "return 3\n")
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "feat: trunk")
+    git(root, "push", "-q", "origin", "main")
+
+    -- Replay the edit unchanged onto the moved trunk
+    git(root, "checkout", "-q", "-b", "moved")
+    git(root, "cherry-pick", checked)
+    return root, checked
+end
+
+local function compile_run(root, checked, rows)
+    -- Run the compile rows with check.run recording the rows it is asked to run
+    local ran, notes, reruns = {}, {}, {}
+    local original = check.run
+    check.run = function(opts: check.RunOpts)
+        ran[#ran + 1] = { run = opts.run, argv = opts.argv }
+        return { result = check.Result.PASS, run_id = "-", run = opts.run, tail = "" }
+    end
+    local problem = land.compile_problem({
+        root = root,
+        commit = checked,
+        card = "abc12345",
+        rows = rows,
+        note = function(text: string)
+            notes[#notes + 1] = text
+        end,
+        report = function(rerun: land.Rerun)
+            reruns[#reruns + 1] = rerun
+        end,
+    })
+    check.run = original
+    return { problem = problem, ran = ran, notes = notes, reruns = reruns }
+end
+
+local LINT_AND_TEST = { "dev --remote lint", "dev --remote test" }
+
+test("land compile narrows the test row to the suites both sets reach", function()
+    -- Let one suite read both the card module and the trunk module
+    local files = with_files({ ["tests/lua/both_test.lua"] = 'require("m")\nrequire("n")\n' })
+    local root, checked = edit_over_moved_trunk(files, "a/lua/m.lua", "a/lua/n.lua")
+
+    -- Expect the test row to name the common suite and the lint row to stay as it is
+    local got = compile_run(root, checked, LINT_AND_TEST)
+    eq(got.problem, nil)
+    eq(got.ran[1].argv, { "dev", "--remote", "lint" })
+    eq(got.ran[2].argv, { "dev", "--remote", "test", "--", "tests/lua/both_test.lua" })
+    eq(got.reruns[2].suites, 1)
+end)
+
+test("land compile runs the other sets suites when one set cannot be placed", function()
+    -- Move trunk through a file the suite map cannot place
+    local root, checked = edit_over_moved_trunk(with_files(), "a/lua/m.lua", "docs.txt")
+    local got = compile_run(root, checked, LINT_AND_TEST)
+    eq(got.ran[2].argv, { "dev", "--remote", "test", "--", "tests/lua/m_test.lua" })
+
+    -- Change a file the map cannot place in the card instead
+    root, checked = edit_over_moved_trunk(with_files(), "docs.txt", "a/lua/n.lua")
+    got = compile_run(root, checked, LINT_AND_TEST)
+    eq(got.ran[2].argv, { "dev", "--remote", "test", "--", "tests/lua/n_test.lua" })
+
+    -- Expect the whole row when neither set can be placed
+    root, checked = edit_over_moved_trunk(with_files(), "docs.txt", "other.txt")
+    got = compile_run(root, checked, LINT_AND_TEST)
+    eq(got.ran[2].argv, { "dev", "--remote", "test" })
+    eq(got.reruns[2].suites, 0)
+end)
+
+test("land compile runs the whole test row when the crossed files cannot be read", function()
+    -- Check in an edit whose checked commit is one that git does not hold
+    local root = edit_over_moved_trunk(with_files(), "a/lua/m.lua", "a/lua/n.lua")
+    local unknown = "0123456789abcdef0123456789abcdef01234567"
+    eq(land.crossed_files(root, unknown), nil)
+
+    -- Expect the test row whole, never lint alone
+    local got = compile_run(root, unknown, LINT_AND_TEST)
+    eq(got.problem, nil)
+    eq(got.ran[2].argv, { "dev", "--remote", "test" })
+    eq(got.reruns[2].suites, 0)
+end)
+
+test("land compile runs the test row whole when narrowing is off", function()
+    -- Turn narrowing off where narrowing would skip the row
+    local root, checked = edit_over_moved_trunk(with_files(), "a/lua/m.lua", "a/lua/n.lua")
+    write(root, ".dev/config.toml", "[board.check]\nnarrow = false\n")
+
+    -- Expect the whole row, never a skip
+    local got = compile_run(root, checked, LINT_AND_TEST)
+    eq(got.ran[2].argv, { "dev", "--remote", "test" })
+    eq(got.reruns[2].skipped, false)
+end)
+
+test("land compile skips the test row when no suite reads both sets", function()
+    -- Move trunk through a module that no suite shares with the card module
+    local root, checked = edit_over_moved_trunk(with_files(), "a/lua/m.lua", "a/lua/n.lua")
+    eq(land.crossed_files(root, checked), { "a/lua/n.lua" })
+
+    -- Expect only the lint row to run, and a note and a record for the skip
+    local got = compile_run(root, checked, LINT_AND_TEST)
+    eq(got.problem, nil)
+    eq(#got.ran, 1)
+    eq(got.ran[1].argv, { "dev", "--remote", "lint" })
+    ok(got.notes[2]:find("Skipping row 2 of 2 with `dev --remote test`", 1, true), got.notes[2])
+    eq(got.reruns[2].skipped, true)
+end)
+
+test("land recheck narrows the test row by the card files alone", function()
+    -- Amend the replayed commit so that its patch differs, over a trunk that moved another module
+    local root, checked = edit_over_moved_trunk(with_files(), "a/lua/m.lua", "a/lua/n.lua")
+    write(root, "a/lua/m.lua", "return 4\n")
+    git(root, "commit", "-q", "-a", "--amend", "-m", "feat: card")
+
+    -- Recheck while check.run records the rows it is asked to run
+    local ran = {}
+    local original = check.run
+    check.run = function(opts: check.RunOpts)
+        ran[#ran + 1] = opts.argv
+        return { result = check.Result.PASS, run_id = "-", run = opts.run, tail = "" }
+    end
+    local reruns = {}
+    local problem = land.recheck_problem({
+        root = root,
+        commit = checked,
+        card = "abc12345",
+        rows = LINT_AND_TEST,
+        note = function() end,
+        report = function(rerun: land.Rerun)
+            reruns[#reruns + 1] = rerun
+        end,
+    })
+    check.run = original
+
+    -- Expect the suites of the card module alone, with the reason the patch changed
+    eq(problem, nil)
+    eq(ran[2], { "dev", "--remote", "test", "--", "tests/lua/m_test.lua" })
+    eq(reruns[2].why, "the patch changed")
+end)
+
+test("land done note names each rerun or skipped row with its scope and reason", function()
+    -- Rerun a lint row and a test row narrowed, and skip a test row
+    local files = with_files({ ["tests/lua/both_test.lua"] = 'require("m")\nrequire("n")\n' })
+    local root, checked = edit_over_moved_trunk(files, "a/lua/m.lua", "a/lua/n.lua")
+    local narrowed = compile_run(root, checked, LINT_AND_TEST)
+    local skip =
+        { row = "dev --remote test", skipped = true, suites = 0, why = "no suite reads both" }
+    local whole = { row = "dev --remote lint", skipped = false, suites = 0, why = "trunk moved" }
+
+    -- Expect each row, its scope and its reason in the sentences
+    eq(
+        land.reran_text(narrowed.reruns),
+        "Land reran `dev --remote lint` (whole, because trunk moved since the check) and"
+            .. " `dev --remote test` (narrowed to 1 suite, because trunk moved since the check,"
+            .. " and these suites read both the card files and the files trunk changed) on the"
+            .. " rebased commit, and the rest of the check carried over."
+    )
+    eq(
+        land.reran_text({ skip }),
+        "Land skipped `dev --remote test`: no suite reads both. The rest of the check carried over."
+    )
+
+    -- Expect the reran sentence first when a land reran one row and skipped another
+    eq(
+        land.reran_text({ skip, whole }),
+        "Land reran `dev --remote lint` (whole, because trunk moved) on the rebased commit,"
+            .. " and the rest of the check carried over. Land skipped `dev --remote test`:"
+            .. " no suite reads both."
+    )
+
+    -- Expect no sentence when no row ran
+    eq(land.reran_text({}), "")
+    eq(land.suites_text(3), "narrowed to 3 suites")
+end)
+
+test("git recheck says a check definition edit is why its rows ran", function()
+    -- Check in an edit to the lint definition, then replay it unchanged onto a moved trunk
+    local root = with_origin({ ["f.txt"] = BODY })
+    git(root, "checkout", "-q", "-b", "work")
+    write(root, ".dev/project/lint.luau", "return 1\n")
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "feat: lint")
+    local checked = head(root)
+    git(root, "checkout", "-q", "main")
+    write(root, "f.txt", "top\n" .. BODY)
+    git(root, "commit", "-q", "-a", "-m", "trunk moves")
+    git(root, "push", "-q", "origin", "main")
+    git(root, "checkout", "-q", "-b", "moved")
+    git(root, "cherry-pick", checked)
+
+    -- Expect the reason to name the definition, not the patch
+    local reruns = {}
+    local original = check.run
+    check.run = function(opts: check.RunOpts)
+        return { result = check.Result.PASS, run_id = "-", run = opts.run, tail = "" }
+    end
+    land.recheck_problem({
+        root = root,
+        commit = checked,
+        card = "abc12345",
+        rows = { "dev --remote lint" },
+        note = function() end,
+        report = function(rerun: land.Rerun)
+            reruns[#reruns + 1] = rerun
+        end,
+    })
+    check.run = original
+    eq(#reruns, 1)
+    eq(reruns[1].why, "the change edits a check definition")
+end)
+
 test("git card_touched names both paths of a rename", function()
     -- Make a repo holding a module file
     local body = string.rep("line of the module\n", 20)

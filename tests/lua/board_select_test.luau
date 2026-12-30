@@ -657,6 +657,122 @@ test("a plain row stays whole when the project turns narrowing off", function()
     eq(called, false)
 end)
 
+local function two_modules()
+    local all = sources()
+    all["tests/lua/shared_test.luau"] = 'require("@dev/fs")\nrequire("@dev/text")'
+    return all
+end
+
+test("common keeps the suites that both sets reach", function()
+    -- fs.luau reaches the board, cmd, ui and shared suites, text.luau the text and shared suites
+    local got = select.common(two_modules(), { LIB .. "fs.luau" }, { LIB .. "text.luau" })
+    eq(got, { "tests/lua/shared_test.luau" })
+end)
+
+test("common is empty when the sets share no suite", function()
+    local got = select.common(sources(), { LIB .. "text.luau" }, { LIB .. "drv/apt.luau" })
+    eq(got, {})
+end)
+
+test("common takes the suites of the other set when one set cannot be placed", function()
+    -- A markdown file at the root is outside the map
+    local got = select.common(sources(), { "README.md" }, { LIB .. "text.luau" })
+    eq(got, { "tests/lua/text_test.luau" })
+    got = select.common(sources(), { LIB .. "text.luau" }, { "README.md" })
+    eq(got, { "tests/lua/text_test.luau" })
+end)
+
+test("common is unsure when neither set can be placed", function()
+    eq(select.common(sources(), { "README.md" }, { "notes.txt" }), nil)
+end)
+
+test("common counts an empty set as reaching no suite", function()
+    eq(select.common(sources(), {}, { LIB .. "text.luau" }), {})
+    eq(select.common(sources(), {}, { "README.md" }), {})
+end)
+
+test("narrow_common names the common suites on a plain test row", function()
+    -- Stand in for the source reader
+    local all = two_modules()
+    local original = select.sources
+    select.sources = function()
+        return all
+    end
+
+    -- Narrow the row by two sets of files
+    local row = { "dev", "--remote", "test" }
+    local argv, count = select.narrow_common("/x", row, function()
+        return { LIB .. "fs.luau" }
+    end, function()
+        return { LIB .. "text.luau" }
+    end)
+
+    -- Narrow a lint row, which stays as it is
+    local lint = { "dev", "--remote", "lint" }
+    local lint_argv, lint_count = select.narrow_common("/x", lint, function()
+        error("a lint row reads no file set")
+    end, function()
+        error("a lint row reads no file set")
+    end)
+    select.sources = original
+
+    -- Expect the shared suite and the lint row unchanged
+    eq(argv, { "dev", "--remote", "test", "--", "tests/lua/shared_test.luau" })
+    eq(count, 1)
+    eq(lint_argv, lint)
+    eq(lint_count, 0)
+end)
+
+test("narrow_common skips a test row whose sets share no suite", function()
+    -- Stand in for the source reader
+    local all = sources()
+    local original = select.sources
+    select.sources = function()
+        return all
+    end
+
+    -- Narrow the row by sets that share nothing
+    local row = { "dev", "--remote", "test" }
+    local argv, count = select.narrow_common("/x", row, function()
+        return { LIB .. "text.luau" }
+    end, function()
+        return { LIB .. "drv/apt.luau" }
+    end)
+    select.sources = original
+
+    -- Expect no row to run and no suite
+    eq(argv, nil)
+    eq(count, 0)
+end)
+
+test("narrow_common leaves the row whole when a set cannot be read", function()
+    -- Narrow the row with the second set unread
+    local row = { "dev", "--remote", "test" }
+    local argv, count = select.narrow_common("/x", row, function()
+        return { LIB .. "text.luau" }
+    end, function()
+        return nil
+    end)
+    eq(argv, row)
+    eq(count, 0)
+end)
+
+test("narrow_common leaves the row whole when the project turns narrowing off", function()
+    -- Turn narrowing off in a project config
+    local config = table.concat({ "[board.check]", "narrow = false", "" }, "\n")
+    local root = support.sandbox({ [".dev/config.toml"] = config }, {})
+
+    -- Leave both sets unread and the row whole
+    local row = { "dev", "--remote", "test" }
+    local argv, count = select.narrow_common(root, row, function()
+        error("narrowing is off")
+    end, function()
+        error("narrowing is off")
+    end)
+    eq(argv, row)
+    eq(count, 0)
+end)
+
 test("narrowing is on when the setting is unset", function()
     local root = support.sandbox({ [".dev/config.toml"] = "" }, {})
     eq(select.enabled(root), true)

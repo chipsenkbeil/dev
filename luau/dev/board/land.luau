@@ -1830,22 +1830,19 @@ type PathsOpts = {
     only_added: boolean?,
     ---true to list the source of a moved or copied file as well
     with_sources: boolean?,
+    ---a commit to compare the revision with, in place of the revision's own parents
+    from: string?,
 }
 
 local function git_paths(root: string, rev: string, opts: PathsOpts): { string }?
     local only_added = opts.only_added
-    local out = git_out(
-        root,
-        "diff-tree",
-        "-m",
-        "-r",
-        "--root",
-        "--no-commit-id",
-        "-M",
-        "--name-status",
-        "-z",
-        rev
-    )
+    local args =
+        { "diff-tree", "-m", "-r", "--root", "--no-commit-id", "-M", "--name-status", "-z" }
+    if opts.from then
+        args[#args + 1] = opts.from
+    end
+    args[#args + 1] = rev
+    local out = git_out(root, table.unpack(args))
     if not out then
         return nil
     end
@@ -2888,7 +2885,38 @@ local function rows_empty(rows: unknown): boolean
     return rows == nil or (type(rows) == "table" and next(rows) == nil)
 end
 
+---The sentence that says why a test row has nothing to run.
+local NO_COMMON_SUITE = "no suite reads both the card files and the files trunk changed"
+
+export type Rerun = {
+    ---the row as configured
+    row: string,
+    ---true when the row was skipped
+    skipped: boolean,
+    ---how many suites the row ran narrowed to, 0 for the whole row
+    suites: number,
+    ---why the row ran or was skipped
+    why: string,
+}
+
+export type Label = {
+    ---the verb of the note that says which row is about to run
+    verb: string,
+    ---what the refusal calls the rows
+    name: string,
+    ---the start of the refusal, nil for the one about a moved trunk
+    lead: string?,
+    ---why the rows run, as a phrase
+    why: string,
+    ---lists the files trunk changed under the card, nil to narrow by the card files alone
+    crossed: (() -> { string }?)?,
+}
+
 ---Run each row on the landing commit in order, and stop at the first that does not pass.
+---
+---A plain test row narrows to the suites the card files reach. With `crossed` it narrows to the
+---suites that both the card files and the crossed trunk files reach, and is skipped when there are
+---none.
 ---@param opts the project, the carried commit and the note
 ---@param rows the configured rows
 ---@param argvs the argv of each row
@@ -2898,16 +2926,45 @@ local function run_rows(
     opts: RecheckProblemOpts,
     rows: { string },
     argvs: { { string } },
-    label: { verb: string, name: string, lead: string? }
+    label: Label
 ): string?
+    local function card_files()
+        return M.card_touched(opts.root)
+    end
+    local function report(rerun: Rerun)
+        if opts.report then
+            opts.report(rerun)
+        end
+    end
     for i, argv in ipairs(argvs) do
-        local narrowed, count = select.narrow(opts.root, argv, function()
-            return M.card_touched(opts.root)
-        end)
-        local narrowing = count > 0 and string.format(", narrowed to %d suites", count) or ""
+        local narrowed: { string }?, count = argv, 0
+        if label.crossed then
+            narrowed, count = select.narrow_common(opts.root, argv, card_files, label.crossed)
+        else
+            narrowed, count = select.narrow(opts.root, argv, card_files)
+        end
+        if not narrowed then
+            opts.note(
+                string.format(
+                    "Skipping row %d of %d with `%s`: %s.",
+                    i,
+                    #argvs,
+                    rows[i],
+                    NO_COMMON_SUITE
+                )
+            )
+            report({ row = rows[i], skipped = true, suites = 0, why = NO_COMMON_SUITE })
+            continue
+        end
+        local narrowing = if count > 0 then `, {M.suites_text(count)}` else ""
         opts.note(
             string.format("%s row %d of %d with `%s`%s.", label.verb, i, #argvs, rows[i], narrowing)
         )
+        local why = label.why
+        if label.crossed and count > 0 then
+            why ..= ", and these suites read both the card files and the files trunk changed"
+        end
+        report({ row = rows[i], skipped = false, suites = count, why = why })
         local seconds = check.row_seconds(opts.root)
         if opts.renew then
             opts.renew(seconds)
@@ -2948,6 +3005,8 @@ export type RecheckProblemOpts = {
     rows: unknown,
     ---says which row is about to run
     note: (text: string) -> (),
+    ---told how each row ran or was skipped, nil to hear none
+    report: ((rerun: Rerun) -> ())?,
     ---renews the claims of the landing cards for the seconds a row may take, nil to renew none
     renew: ((seconds: number) -> ())?,
 }
@@ -2988,7 +3047,11 @@ function M.recheck_problem(opts: RecheckProblemOpts): (string?, boolean?)
     if old == new and not M.edits_check_definition(M.card_touched(opts.root)) then
         return nil, nil
     end
-    local failed = run_rows(opts, rows, argvs, { verb = "Rechecking", name = "recheck" })
+    local failed = run_rows(opts, rows, argvs, {
+        verb = "Rechecking",
+        name = "recheck",
+        why = if old ~= new then "the patch changed" else "the change edits a check definition",
+    })
     return failed, failed == nil or nil
 end
 
@@ -3034,6 +3097,25 @@ local function checked_base(root: string, commit: string): string?
     return base and base:match("^(%x+)\n$")
 end
 
+---List the files trunk changed between the trunk commit a checked commit sat on and the one the
+---working-copy commit sits on, a moved or copied file counting at both paths.
+---@param root the project root
+---@param commit the checked commit
+---@return paths the sorted paths, nil when a commit or the files cannot be read or none changed
+function M.crossed_files(root: string, commit: string): { string }?
+    local was, now = checked_base(root, commit), M.base_commit(root)
+    if was == nil or now == nil then
+        return nil
+    end
+    local paths: { string }?
+    if vcs.backend(root) == vcs.GIT then
+        paths = git_paths(root, now, { with_sources = true, from = was })
+    else
+        paths = M.touched_with_sources(root, `{was}..{now}`)
+    end
+    return if paths and #paths > 0 then paths else nil
+end
+
 ---Rerun the configured compile rows on the landing commit when it sits on another trunk commit
 ---than the checked one.
 ---
@@ -3041,6 +3123,9 @@ end
 ---of a patch that stayed equal. A base that cannot be read counts as moved. The rows default to
 ---`COMPILE_DEFAULT` when the setting is unset, and an empty list runs none. The first row that
 ---fails stops the run. The caller skips this when the recheck rows ran.
+---
+---A plain test row narrows to the suites that both the card files and the crossed trunk files
+---reach, and is skipped when they share none. It runs whole when the crossed files cannot be read.
 ---@param opts the project, the carried commit and the configured rows
 ---@return problem the refusal naming the failing row and its run id, nil when none ran or every row passed
 ---@return ran the rows that ran and passed
@@ -3060,11 +3145,76 @@ function M.compile_problem(opts: RecheckProblemOpts): (string?, { string }?)
     if was ~= nil and was == now then
         return nil, nil
     end
-    local failed = run_rows(opts, rows, argvs, { verb = "Rerunning", name = "compile" })
+    local ran: { string } = {}
+    local failed = run_rows(
+        {
+            root = opts.root,
+            commit = opts.commit,
+            card = opts.card,
+            rows = opts.rows,
+            note = opts.note,
+            renew = opts.renew,
+            report = function(rerun: Rerun)
+                if not rerun.skipped then
+                    ran[#ran + 1] = rerun.row
+                end
+                if opts.report then
+                    opts.report(rerun)
+                end
+            end,
+        },
+        rows,
+        argvs,
+        {
+            verb = "Rerunning",
+            name = "compile",
+            why = "trunk moved since the check",
+            crossed = function()
+                return M.crossed_files(opts.root, opts.commit)
+            end,
+        }
+    )
     if failed then
         return failed, nil
     end
-    return nil, rows
+    return nil, ran
+end
+
+---Say how many suites a row ran narrowed to.
+---@param count the number of suites
+---@return the phrase
+function M.suites_text(count: number): string
+    return if count == 1 then "narrowed to 1 suite" else `narrowed to {count} suites`
+end
+
+---Say in the done note which rows land reran or skipped, each with its scope and its reason.
+---@param reruns the records that the recheck or compile rows reported
+---@return the sentences, empty when there is no record
+function M.reran_text(reruns: { Rerun }): string
+    local ran: { string } = {}
+    local skipped: { string } = {}
+    for _, rerun in ipairs(reruns) do
+        if rerun.skipped then
+            skipped[#skipped + 1] = string.format("Land skipped `%s`: %s.", rerun.row, rerun.why)
+        else
+            local scope = if rerun.suites > 0 then M.suites_text(rerun.suites) else "whole"
+            ran[#ran + 1] = string.format("`%s` (%s, because %s)", rerun.row, scope, rerun.why)
+        end
+    end
+    local sentences: { string } = {}
+    if #ran > 0 then
+        sentences[1] = string.format(
+            "Land reran %s on the rebased commit, and the rest of the check carried over.",
+            table.concat(ran, " and ")
+        )
+    end
+    for _, sentence in ipairs(skipped) do
+        sentences[#sentences + 1] = sentence
+    end
+    if #ran == 0 and #skipped > 0 then
+        sentences[#sentences + 1] = "The rest of the check carried over."
+    end
+    return table.concat(sentences, " ")
 end
 
 ---Run the configured always rows on the landing commit at every land.
@@ -3101,6 +3251,7 @@ function M.always_problem(opts: AlwaysProblemOpts): (string?, { string }?)
         verb = "Running",
         name = "always",
         lead = `Land runs the always rows on commit {M.short(opts.commit)}.`,
+        why = "it runs at every land",
     })
     if failed then
         return failed, nil
