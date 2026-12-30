@@ -2999,6 +2999,8 @@ export type Label = {
     verb: string,
     ---what the refusal calls the rows
     name: string,
+    ---the kind of row a `dev-land-rows:` record holds, nil for rows no record holds
+    landed: RowKind?,
     ---the start of the refusal, nil for the one about a moved trunk
     lead: string?,
     ---why the rows run, as a phrase
@@ -3007,11 +3009,119 @@ export type Label = {
     crossed: (() -> { string }?)?,
 }
 
+---The settings whose passed rows a `dev-land-rows:` record holds.
+export type RowKind = "recheck" | "compile"
+
+---The ci run id of a row that printed none.
+local NO_RUN = "-"
+
+export type LandedRow = {
+    ---the setting the row came from
+    name: RowKind,
+    ---the row as configured
+    run: string,
+    ---the ci run id, `-` when the row printed none
+    run_id: string,
+    ---true when an earlier land's record held the row, so this land never ran it
+    covered: boolean?,
+}
+
+export type LandedRecord = {
+    ---the full commit id the rows passed on
+    commit: string,
+    ---the rows in the order they ran, every one passed
+    rows: { LandedRow },
+}
+
+---Write the comment that records the recheck and compile rows a land passed.
+---@param state the landing commit and its change
+---@param rows the rows that passed or that an earlier record held
+---@return the comment body, which begins with the reserved prefix
+function M.rows_record(state: check.State, rows: { LandedRow }): string
+    local out = {
+        string.format(
+            "%s commit=%s change=%s rows=%d",
+            core.LAND_ROWS_PREFIX,
+            state.commit,
+            state.change,
+            #rows
+        ),
+    }
+    for i, row in ipairs(rows) do
+        out[#out + 1] =
+            string.format("%d %s %s %s %s", i, row.name, check.Result.PASS, row.run_id, row.run)
+    end
+    return table.concat(out, "\n")
+end
+
+---Read a comment that `rows_record` wrote.
+---@param body the comment body
+---@return nil when the body is not a record
+function M.parse_rows(body: string): LandedRecord?
+    local head, rest = body:match("^([^\n]*)\n?(.*)$")
+    if not head or not rest then
+        return nil
+    end
+    local prefix, commit, change, count = head:match("^(%S+) commit=(%x+) change=(%S+) rows=(%d+)$")
+    if prefix ~= core.LAND_ROWS_PREFIX or not (commit and change and count) then
+        return nil
+    end
+    local rows: { LandedRow } = {}
+    for line in rest:gmatch("[^\n]+") do
+        local index, name, result, run_id, run = line:match("^(%d+) (%a+) ([%a-]+) (%S+) (.+)$")
+        if
+            not (index and name and result and run_id and run)
+            or tonumber(index) ~= #rows + 1
+            or result ~= check.Result.PASS
+            or (run_id ~= NO_RUN and not run_id:match("^%x+$"))
+        then
+            return nil
+        end
+        local kind: RowKind
+        if name == "recheck" then
+            kind = "recheck"
+        elseif name == "compile" then
+            kind = "compile"
+        else
+            return nil
+        end
+        rows[#rows + 1] = { name = kind, run = run, run_id = run_id }
+    end
+    if #rows ~= tonumber(count) then
+        return nil
+    end
+    return { commit = commit, rows = rows }
+end
+
+---Find the record of the newest land that passed its rows, when it names a commit.
+---@param comments the card's comments, oldest first
+---@param commit the full commit id the land would run its rows on
+---@return the newest record when it names the commit, nil when it names another or none exists
+function M.earlier_rows(comments: { core.Comment }, commit: string): LandedRecord?
+    for i = #comments, 1, -1 do
+        local body = comments[i].body
+        if body:sub(1, #core.LAND_ROWS_PREFIX) == core.LAND_ROWS_PREFIX then
+            local record = M.parse_rows(body)
+            return if record and record.commit == commit then record else nil
+        end
+    end
+    return nil
+end
+
+local function earlier_row(earlier: LandedRecord?, name: RowKind, row: string): LandedRow?
+    for _, held in ipairs(if earlier then earlier.rows else {}) do
+        if held.name == name and held.run == row then
+            return held
+        end
+    end
+    return nil
+end
+
 ---Run each row on the landing commit in order, and stop at the first that does not pass.
 ---
 ---A plain test row narrows to the suites the card files reach. With `crossed` it narrows to the
 ---suites that both the card files and the crossed trunk files reach, and is skipped when there are
----none.
+---none. A row that the record of an earlier land holds as passed on this commit is skipped.
 ---@param opts the project, the carried commit and the note
 ---@param rows the configured rows
 ---@param argvs the argv of each row
@@ -3032,6 +3142,28 @@ local function run_rows(
         end
     end
     for i, argv in ipairs(argvs) do
+        local kind = label.landed
+        local held = kind and earlier_row(opts.earlier, kind, rows[i])
+        if kind and held then
+            local where = if held.run_id == NO_RUN
+                then "an earlier land"
+                else `ci run {held.run_id} of an earlier land`
+            local commit = if opts.earlier then M.short(opts.earlier.commit) else ""
+            local why = `it passed on commit {commit} in {where}`
+            opts.note(
+                string.format("Skipping row %d of %d with `%s`: %s.", i, #argvs, rows[i], why)
+            )
+            report({ row = rows[i], skipped = true, suites = 0, why = why })
+            if opts.landed then
+                opts.landed[#opts.landed + 1] = {
+                    name = kind,
+                    run = rows[i],
+                    run_id = held.run_id,
+                    covered = true,
+                }
+            end
+            continue
+        end
         local narrowed: { string }?, count = argv, 0
         if label.crossed then
             narrowed, count = select.narrow_common(opts.root, argv, card_files, label.crossed)
@@ -3076,6 +3208,17 @@ local function run_rows(
                 [remote.PRIORITY_ENV] = "1",
             },
         }))
+        if ran.refused then
+            return string.format(
+                "The ci hub refused land row %d of %d (%s). Nothing was pushed. "
+                    .. "The hub said: %s\nRun `dev board land %s` again once the drain lifts.",
+                i,
+                #argvs,
+                rows[i],
+                ran.refused,
+                opts.card
+            )
+        end
         if ran.result ~= check.Result.PASS then
             return string.format(
                 "%s The %s row failed. Nothing was pushed.\n%s\n%s",
@@ -3084,6 +3227,9 @@ local function run_rows(
                 check.line(i, ran),
                 ran.tail
             )
+        end
+        if kind and opts.landed then
+            opts.landed[#opts.landed + 1] = { name = kind, run = rows[i], run_id = ran.run_id }
         end
     end
     return nil
@@ -3104,6 +3250,10 @@ export type RecheckProblemOpts = {
     report: ((rerun: Rerun) -> ())?,
     ---renews the claims of the landing cards for the seconds a row may take, nil to renew none
     renew: ((seconds: number) -> ())?,
+    ---the record of an earlier land that passed rows on the landing commit, nil when none did
+    earlier: LandedRecord?,
+    ---receives each row that passed or that the earlier record held, nil to hear none
+    landed: { LandedRow }?,
 }
 
 export type AlwaysProblemOpts = RecheckProblemOpts & {
@@ -3145,6 +3295,7 @@ function M.recheck_problem(opts: RecheckProblemOpts): (string?, boolean?)
     local failed = run_rows(opts, rows, argvs, {
         verb = "Rechecking",
         name = "recheck",
+        landed = "recheck",
         why = if old ~= new then "the patch changed" else "the change edits a check definition",
     })
     return failed, failed == nil or nil
@@ -3249,6 +3400,8 @@ function M.compile_problem(opts: RecheckProblemOpts): (string?, { string }?)
             rows = opts.rows,
             note = opts.note,
             renew = opts.renew,
+            earlier = opts.earlier,
+            landed = opts.landed,
             report = function(rerun: Rerun)
                 if not rerun.skipped then
                     ran[#ran + 1] = rerun.row
@@ -3263,6 +3416,7 @@ function M.compile_problem(opts: RecheckProblemOpts): (string?, { string }?)
         {
             verb = "Rerunning",
             name = "compile",
+            landed = "compile",
             why = "trunk moved since the check",
             crossed = function()
                 return M.crossed_files(opts.root, opts.commit)

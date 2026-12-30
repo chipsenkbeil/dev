@@ -553,6 +553,16 @@ test("note refuses a body that begins with the dev-tick prefix", function()
     eq(#comments(home), 0)
 end)
 
+test("note refuses a body that begins with the dev-land-rows prefix", function()
+    local root, home = git_root()
+    local id = card_in(root, home)
+    local out, code =
+        dev(root, home, { "board", "note", id, "dev-land-rows: commit=ab change=- rows=0" })
+    eq(code, 1, out)
+    ok(out:find("dev-land-rows:", 1, true), out)
+    eq(#comments(home), 0)
+end)
+
 test("a tick writes a dev-tick record naming who ticked", function()
     local root, home = git_root()
     local id = card_in(root, home)

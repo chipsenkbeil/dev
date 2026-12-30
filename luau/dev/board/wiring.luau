@@ -2207,6 +2207,44 @@ local function land_rebase(
     return nil, rebased
 end
 
+---Write the record that holds the recheck and compile rows a land passed on the landing commit.
+---
+---Nothing is written when an earlier record already held every row. A write that fails leaves the
+---land going, which then reruns those rows on the next land.
+---@param opts the board backend, the card, the landing commit and the rows that passed
+local function record_land_rows(
+    opts: {
+        ---the board backend
+        backend: core.Backend,
+        ---the card that lands
+        card: core.Card,
+        ---the landing commit
+        state: check.State,
+        ---the rows that passed or that an earlier record held
+        landed: { land.LandedRow },
+    }
+)
+    local backend, card, state, landed = opts.backend, opts.card, opts.state, opts.landed
+    local fresh = false
+    for _, row in ipairs(landed) do
+        fresh = fresh or not row.covered
+    end
+    if not fresh then
+        return
+    end
+    local held = claims.read(card.id)
+    local ok, message =
+        write_record(backend, card.id, land.rows_record(state, landed), held and held.fence)
+    if not ok then
+        command.note(
+            "The rows that passed were not recorded on card "
+                .. card.id:sub(1, core.MIN_PREFIX)
+                .. ", so a later land of this commit runs them again. "
+                .. text.sentence(message or "")
+        )
+    end
+end
+
 ---Rebase the change onto trunk, check what may land and rerun the recheck rows, with no turn taken.
 ---@param opts the card and the hold the caller already has
 ---@return result the refusal, nil when the change may go to the turn
@@ -2344,6 +2382,8 @@ local function land_prepare(opts: LandPrepareOpts): (clock.Result?, Prepared?)
     local ran: { string } = {}
 
     local renew_rows = land_renewer(backend, card, others, name)
+    local landed: { land.LandedRow } = {}
+    local earlier = land.earlier_rows(fresh, state.commit)
     if carried then
         local rechecked
 
@@ -2359,9 +2399,19 @@ local function land_prepare(opts: LandPrepareOpts): (clock.Result?, Prepared?)
             note = command.note,
             report = report,
             renew = renew_rows,
+            earlier = earlier,
+            landed = landed,
         })
         if rechecked then
-            ran = shape.words(recheck_rows)
+            local held: { [string]: boolean } = {}
+            for _, row in ipairs(landed) do
+                held[row.run] = held[row.run] or row.covered == true
+            end
+            for _, row in ipairs(shape.words(recheck_rows)) do
+                if not held[row] then
+                    ran[#ran + 1] = row
+                end
+            end
         end
         if not unchecked and not rechecked then
             unchecked, compiled = land.compile_problem({
@@ -2372,8 +2422,13 @@ local function land_prepare(opts: LandPrepareOpts): (clock.Result?, Prepared?)
                 note = command.note,
                 report = report,
                 renew = renew_rows,
+                earlier = earlier,
+                landed = landed,
             })
             ran = compiled or ran
+        end
+        if not unchecked then
+            record_land_rows({ backend = backend, card = card, state = state, landed = landed })
         end
     end
     if not unchecked then

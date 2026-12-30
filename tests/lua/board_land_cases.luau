@@ -117,6 +117,7 @@ local LAND_STUB = table.concat({
 }, "\n")
 local LAND_TRUNK_KEEP = "keep"
 local LAND_TRUNK_REWRITE = "rewrite"
+local MARK_ROW = 'recheck = ["bin/mark"]'
 local KIND_DONE = "done"
 local HOLD_NOTE = board.HOLD_PREFIX
 local COMMIT = ("a"):rep(40)
@@ -6518,6 +6519,224 @@ if has_jj then
         ok(out:find("`jj land` failed with this output.", 1, true), out)
         ok(out:find("push rejected: trunk moved", 1, true), out)
         eq(column_of(project.home), support.COLUMN_NAME.VERIFY)
+    end)
+
+    local function script(project, name, lines)
+        local body = { "#!/bin/sh" }
+        for _, line in ipairs(lines) do
+            body[#body + 1] = line
+        end
+        body[#body + 1] = ""
+        local path = `{project.root}/bin/{name}`
+        assert(fs.write(path, table.concat(body, "\n")), "write failed")
+        must(dev_os.run({ "chmod", "755", path }))
+    end
+
+    local function rows_project(setting)
+        -- Set a recheck row that logs each run, and the row's own config
+        local project = jj_project(table.concat({ "", "[board.land]", setting, "" }, "\n"))
+        project.edits_definition = true
+        script(project, "mark", { 'echo ran >>"$MARK"' })
+        script(project, "always", { 'echo always >>"$ALWAYS"' })
+        return project
+    end
+
+    local function land_notes(project)
+        local held = {}
+        for _, comment in ipairs(comments(project.home)) do
+            if comment.body:find("^dev%-land%-rows:") then
+                held[#held + 1] = comment
+            end
+        end
+        return held
+    end
+
+    local function stopped_land(project, id, env)
+        -- Move trunk so the recheck row runs, then land through a stub whose push is rejected
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
+        rebase_onto_trunk(project.root)
+        env.LAND_CODE, env.LAND_MSG = "1", "push rejected: trunk moved"
+        local out, code = dev(project, { "board", "land", id }, env)
+        eq(code, 1, out)
+        ok(out:find("push rejected: trunk moved", 1, true), out)
+        eq(column_of(project.home), support.COLUMN_NAME.VERIFY)
+    end
+
+    test("land run again after a rejected push runs no recheck row that passed", function()
+        -- Stop a land at its push after the recheck row passed
+        local mark = support.tempdir() .. "/ran"
+        local project = rows_project(MARK_ROW)
+        local id = review_ready(project)
+        stopped_land(project, id, { MARK = mark })
+        eq(fs.read(mark), "ran\n")
+
+        -- Expect the record to name the commit, the row and its result
+        local commit = head(project.root)
+        local record = assert(land.earlier_rows(comments(project.home), commit))
+        eq(record.commit, commit)
+        eq(record.rows, { { name = "recheck", run = "bin/mark", run_id = "-" } })
+
+        -- Land it again and expect the row to stay unrun, named in the output and the done note
+        local out, code = dev(
+            project,
+            { "board", "land", id },
+            { LAND_TRUNK = LAND_TRUNK_KEEP, MARK = mark }
+        )
+        eq(code, 0, out)
+        eq(fs.read(mark), "ran\n")
+        eq(#land_notes(project), 1)
+        local why = `it passed on commit {land.short(commit)} in an earlier land`
+        ok(out:find(`Skipping row 1 of 1 with \`bin/mark\`: {why}.`, 1, true), out)
+        local list = comments(project.home)
+        ok(list[#list].body:find(`Land skipped \`bin/mark\`: {why}.`, 1, true), list[#list].body)
+    end)
+
+    test("land run again after a rejected push runs no compile row that passed", function()
+        -- Stop a land at its push after the compile row passed past a moved trunk
+        local mark = support.tempdir() .. "/ran"
+        local project = rows_project('compile = ["bin/mark"]')
+        local id = review_ready(project)
+        stopped_land(project, id, { MARK = mark })
+        eq(fs.read(mark), "ran\n")
+
+        -- Land it again and expect the compile row to stay unrun
+        local out, code = dev(
+            project,
+            { "board", "land", id },
+            { LAND_TRUNK = LAND_TRUNK_KEEP, MARK = mark }
+        )
+        eq(code, 0, out)
+        eq(fs.read(mark), "ran\n")
+        ok(out:find("Skipping row 1 of 1 with `bin/mark`: it passed on commit", 1, true), out)
+    end)
+
+    test(
+        "land runs the recheck rows again for a reworded commit its record does not name",
+        function()
+            -- Stop a land after its row passed, then reword the commit
+            local mark = support.tempdir() .. "/ran"
+            local project = rows_project(MARK_ROW)
+            local id = review_ready(project)
+            stopped_land(project, id, { MARK = mark })
+            jj(project.root, "describe", "-m", "feat: work, reworded")
+
+            -- Expect the row to run again
+            local out, code = dev(
+                project,
+                { "board", "land", id },
+                { LAND_TRUNK = LAND_TRUNK_KEEP, MARK = mark }
+            )
+            eq(code, 0, out)
+            eq(fs.read(mark), "ran\nran\n")
+            eq(out:find("Skipping row", 1, true), nil, out)
+        end
+    )
+
+    test("land runs the recheck rows again past a trunk that moved after its record", function()
+        -- Stop a land after its row passed, then move trunk and rebase onto it
+        local mark = support.tempdir() .. "/ran"
+        local project = rows_project(MARK_ROW)
+        local id = review_ready(project)
+        stopped_land(project, id, { MARK = mark })
+        trunk_moves(project, { ["more.txt"] = "more\n" })
+        rebase_onto_trunk(project.root)
+
+        -- Expect the row to run again
+        local out, code = dev(
+            project,
+            { "board", "land", id },
+            { LAND_TRUNK = LAND_TRUNK_KEEP, MARK = mark }
+        )
+        eq(code, 0, out)
+        eq(fs.read(mark), "ran\nran\n")
+        eq(out:find("Skipping row", 1, true), nil, out)
+    end)
+
+    test("land runs the always rows again for a commit its record covers", function()
+        -- Stop a land after its recheck and always rows passed
+        local mark, always = support.tempdir() .. "/ran", support.tempdir() .. "/always"
+        local project = rows_project(MARK_ROW .. '\nalways = ["bin/always"]')
+        local id = review_ready(project)
+        stopped_land(project, id, { MARK = mark, ALWAYS = always })
+        eq(fs.read(always), "always\n")
+
+        -- Land it again and expect the recheck row skipped and the always row run again
+        local out, code = dev(
+            project,
+            { "board", "land", id },
+            { LAND_TRUNK = LAND_TRUNK_KEEP, MARK = mark, ALWAYS = always }
+        )
+        eq(code, 0, out)
+        eq(fs.read(mark), "ran\n")
+        eq(fs.read(always), "always\nalways\n")
+    end)
+
+    test("land writes no record when a recheck row fails", function()
+        -- Fail the recheck row past a moved trunk
+        local project = recheck_project("false")
+        local id = review_ready(project)
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
+        rebase_onto_trunk(project.root)
+        refused(project, id, { "recheck row failed" }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+
+        -- Expect no record on the card
+        eq(land.earlier_rows(comments(project.home), head(project.root)), nil)
+    end)
+
+    test("land names the ci hub that refused a recheck row while it drains", function()
+        -- Give the recheck row a ci stub that the draining hub refuses
+        local drain = "error: the hub is draining since 1m ago by agent:ops: protocol 67 deploy; "
+            .. "running jobs finish and nothing new starts until `ci fleet drain off`"
+        local project = recheck_project("bin/hub")
+        script(project, "hub", { `echo '{drain}' >&2`, "exit 1" })
+        local id = review_ready(project)
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
+        rebase_onto_trunk(project.root)
+
+        -- Expect the row, the hub's line, the push and the way on in the refusal
+        local out = refused(project, id, {
+            "The ci hub refused land row 1 of 1 (bin/hub). Nothing was pushed.",
+            "The hub said: the hub is draining since 1m ago by agent:ops",
+            `Run \`dev board land {id:sub(1, 8)}\` again once the drain lifts.`,
+        }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        eq(out:find("recheck row failed", 1, true), nil, out)
+        eq(land.earlier_rows(comments(project.home), head(project.root)), nil)
+    end)
+
+    test("land names the ci hub that refused a compile row with exit 12", function()
+        -- Give the compile row a stub that exits 12 after the drain cap
+        local project = rows_project('compile = ["bin/cap"]')
+        script(project, "cap", {
+            "echo 'error: The drain did not lift within 60 minutes.' >&2",
+            "exit 12",
+        })
+        local id = review_ready(project)
+        trunk_moves(project, { ["docs.txt"] = "docs\n" })
+        rebase_onto_trunk(project.root)
+
+        -- Expect the refusal to name the row and the hub's line
+        local out = refused(project, id, {
+            "The ci hub refused land row 1 of 1 (bin/cap). Nothing was pushed.",
+            "The hub said: The drain did not lift within 60 minutes.",
+        }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        eq(out:find("compile row failed", 1, true), nil, out)
+    end)
+
+    test("land names the ci hub that refused an always row", function()
+        -- Give the always row a stub that exits 12 after the drain cap
+        local project = rows_project('always = ["bin/cap"]')
+        script(project, "cap", {
+            "echo 'error: The drain did not lift within 60 minutes.' >&2",
+            "exit 12",
+        })
+        local id = review_ready(project)
+
+        -- Expect the refusal to name the row and the hub's line
+        local out = refused(project, id, {
+            "The ci hub refused land row 1 of 1 (bin/cap). Nothing was pushed.",
+            "The hub said: The drain did not lift within 60 minutes.",
+        }, { LAND_TRUNK = LAND_TRUNK_KEEP })
+        eq(out:find("always row failed", 1, true), nil, out)
     end)
 
     test("land does not carry a pass over a failed run at the rebased commit", function()

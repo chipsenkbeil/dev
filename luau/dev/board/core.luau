@@ -1952,7 +1952,12 @@ function M.question_list(text: string): string?
     return text:match("^%[list:([%w_-]+)%] ")
 end
 
+---The prefix of the comment a land writes once its recheck and compile rows passed, which no note
+---may begin with.
+M.LAND_ROWS_PREFIX = "dev-land-rows:"
+
 local RESERVED_PREFIXES = {
+    M.LAND_ROWS_PREFIX,
     M.ANSWER_PREFIX,
     M.LIFT_PREFIX,
     M.CHECK_PREFIX,

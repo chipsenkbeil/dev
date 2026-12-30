@@ -780,6 +780,90 @@ test("git recheck skips rows on an unchanged patch", function()
     ok(problem and problem:find("recheck row failed", 1, true), tostring(problem))
 end)
 
+test("git recheck skips a row that the record of this commit holds", function()
+    -- Change the patch over a moved trunk, so the recheck row must run
+    local root, first = checked_then_trunk_moves()
+    git(root, "checkout", "-q", "-b", "moved")
+    git(root, "cherry-pick", first)
+    write(root, "f.txt", "top\n" .. BODY .. "extra\n")
+    git(root, "commit", "-q", "-a", "--amend", "-m", "feat: f")
+    local landing = head(root)
+
+    -- Run the row once and write the record of its pass
+    local landed = {}
+    local problem = land.recheck_problem({
+        root = root,
+        commit = first,
+        card = "abc12345",
+        rows = { "true" },
+        note = function() end,
+        landed = landed,
+    })
+    eq(problem, nil)
+    eq(landed, { { name = "recheck", run = "true", run_id = "-" } })
+    local body = land.rows_record({ commit = landing, change = "-" }, landed)
+    eq(land.parse_rows(body).rows, landed)
+
+    -- Expect a record of another commit to hold nothing, and only the newest record to count
+    eq(land.earlier_rows({ { body = body } }, first), nil)
+    local newer = land.rows_record({ commit = first, change = "-" }, landed)
+    eq(land.earlier_rows({ { body = body }, { body = newer } }, landing), nil)
+    eq(land.earlier_rows({ { body = newer }, { body = body } }, landing).commit, landing)
+
+    -- Expect the record of this commit to skip the row, say why and hand the row back as held
+    local notes, again, reported = {}, {}, {}
+    problem = land.recheck_problem({
+        root = root,
+        commit = first,
+        card = "abc12345",
+        rows = { "true" },
+        note = function(text: string)
+            notes[#notes + 1] = text
+        end,
+        report = function(rerun: land.Rerun)
+            reported[#reported + 1] = rerun
+        end,
+        earlier = land.earlier_rows({ { body = body } }, landing),
+        landed = again,
+    })
+    eq(problem, nil)
+    eq(notes, {
+        "Skipping row 1 of 1 with `true`: it passed on commit "
+            .. land.short(landing)
+            .. " in an earlier land.",
+    })
+    eq(#reported, 1)
+    eq(reported[1].skipped, true)
+    eq(again[1].covered, true)
+
+    -- Expect a row the record lacks to run beside the held one, and both to be handed back
+    local mixed = {}
+    problem = land.recheck_problem({
+        root = root,
+        commit = first,
+        card = "abc12345",
+        rows = { "true", "echo" },
+        note = function() end,
+        earlier = land.earlier_rows({ { body = body } }, landing),
+        landed = mixed,
+    })
+    eq(problem, nil)
+    eq(mixed, {
+        { name = "recheck", run = "true", run_id = "-", covered = true },
+        { name = "recheck", run = "echo", run_id = "-" },
+    })
+end)
+
+test("git land rows record refuses a body that is not one", function()
+    local good = "dev-land-rows: commit=ab12 change=- rows=1\n1 compile pass - dev --remote lint"
+    ok(land.parse_rows(good) ~= nil)
+    eq(land.parse_rows("dev-check: commit=ab12 change=- rows=1\n1 compile pass - x"), nil)
+    eq(land.parse_rows("dev-land-rows: commit=ab12 change=- rows=2\n1 compile pass - x"), nil)
+    eq(land.parse_rows("dev-land-rows: commit=ab12 change=- rows=1\n1 always pass - x"), nil)
+    eq(land.parse_rows("dev-land-rows: commit=ab12 change=- rows=1\n2 compile pass - x"), nil)
+    eq(land.parse_rows("dev-land-rows: commit=ab12 change=- rows=1\n1 compile pass zz x"), nil)
+end)
+
 test("git recheck reruns rows for an unchanged patch that edits lint", function()
     -- Check in an edit to the lint definition, then move trunk beneath it
     local root = with_origin({ ["f.txt"] = BODY })

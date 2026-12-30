@@ -2634,8 +2634,8 @@ catches a reviewer posting on the claimant's token, matches the token alone
 
 A comment does not count when its body begins with a prefix a dev command writes
 (`dev-check:`, `dev-review:`, `dev-turn:`, `dev-claim:`, `dev-tick:`,
-`dev-hold:`, `dev-answer:`, `dev-description:`). A comment whose kind is
-decision does not count either.
+`dev-hold:`, `dev-answer:`, `dev-description:`, `dev-land-rows:`). A comment
+whose kind is decision does not count either.
 
 A client that posts through the claim's token, such as a dispatcher, satisfies
 the check with any text. A card with no claim record for its claimant is not
@@ -4883,6 +4883,29 @@ dev board land merges a card once Verify passes.
 A card's change stays unmerged until land merges it.
 `jj land --no-card` is a second merge path, and a forge merge bypasses both.
 
+A `recheck`, `compile` or `always` row that the ci hub refuses while it drains
+stops the land. The refusal reads like the one of `dev board check`: it names
+the row (`The ci hub refused land row N of M (ROW).`), says nothing was pushed,
+quotes the hub's line and tells the caller to run `dev board land CARD` again
+once the drain lifts. A row counts as refused when it prints the hub's drain
+line, or exits 12 with no run. The land never waits for the drain to lift, and
+the rebased change and every record stay on the card.
+
+Once every `recheck` and `compile` row that ran has passed, `land` writes a
+`dev-land-rows:` status note on the card before the turn covers a push, so a
+land that stops later by a failed push, a lost turn or a killed process keeps
+what its rows proved. It names the landing commit and the change, and one line
+for each row (see the dev-land-rows record below). The note is no check record:
+nothing that carries a check, moves a card or reads a check record looks at it,
+and a later trunk move still compares against the checked commit.
+
+A land that finds a `dev-land-rows:` note as the newest one on the card, naming
+the working-copy commit it is about to land, runs no `recheck` or `compile` row
+that the note holds as passed. It says in the output and in the done note which
+commit and which ci run each row passed on. A land at any other commit, after
+trunk moved or after the working copy changed, runs its rows by the rules
+above. The `always` rows run at every land, one that follows a note included.
+
 When a land reached trunk but its board call failed, the card stays in Verify
 and the working copy holds nothing to land. Rerun `dev board land CARD` in the
 same workspace. With a single card, it reads the newest `run` check record
@@ -6644,6 +6667,20 @@ The dev-tick record:
   Review.
 - `note` refuses the `dev-tick:` prefix as it does `dev-claim:`.
 - Lint reads these records to keep a card's builder and its verifier apart.
+
+The dev-land-rows record:
+
+- A land whose `recheck` or `compile` rows passed writes a status note
+  `dev-land-rows: commit=COMMIT change=CHANGE rows=N`, with COMMIT the full id
+  of the landing commit and CHANGE its change id, or `-` in a git project. One
+  line follows for each row: `INDEX NAME RESULT RUN COMMAND`, where NAME is
+  `recheck` or `compile`, RESULT is `pass`, RUN is the ci run id or `-` and
+  COMMAND is the row as configured. The note holds every row of the land, one
+  that an earlier note held included. A land whose rows an earlier note already
+  held writes no new one, and a note that fails to write is reported and leaves
+  the land going.
+- `note` refuses the `dev-land-rows:` prefix as it does `dev-check:`.
+- Only `land` reads the note, and only the newest one, for the commit it names.
 
 The dev-answer record:
 
