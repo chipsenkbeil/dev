@@ -4,6 +4,7 @@ name = "dev"
 
 [board.check]
 attach_patch = true
+narrow = false
 
 [board.lint]
 required = ["dev --remote lint", "dev --remote test"]
