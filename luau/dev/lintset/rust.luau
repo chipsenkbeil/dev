@@ -1902,14 +1902,14 @@ function M.lint(overrides: Overrides?): command.Spec
             {
                 name = "only",
                 kind = "string",
-                repeatable = true,
+                list = true,
                 choices = words,
-                help = "run only the checks of this word (repeat the flag for more)",
+                help = "run only the checks of this word",
             },
             {
                 name = "skip",
                 kind = "string",
-                repeatable = true,
+                list = true,
                 choices = words,
                 help = "leave out the checks of this word, even one that --only names",
             },

@@ -24,6 +24,8 @@ type RawFlag = {
     default: unknown?,
     ---whether the flag may repeat
     repeatable: boolean?,
+    ---whether each value splits on commas into items
+    list: boolean?,
     ---whether the flag must be given
     required: boolean?,
     ---whether `dev help` leaves the flag out
@@ -121,6 +123,8 @@ local function declaration_of(line: string, path: string): (RawFlag?, string?)
             default_text = text
         elseif word == "repeatable" then
             flag.repeatable = true
+        elseif word == "list" then
+            flag.list = true
         elseif word == "required" then
             flag.required = true
         elseif word == "hidden" then
@@ -137,7 +141,7 @@ local function declaration_of(line: string, path: string): (RawFlag?, string?)
         end
     end
     if default_text ~= nil then
-        if flag.repeatable then
+        if flag.repeatable or flag.list then
             flag.default = split_words(default_text)
         elseif flag.kind == "number" then
             flag.default = tonumber(default_text)
@@ -279,7 +283,7 @@ end
 ---    # group: TEXT
 ---    # see_also: NAME [NAME...]
 ---    # hidden
----    # flag: NAME [short=S] [kind=K] [choices=a,b] [repeatable] [required] [hidden]
+---    # flag: NAME [short=S] [kind=K] [choices=a,b] [repeatable] [list] [required] [hidden]
 ---        [default=V] -- HELP
 ---    # arg: NAME [required] [list] -- HELP
 ---    # remote: false

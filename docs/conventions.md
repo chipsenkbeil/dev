@@ -92,6 +92,15 @@ description, and `dev help` never reads a comment:
 local command = require("@dev/command")
 ```
 
+### A list flag takes one comma list or repeated uses
+
+A flag whose values are names, ids or words sets `list = true`, so
+`--only a,b` and `--only a --only b` mean the same, as in clap. A flag whose
+value is free text, such as a sentence, a command line or `COLUMN=LABEL`, sets
+`repeatable = true` alone and never splits. A comma may be part of its value.
+When a flag could be either, keep it text. `dev help commands` describes the
+`list` field.
+
 ### File names have no hyphen
 
 A `.dev` command or hidden helper file name has no hyphen (the registry

@@ -95,6 +95,8 @@ export type Flag = {
     default: unknown?,
     ---whether the flag may repeat and gathers a list
     repeatable: boolean?,
+    ---whether each value splits on commas into items, and the flag repeats
+    list: boolean?,
     ---whether the flag must be given
     required: boolean?,
     ---the words a string flag may take

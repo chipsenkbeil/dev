@@ -10,8 +10,8 @@ dev lint [flags] [rest...]
 
 **Flags**
 
-- `--only <string>`: Run only the steps of this word or category, dev or project (repeatable)
-- `--skip <string>`: Leave out the steps of this word or category, even one that --only names (repeatable)
+- `--only <string>`: Run only the steps of this word or category, dev or project (list)
+- `--skip <string>`: Leave out the steps of this word or category, even one that --only names (list)
 - `--list`: Print the picked steps with their categories and run none
 - `--explain`: Print what each picked step is, needs and runs, and run none
 

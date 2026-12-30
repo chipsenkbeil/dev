@@ -109,7 +109,7 @@ local M = { Command = Command, COMMANDS = COMMANDS }
 local pick_only: command.Flag = {
     name = "only",
     kind = "string",
-    repeatable = true,
+    list = true,
     help = "Run only the steps of this word or category, dev or project",
 }
 M.pick_only = pick_only
@@ -118,7 +118,7 @@ M.pick_only = pick_only
 local pick_skip: command.Flag = {
     name = "skip",
     kind = "string",
-    repeatable = true,
+    list = true,
     help = "Leave out the steps of this word or category, even one that --only names",
 }
 M.pick_skip = pick_skip

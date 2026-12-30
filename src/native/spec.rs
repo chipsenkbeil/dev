@@ -45,6 +45,7 @@ const FLAG_FIELDS: &[&str] = &[
     "help",
     "default",
     "repeatable",
+    "list",
     "required",
     "choices",
     "complete",
@@ -118,6 +119,8 @@ struct FlagDef {
     choices: Option<Vec<String>>,
     /// Whether the flag may repeat and gathers a list.
     repeatable: bool,
+    /// Whether each value splits on commas into items, empty items dropped.
+    list: bool,
     /// Whether the flag must be given.
     required: bool,
     /// The value of a flag that is not given.
@@ -368,6 +371,13 @@ fn read_flag(table: &Table, index: usize) -> Result<FlagDef> {
             "The {what} field `repeatable` cannot be set on a boolean flag."
         ));
     }
+    let list = bool_field(table, "list", &what)?.unwrap_or(false);
+    if list && kind == Kind::Boolean {
+        return fail(format!(
+            "The {what} field `list` cannot be set on a boolean flag."
+        ));
+    }
+    let repeatable = repeatable || list;
     let required = bool_field(table, "required", &what)?.unwrap_or(false);
     bool_field(table, "hidden", &what)?;
     if bool_field(table, "remote", &what)? == Some(true) {
@@ -383,6 +393,7 @@ fn read_flag(table: &Table, index: usize) -> Result<FlagDef> {
         kind,
         choices,
         repeatable,
+        list,
         required,
         default,
     })
@@ -609,19 +620,30 @@ fn collect(
         *slot = Some(Collected::Present);
         return Ok(Ok(()));
     };
-    let value = match flag_value(lua, flag, word, shown)? {
-        Ok(value) => value,
-        Err(message) => return Ok(Err(message)),
+    let words: Vec<&str> = if flag.list {
+        word.split(',').filter(|item| !item.is_empty()).collect()
+    } else {
+        vec![word]
     };
+    let mut items = Vec::with_capacity(words.len());
+    for item in words {
+        match flag_value(lua, flag, item, shown)? {
+            Ok(value) => items.push(value),
+            Err(message) => return Ok(Err(message)),
+        }
+    }
+    if items.is_empty() {
+        return Ok(Ok(()));
+    }
     if !flag.repeatable && slot.is_some() {
         return Ok(Err(format!("The flag `{shown}` was given more than once.")));
     }
     if flag.repeatable {
         match slot {
-            Some(Collected::Many(values)) => values.push(value),
-            _ => *slot = Some(Collected::Many(vec![value])),
+            Some(Collected::Many(values)) => values.extend(items),
+            _ => *slot = Some(Collected::Many(items)),
         }
-    } else {
+    } else if let Some(value) = items.pop() {
         *slot = Some(Collected::One(value));
     }
     Ok(Ok(()))
@@ -919,7 +941,7 @@ pub fn register(lua: &Lua) -> mlua::Result<Table> {
 
 #[cfg(test)]
 mod tests {
-    use mlua::{Lua, Table};
+    use mlua::{Lua, Table, Value};
 
     use super::{is_unknown_flag, parse_with, read};
 
@@ -952,6 +974,24 @@ mod tests {
         )
         .eval::<String>()
         .map_err(|error| error.to_string())
+    }
+
+    fn items_of(source: &str, argv: &str, key: &str) -> Result<String, String> {
+        let lua = Lua::new();
+        let spec = spec(&lua, source);
+        let def = read(&spec).map_err(|error| error.to_string())?;
+        let (opts, _, _) = parse_with(&lua, &def, &words(argv)).expect("lua")?;
+        let items: Table = opts.get(key).expect("items");
+        let items: Vec<String> = items
+            .sequence_values::<Value>()
+            .map(|item| match item.expect("item") {
+                Value::String(text) => text.to_str().expect("utf8").to_string(),
+                Value::Number(number) => number.to_string(),
+                Value::Integer(number) => number.to_string(),
+                other => format!("{other:?}"),
+            })
+            .collect();
+        Ok(items.join("|"))
     }
 
     #[test]
@@ -1138,6 +1178,76 @@ mod tests {
             "-l a --label b",
         );
         assert_eq!(out, Ok("label=a,b |  | nil".to_owned()));
+    }
+
+    #[test]
+    fn parse_should_split_a_list_flag_on_commas_and_gather_each_use() {
+        let source = "{ flags = { { name = 'only', short = 'o', list = true } } }";
+        assert_eq!(
+            items_of(source, "-o a,b --only c", "only"),
+            Ok("a|b|c".to_owned())
+        );
+        assert_eq!(
+            items_of(source, "--only=a,,b, --only ,", "only"),
+            Ok("a|b".to_owned())
+        );
+        assert_eq!(items_of(source, "", "only"), Ok(String::new()));
+    }
+
+    #[test]
+    fn parse_should_give_an_unset_list_flag_its_default_items() {
+        let source = "{ flags = { { name = 'only', list = true, default = { 'a', 'b' } } } }";
+        assert_eq!(items_of(source, "", "only"), Ok("a|b".to_owned()));
+        assert_eq!(items_of(source, "--only c", "only"), Ok("c".to_owned()));
+    }
+
+    #[test]
+    fn parse_should_count_a_list_flag_given_only_commas_as_not_given() {
+        let source = "{ flags = { { name = 'only', list = true, required = true } } }";
+        assert_eq!(
+            items_of(source, "--only ,", "only"),
+            Err("The flag `--only` is required.".to_owned())
+        );
+    }
+
+    #[test]
+    fn parse_should_keep_a_repeatable_text_flag_whole_when_it_has_commas() {
+        let source = "{ flags = { { name = 'text', repeatable = true } } }";
+        assert_eq!(
+            items_of(source, "--text a,b --text c", "text"),
+            Ok("a,b|c".to_owned())
+        );
+    }
+
+    #[test]
+    fn parse_should_check_each_item_of_a_list_flag() {
+        let numbers = "{ flags = { { name = 'n', kind = 'number', list = true } } }";
+        assert_eq!(
+            items_of(numbers, "--n 1,2 --n 3", "n"),
+            Ok("1|2|3".to_owned())
+        );
+        assert_eq!(
+            items_of(numbers, "--n 1,x", "n"),
+            Err("The flag `--n` needs a number, not x.".to_owned())
+        );
+        let choices = "{ flags = { { name = 'c', choices = { 'a', 'b' }, list = true } } }";
+        assert_eq!(
+            items_of(choices, "--c a,c", "c"),
+            Err("The flag `--c` takes one of a, b, not c.".to_owned())
+        );
+    }
+
+    #[test]
+    fn validate_should_refuse_list_on_a_boolean_flag() {
+        let out = parsed(
+            "{ flags = { { name = 'force', kind = 'boolean', list = true } } }",
+            "",
+        );
+        let message = out.expect_err("boolean list");
+        assert!(
+            message.contains("`list` cannot be set on a boolean flag"),
+            "{message}"
+        );
     }
 
     #[test]

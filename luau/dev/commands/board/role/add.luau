@@ -10,9 +10,9 @@ return command({
         {
             name = "permission",
             kind = "string",
-            repeatable = true,
+            list = true,
             required = true,
-            help = "A permission of the role, given once for each",
+            help = "A permission of the role",
         },
     },
     args = {

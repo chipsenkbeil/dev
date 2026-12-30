@@ -1208,8 +1208,9 @@ of `fallback` when `text` has none, and nil when neither has one.
   own checks in `.dev/project/lint.luau`, `fmt.luau` and `test.luau`, which
   the shared commands load as before. The shared `lint` declares each of its
   steps as a check of a table, with a word and a category. It takes `--only`
-  and `--skip`, each with a word and repeatable, and the words of the table are
-  their choices (`dev lint --help` lists them by category). It also fails a
+  and `--skip`, each a list flag that takes a word or a comma list of words,
+  and the words of the table are their choices (`dev lint --help` lists them
+  by category). It also fails a
   Luau doc summary with no closing period (the `luau-summaries` check), and the
   shared `fmt` appends the missing periods. When `.ci` holds a `.luau` file, the
   `luau-analyze` check first runs `ci project update` in the project root, which

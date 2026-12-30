@@ -353,8 +353,8 @@ The fields:
   a patch job, as `dev help remote` describes.
 - `flags`: each has a `name`, an optional one-letter `short`, a `kind` of
   `string`, `number`, `duration` or `boolean`, `default`, `choices` (strings
-  only), `repeatable`, `required`, `hidden`, `help` and `complete`. A flag
-  that is not `boolean` and not `repeatable` and appears twice is a usage
+  only), `repeatable`, `list`, `required`, `hidden`, `help` and `complete`. A
+  flag that is not `boolean` and not `repeatable` and appears twice is a usage
   error, exit 2 with a sentence naming the flag and then the usage line. A
   `boolean` flag given twice is accepted. A flag with `remote = false` (the
   only value it takes) keeps the run here whenever it is given before a `--`,
@@ -366,6 +366,15 @@ The fields:
   usage error that names the flag and the accepted form. Write a `default`
   as a duration string, `default = "30m"`, and the command gets `1800`. A
   `repeatable` default is a list of such strings.
+- A `list` flag is a `repeatable` flag whose every value splits on commas into
+  items, so `--only a,b --only c` and `--only a --only b --only c` give the same
+  three items and an empty item such as the one in `a,,b` is dropped. `list`
+  implies `repeatable`, checks each item against `kind` and `choices`, and is
+  refused on a `boolean` flag. A `repeatable` flag without `list` keeps each
+  value whole, so a value with commas stays one item. Set `list` only on a flag
+  whose values are names, ids or words, and never on free text such as a
+  sentence, a command line or a label with spaces. `dev help conventions` holds
+  the rule.
 - `args`: each has a `name`, `required`, `list` (the last one only), `rest`,
   `help` and `complete`. `rest` needs `list`: from its first word on, the arg
   takes every word verbatim, so a word that starts with `-` stays text.
@@ -426,8 +435,9 @@ end the block, and shellcheck lines are skipped.
 - `# see_also: NAME [NAME...]`
 - `# hidden`
 - `# flag: NAME [short=S] [kind=string|number|duration|boolean] [choices=a,b]
-  [repeatable] [required] [hidden] [default=V] -- HELP` declares one flag, on
-  one line. `kind` defaults to `string`.
+  [repeatable] [list] [required] [hidden] [default=V] -- HELP` declares one
+  flag, on one line. `kind` defaults to `string`. `list` splits each value on
+  commas as the `list` spec field does.
 - `# arg: NAME [required] [list] -- HELP` declares one argument. A `.sh`
   command with no `# arg:` line accepts any plain words and passes them on,
   but still refuses a flag it does not declare. One `# arg:` line turns on
@@ -448,7 +458,7 @@ end the block, and shellcheck lines are skipped.
 The old `# flags:` and `# local` lines fail at load with a sentence naming the
 replacement. At run time each parsed flag reaches the script as
 `DEV_FLAG_NAME`, upper case with `_` for `-`. A boolean is `1` or unset, and a
-repeatable flag's values are joined by newlines. The arguments are the
+repeatable or list flag's values are joined by newlines. The arguments are the
 script's positional parameters, and a flag the spec consumed is not among them.
 A `.sh` file needs the exec bit, except on Windows. dev also sets `DEV_ROOT`,
 the absolute project root, so `"$DEV_ROOT/.dev/helpers/NAME"` finds a helper

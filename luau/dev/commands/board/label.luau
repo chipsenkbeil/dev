@@ -10,7 +10,7 @@ return command({
             name = "remove",
             kind = "string",
             help = "A label to take off the card",
-            repeatable = true,
+            list = true,
         },
     },
     args = {

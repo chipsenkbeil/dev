@@ -15,7 +15,7 @@ dev board add [flags] [name]
 **Flags**
 
 - `--board <string>`: Add to this board
-- `--blocked-by <string>`: Card that blocks the new one (repeatable)
+- `--blocked-by <string>`: Card that blocks the new one (list)
 - `--from <string>`: Card to copy from
 - `--epic`: Make the card an epic
 - `--id-only`: Print only the new card id
@@ -30,7 +30,7 @@ dev board add [flags] [name]
 - `--out-of-scope <string>`: The Out of scope section
 - `--source <string>`: The Source section
 - `--size <string>`: The size
-- `--label <string>`: A label (repeatable)
+- `--label <string>`: A label (list)
 - `--checks <string>`: A checks row (repeatable)
 - `--done-when <string>`: An outcome (repeatable)
 
@@ -454,7 +454,7 @@ dev board label [flags] [card] [rest...]
 
 **Flags**
 
-- `--remove <string>`: A label to take off the card (repeatable)
+- `--remove <string>`: A label to take off the card (list)
 
 **Arguments**
 
@@ -568,7 +568,7 @@ dev board lint [flags] [card]
 
 - `--strict`: Count every rule as a finding
 - `--open`: Skip cards in a done column
-- `--rule <string>`: Report only this rule (repeatable)
+- `--rule <string>`: Report only this rule (list)
 
 **Arguments**
 
@@ -1147,7 +1147,7 @@ dev board role add [flags] <name>
 
 **Flags**
 
-- `--permission <string>`: A permission of the role, given once for each (required; repeatable)
+- `--permission <string>`: A permission of the role (required; list)
 
 **Arguments**
 

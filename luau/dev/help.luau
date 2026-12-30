@@ -502,6 +502,7 @@ local function flag_entries(spec: HelpSpec): { { string } }
         local notes = notes_text({
             required = flag.required,
             repeatable = flag.repeatable,
+            list = flag.list,
             default = flag.default,
             choices = flag.choices,
         })

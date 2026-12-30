@@ -3,6 +3,7 @@
 local testing = require("@dev/testing")
 local test, eq, ok = testing.test, testing.eq, testing.ok
 local header = require("@dev/header")
+local spec = require("@dev/spec")
 
 local function sh(...)
     local entries = { "#!/usr/bin/env bash", ... }
@@ -70,6 +71,29 @@ test("a flag line declares its short, kind, choices, default and help", function
 
     -- Read repeatable
     eq(spec.flags[3].repeatable, true)
+end)
+
+test("a flag line with list splits each value on commas and drops empty items", function()
+    -- Parse a list flag and a repeatable text flag
+    local declared = parse(
+        "# flag: only short=o list -- Words to run",
+        "# flag: text repeatable -- Free text",
+        "echo"
+    )
+    eq(declared.flags[1].list, true)
+    eq(declared.flags[2].list, nil)
+
+    -- Give the list flag a,b once and c once, with empty items
+    local opts = assert(spec.parse(declared, { "-o", "a,b,", "--only", ",c", "--text", "x,y" }))
+    eq(opts.only, { "a", "b", "c" })
+
+    -- Keep the text flag whole
+    eq(opts.text, { "x,y" })
+end)
+
+test("a list default on a flag line splits on commas", function()
+    local spec = parse("# flag: only list default=a,b -- Words")
+    eq(spec.flags[1].default, { "a", "b" })
 end)
 
 test("an arg line declares required and list", function()

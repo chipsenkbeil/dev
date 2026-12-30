@@ -2002,11 +2002,11 @@ With a `CARD` id prefix, lint reports only that card, so a checks row of
 `dev board lint CARD` fails only for its own card. A prefix that matches no card
 or more than one is exit 1.
 
-With `--rule NAME`, which may repeat, lint reports and exits on only the
-findings of the named rules. A checks row that proves one rule runs
-`dev board lint --open --rule bare-rows`, and it passes beside an open card that
-breaks another rule. A name outside the list below is exit 2, and the message
-lists the names.
+With `--rule NAME`, which may repeat or hold a comma list, lint reports and
+exits on only the findings of the named rules. A checks row that proves one
+rule runs `dev board lint --open --rule bare-rows`, and it passes beside an
+open card that breaks another rule. A name outside the list below is exit 2,
+and the message lists the names.
 
 It makes no write of its own and calls no model. Like every board command on a
 Pomb board, it first replays any queued changes. Each finding is one line of id
@@ -3157,7 +3157,8 @@ the move through and reports a warning.
   nothing is written or queued. With the name after the flags, the stray value
   fills the name and the refusal names the name as the extra word.
 - `--size` gives the card the colour of the size, as `size` does.
-- Each `--label L` (repeatable, duplicates dropped) gives it a label.
+- Each `--label L` (a list, so `--label a,b` equals two uses, duplicates
+  dropped) gives it a label.
 - Unless the column is Icebox, the description is given the three card format
   v4 headings (`## Problem`, `## Change`, `## Out of scope`). The text comes
   from one of two sources:
@@ -3202,9 +3203,9 @@ Placement:
 
 Links:
 
-- Each `--blocked-by CARD` (repeatable) links the new card as `blocked_by` that
-  card, looked up on the board the card is filed on (`BOARD:CARD` reaches
-  another).
+- Each `--blocked-by CARD` (a list, so `a,b` equals two uses) links the new
+  card as `blocked_by` that card, looked up on the board the card is filed on
+  (`BOARD:CARD` reaches another).
 - An unknown blocker is refused before the card is added.
 - `--from CARD` links the new card as `related` to the card it came from,
   looked up the same way.
@@ -3295,8 +3296,8 @@ Close titles:
 
 `dev board label CARD [+]L... [--remove L]...` adds and removes labels.
 
-- It adds labels (`L` or `+L`) and removes them (`--remove L`, repeatable and
-  declared in the row's flags, so no `--` is needed).
+- It adds labels (`L` or `+L`) and removes them (`--remove L`, a list flag
+  declared in the row's flags, so no `--` is needed and `a,b` equals two uses).
 - It applies the adds first in order and then the removals.
 - It prints `labelled <id prefix> <labels, comma-joined, or ->`.
 - It reads the card's labels, applies the changes and sends the whole list
