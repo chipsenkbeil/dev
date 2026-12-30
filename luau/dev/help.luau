@@ -17,7 +17,7 @@ local ui = require("@dev/ui")
 local Style = ui.Style
 local NAME = "^[A-Za-z0-9_-]+$"
 local GROUPS = { "Check your work", "Share it", "Set up a machine or project", "Boxes" }
-local PAGES_DIR = "docs/commands"
+local PAGES_DIR = "generated/commands"
 local HIDDEN = "Hidden"
 local OVERRIDE = "(override)"
 ---The built-in commands whose help lists the commands they run.
@@ -739,7 +739,7 @@ function M.markdown_pages(reg: registry.Registry): { Page }
     return pages
 end
 
----Compare the pages in a project's `docs/commands` folder with rendered ones.
+---Compare the pages in a project's `generated/commands` folder with rendered ones.
 ---
 ---A page that differs or has no command is stale. With `apply` set it also writes each differing
 ---page and deletes each page that has no command. A page it cannot write or delete stops the run.

@@ -11,7 +11,7 @@ local runtime = require("@dev/runtime")
 local support = require("./support")
 
 local REPO = os.capture({ "pwd" }):gsub("\n$", "")
-local PAGES = "docs/commands"
+local PAGES = "generated/commands"
 
 local GREET = table.concat({
     [[return require("@dev/command")({]],
@@ -237,6 +237,14 @@ test("applying stops and names the page when a leftover page cannot be deleted",
     ok(fs.is_dir(`{root}/{PAGES}/gone.md`), "the leftover was removed")
 end)
 
+test("dev docs writes the command pages under generated/commands", function()
+    local root = support.tempdir()
+    local stale = help.sync_pages(root, PAGE_SET, true)
+    eq(stale, { "generated/commands/a.md", "generated/commands/b.md", "generated/commands/c.md" })
+    eq(fs.read(`{root}/generated/commands/a.md`), "# dev a\n")
+    eq(fs.list(`{root}/docs`), nil)
+end)
+
 test("the committed pages match what the specs render", function()
     local reg = registry.load(REPO, { warn = function() end })
     local stale = help.sync_pages(REPO, help.markdown_pages(reg), false)
@@ -254,9 +262,6 @@ end)
 test("the command pages are neither help topics nor embedded docs", function()
     eq(runtime.asset(`{PAGES}/lint.md`), nil)
     eq(runtime.assets(PAGES) or {}, {})
-    for _, name in ipairs(runtime.assets("docs")) do
-        ok(name ~= "commands", name)
-    end
     local out, code = os.capture({ runtime.exe, "help", "--check-topics" }, { cwd = REPO })
     eq(code, 0, out)
 end)

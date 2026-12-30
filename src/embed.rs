@@ -19,17 +19,10 @@ static LUALS: Dir<'static> = include_dir!("$OUT_DIR/luals");
 /// The set is read from the sync's own copies at build time, the same list the lint skips.
 const SYNCED_DOCS: &str = env!("DEV_SYNCED_DOCS");
 
-/// The folder of `docs` that holds the generated command reference pages, which are not help
-/// topics.
-const COMMAND_PAGES: &str = "commands";
-
-/// Returns whether `docs/<name>` is a page the lint sync manages, or the command reference folder
-/// or a file inside it.
+/// Returns whether `docs/<name>` is a page the lint sync manages.
 #[must_use]
 fn is_hidden_doc(top: &str, name: &str) -> bool {
-    top == "docs"
-        && (SYNCED_DOCS.split(',').any(|page| page == name)
-            || name.split('/').next() == Some(COMMAND_PAGES))
+    top == "docs" && SYNCED_DOCS.split(',').any(|page| page == name)
 }
 
 /// Returns the embedded folder a top-level name such as `luau` stands for.
@@ -121,14 +114,9 @@ mod tests {
     }
 
     #[test]
-    fn docs_should_hide_the_command_reference_pages() {
-        assert!(DOCS.get_file("commands/lint.md").is_some());
-        assert!(file("docs/commands/lint.md").is_none());
-        assert!(entries("docs/commands").is_none());
-        let names = entries("docs").unwrap();
-        assert!(!names.contains(&"commands".to_owned()), "{names:?}");
-        assert!(names.contains(&"commands.md".to_owned()), "{names:?}");
-        assert!(file("docs/commands.md").is_some());
+    fn docs_should_hold_no_generated_command_page() {
+        assert!(DOCS.get_file("commands/lint.md").is_none());
+        assert!(file("docs/flags.md").is_some());
     }
 
     #[test]

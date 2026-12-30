@@ -15,31 +15,6 @@ count = 6
 
 [[row]]
 check = "prose"
-path = "docs/commands/baseline.md"
-count = 1
-
-[[row]]
-check = "prose"
-path = "docs/commands/board.md"
-count = 5
-
-[[row]]
-check = "prose"
-path = "docs/commands/doctor.md"
-count = 1
-
-[[row]]
-check = "prose"
-path = "docs/commands/prose.md"
-count = 1
-
-[[row]]
-check = "prose"
-path = "docs/commands/upgrade.md"
-count = 2
-
-[[row]]
-check = "prose"
 path = "docs/conventions.md"
 count = 1
 
