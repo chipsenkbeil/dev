@@ -1234,7 +1234,9 @@ of `fallback` when `text` has none, and nil when neither has one.
   `ci project update`, from `PROJECT_UPDATE_PROTOCOL` (146) up, and
   `reachable` says whether the protocol can be read without ending the run.
   `duration` and `ttl` give a time flag the unit
-  ci needs (`dev help boxes`).
+  ci needs (`dev help boxes`). `split_targets` answers from the same read
+  whether the protocol is `SPLIT_TARGETS_PROTOCOL` (143) or above, which is
+  when `dev box` reads the targets from `ci target ls`.
 - `@dev/host`: `kernel` and `arch`, the one place that reads the host's
   kernel and machine, and `Kernel`, the names `kernel` answers with
   (`DARWIN`, `LINUX` and `WINDOWS`). `DEV_HOST_KERNEL` and `DEV_HOST_ARCH`

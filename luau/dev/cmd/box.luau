@@ -591,54 +591,24 @@ type TargetsOpts = {
     target: string?,
 }
 
----Run `ci box targets --json`, or `ci fleet targets --box --json` on a client before protocol 134,
----which prints the targets document and then the shapes document, one per line.
----
----A failure ends the run with ci's code, after each failing request's error
----message goes to standard error.
----@param sub the subcommand's name, for the messages
----@param opts the target the shapes document is limited to
----@return the decoded targets document
----@return the decoded shapes document
----@return ci's output exactly as it printed it
-function M.ci_targets(sub: string, opts: TargetsOpts?): (TargetsDoc, ShapesDoc, string)
-    local TARGETS_DOCS = 2
-    local argv = if ciclient.new_forms()
-        then { "ci", "box", "targets" }
-        else { "ci", "fleet", "targets", "--box" }
-    local shown = table.concat(argv, " ")
-    local target = opts and opts.target
-    if target then
-        argv[#argv + 1] = "--target"
-        argv[#argv + 1] = target
-    end
-    argv[#argv + 1] = "--json"
-    local raw, code = dev_os.capture(argv)
-    local docs: { unknown }, texts: { string } = {}, {}
-    for line in raw:gmatch("[^\n]+") do
-        texts[#texts + 1] = line
-        docs[#texts] = json.decode(line)
-    end
-    if code ~= 0 then
-        if #texts == 0 then
-            report_failure(sub, nil, "")
-        end
-        for i, line in ipairs(texts) do
-            if field(docs[i], "ok") ~= true then
-                report_failure(sub, docs[i], line)
-            end
-        end
-        dev_os.exit(code or Exit.FAILED)
-    end
-    for i = 1, TARGETS_DOCS do
-        if field(docs[i], "ok") ~= true then
-            command.die(`The command \`{shown}\` printed no ok document.`)
-        end
-    end
-
-    -- ci answered ok for both lines, which only a table can say, and each keeps its shape
-    return docs[1] :: TargetsDoc, docs[2] :: ShapesDoc, raw
-end
+type TargetRow = {
+    ---the target's name
+    target: string,
+    ---the names a job may use in its place, a list that may be empty
+    aliases: { string }?,
+    ---the machine that offers it
+    machine: string,
+    ---the image verdict, `ok` or what is wrong with it
+    image: Nullable<string>,
+    ---the agent build, `linux-x86_64 (nix, rev 0123456789ab)` or `no agent`
+    agent: Nullable<string>,
+    ---whether a job can run on the machine, which takes an agent and a safe image
+    usable: boolean?,
+    ---why the target takes no new launches, or `json.null`
+    drained: Nullable<string>,
+    ---why the machine takes no new launches, or `json.null`
+    held: Nullable<string>,
+}
 
 ---Run `ci box` for a subcommand that answers with one box.
 ---@param sub the subcommand's name, for the messages
@@ -1138,7 +1108,7 @@ function M.targets(opts: Flags, args: Words, ctx: command.Ctx): number
         dev_os.stdout:write(raw:match("^[^\n]*\n?") or "")
         return 0
     end
-    local targets = doc.targets or {}
+    local targets: { Target } = doc.targets or {}
     if #targets == 0 then
         print("no targets")
         return 0
@@ -1271,6 +1241,212 @@ local function shape_entry(size: Shape, name: string): ShapeTarget?
     return nil
 end
 
+---Run a ci command that prints one document a line and decode each line.
+---
+---A failure ends the run with ci's code, after the error message of each failing line goes to
+---standard error.
+---@param sub the subcommand's name, for the messages
+---@param argv the command and its arguments
+---@return the decoded lines
+---@return ci's output exactly as it printed it
+local function ci_docs(sub: string, argv: { string }): ({ unknown }, string)
+    local raw, code = dev_os.capture(argv)
+    local docs: { unknown }, texts: { string } = {}, {}
+    for line in raw:gmatch("[^\n]+") do
+        texts[#texts + 1] = line
+        docs[#texts] = json.decode(line)
+    end
+    if code ~= 0 then
+        if #texts == 0 then
+            report_failure(sub, nil, "")
+        end
+        for i, line in ipairs(texts) do
+            if field(docs[i], "ok") ~= true then
+                report_failure(sub, docs[i], line)
+            end
+        end
+        dev_os.exit(code or Exit.FAILED)
+    end
+    return docs, raw
+end
+
+---Name the operating system an agent build is for.
+---@param agent the row's `agent`
+---@return the word before the first `-`, such as `linux`, nil for `no agent` and the like
+local function os_of(agent: unknown): string?
+    local text = shape.text(present(agent))
+    return text and text:match("^(%a+)%-")
+end
+
+---Say whether a target can take a box now, and why not.
+---@param entry the entry of the target's least shape
+---@param rows the target's rows
+---@return whether a machine that is not drained, held or unusable starts the shape now
+---@return why not, nil when it can or ci gave no reason
+local function takes_now(entry: ShapeTarget?, rows: { TargetRow }): (boolean, string?)
+    local barred: { [string]: string } = {}
+    for _, row in ipairs(rows) do
+        local why = shape.text(present(row.drained)) or shape.text(present(row.held))
+        barred[row.machine] = why or (row.usable == false and "not usable" or nil)
+    end
+    local reason: string? = nil
+    for _, fit in ipairs(entry and entry.machines or {}) do
+        if fit.fits == Fit.START and barred[fit.machine] == nil then
+            return true, nil
+        end
+        reason = reason or barred[fit.machine] or shape.text(present(fit.reason))
+    end
+    return false, reason
+end
+
+---Build the targets a box can run from the rows `ci target ls` lists and the shapes `ci box
+---targets` lists.
+---
+---A target without an entry in any shape makes no boxes and is left out. Each keeps the machines
+---its shapes name, in the order of its rows.
+---@param rows the rows of `ci target ls`
+---@param shapes the shapes ci lists
+---@return the targets, in the order their first row appears
+local function targets_of(rows: { TargetRow }, shapes: { Shape }): { Target }
+    local order: { string } = {}
+    local grouped: { [string]: { TargetRow } } = {}
+    for _, row in ipairs(rows) do
+        if grouped[row.target] == nil then
+            grouped[row.target] = {}
+            order[#order + 1] = row.target
+        end
+        table.insert(grouped[row.target], row)
+    end
+    local targets: { Target } = {}
+    for _, name in ipairs(order) do
+        local hosts: { [string]: boolean } = {}
+        local least: Shape? = nil
+        local entry: ShapeTarget? = nil
+        for _, size in ipairs(shapes) do
+            local found = shape_entry(size, name)
+            for _, fit in ipairs(found and found.machines or {}) do
+                hosts[fit.machine] = true
+            end
+            if found and least == nil and found.below_min ~= true then
+                least, entry = size, found
+            end
+        end
+        local members: { TargetRow } = {}
+        local machines: { string } = {}
+        for _, row in ipairs(grouped[name]) do
+            if hosts[row.machine] then
+                members[#members + 1] = row
+                machines[#machines + 1] = row.machine
+            end
+        end
+        if #members > 0 then
+            local can, why = takes_now(entry, members)
+            targets[#targets + 1] = {
+                target = name,
+                os = os_of(members[1].agent) or json.null,
+                machines = machines,
+                image = members[1].image,
+                min_shape = least and least.name or json.null,
+                can_take_box_now = can,
+                reason = why or json.null,
+            }
+        end
+    end
+    return targets
+end
+
+---Read the box targets from a client at `SPLIT_TARGETS_PROTOCOL` or above.
+---@param sub the subcommand's name, for the messages
+---@param target the target the shapes are limited to, by name or alias
+---@return the targets document, built from the rows
+---@return the decoded shapes document
+---@return both outputs, the rows' first
+local function split_targets(sub: string, target: string?): (TargetsDoc, ShapesDoc, string)
+    -- Read the rows of every target
+    local listed, listed_raw = ci_docs(sub, { "ci", "target", "ls", "--json" })
+    local rows = field(listed[1], "targets")
+    if type(rows) ~= "table" then
+        command.die("The command `ci target ls --json` printed no targets document.")
+    end
+
+    -- type() proved a table, and each row keeps the shape ci documents
+    local kept = rows :: { TargetRow }
+    local named = target
+    if target then
+        local matching: { TargetRow } = {}
+        for _, row in ipairs(kept) do
+            if row.target == target or has(row.aliases or {}, target) then
+                named = row.target
+                matching[#matching + 1] = row
+            end
+        end
+        kept = matching
+    end
+    local argv = { "ci", "box", "targets" }
+    if named then
+        argv[#argv + 1] = "--target"
+        argv[#argv + 1] = named
+    end
+    argv[#argv + 1] = "--json"
+    local docs, shapes_raw = ci_docs(sub, argv)
+    if field(docs[1], "ok") ~= true then
+        command.die("The command `ci box targets` printed no ok document.")
+    end
+
+    -- ci answered ok, which only a table can say, and the document keeps its shape
+    local shapes = docs[1] :: ShapesDoc
+    return { ok = true, targets = targets_of(kept, shapes.shapes or {}) },
+        shapes,
+        listed_raw .. shapes_raw
+end
+
+---Run `ci box targets --json` on a client from protocol 134 up to the one before
+---`SPLIT_TARGETS_PROTOCOL`, which prints the targets document and then the shapes document, one per
+---line.
+---@param sub the subcommand's name, for the messages
+---@param target the target the shapes document is limited to
+---@return the decoded targets document
+---@return the decoded shapes document
+---@return ci's output exactly as it printed it
+local function paired_targets(sub: string, target: string?): (TargetsDoc, ShapesDoc, string)
+    local TARGETS_DOCS = 2
+    local argv = { "ci", "box", "targets" }
+    if target then
+        argv[#argv + 1] = "--target"
+        argv[#argv + 1] = target
+    end
+    argv[#argv + 1] = "--json"
+    local docs, raw = ci_docs(sub, argv)
+    for i = 1, TARGETS_DOCS do
+        if field(docs[i], "ok") ~= true then
+            command.die("The command `ci box targets` printed no ok document.")
+        end
+    end
+
+    -- ci answered ok for both lines, which only a table can say, and each keeps its shape
+    return docs[1] :: TargetsDoc, docs[2] :: ShapesDoc, raw
+end
+
+---Read what a box can run.
+---
+---A client at `SPLIT_TARGETS_PROTOCOL` or above gives the targets in `ci target ls --json`, one row
+---for each machine that offers each target, and the shapes in `ci box targets --json`. Dev builds
+---each target from its rows and the shapes. An older client prints both documents from
+---`ci box targets --json`. A failure ends the run with ci's code, after each failing request's
+---error message goes to standard error.
+---@param sub the subcommand's name, for the messages
+---@param opts the target the shapes document is limited to
+---@return the decoded targets document
+---@return the decoded shapes document
+---@return ci's output exactly as it printed it
+function M.ci_targets(sub: string, opts: TargetsOpts?): (TargetsDoc, ShapesDoc, string)
+    local target = opts and opts.target
+    if ciclient.split_targets() then
+        return split_targets(sub, target)
+    end
+    return paired_targets(sub, target)
+end
+
 ---Sum up whether a target can take a box now, later or never.
 ---@param target the target as ci gives it
 ---@param shapes the shapes ci lists
@@ -1292,7 +1468,7 @@ end
 ---@param project the project the box is for
 local function pick_target(project: string?): string
     local doc, shapes = M.ci_targets("new")
-    local targets = doc.targets or {}
+    local targets: { Target } = doc.targets or {}
     local items: { picker.Item } = {}
     local enabled = 0
     for i, target in ipairs(targets) do

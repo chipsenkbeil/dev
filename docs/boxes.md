@@ -28,10 +28,18 @@ above gets the new forms, except that protocol 145 lists jobs with
 | dev calls | protocol 132 | protocol 134 to 144 | protocol 145 or above |
 |---|---|---|---|
 | list jobs | `ci run --list` | `ci run ls` | `ci run --list` |
-| box targets | `ci fleet targets --box` | `ci box targets` | `ci box targets` |
 | make a box | `ci box create` | `ci box new` | `ci box new` |
 | remove a box | `ci box delete` | `ci box rm` | `ci box rm` |
 | a project's runs | `ci ps --repo` | `ci ps --project` | `ci ps --project` |
+
+`dev box targets` and `dev box new` read what a box can run in two forms. No
+client below protocol 134 is left, so dev has no form for one. From protocol
+143, `ci box targets` prints the shapes document alone:
+
+| dev calls | protocol 134 to 142 | protocol 143 or above |
+|---|---|---|
+| the targets | `ci box targets --json`, first line | `ci target ls --json` |
+| the shapes | `ci box targets --json`, second line | `ci box targets --json` |
 
 A read that fails, or whose answer holds no protocol, ends the run with an
 error naming the command and its output. Card 4651446f removes the old forms
@@ -327,18 +335,32 @@ Every box is named by ci, and dev takes the host only from the box's
     a stopped one, and `-` for other states.
   - `no boxes` follows the room when there are none.
   - `--json` prints ci's document byte for byte and draws nothing.
-- `targets [--json]`: reads `ci box targets --json` (`ci fleet targets --box
-  --json` below protocol 134), then prints one block per machine.
-  - It reads the targets document, then the shapes document for the room, one
-    per line, never the text.
+- `targets [--json]`: reads the targets and the shapes, then prints one block
+  per machine.
+  - From protocol 143 it reads `ci target ls --json`, then `ci box targets
+    --json` for the shapes and the room. From protocol 134 to 142 it reads
+    `ci box targets --json` alone, whose first line holds the targets and
+    whose second line holds the shapes. It never reads the text.
   - Each block holds the machine name and its room (`8 GiB free · 2 more
     boxes`, from `machines[].new_box_room_gib` and the hub cap, `unreachable`
     for a machine ci could not ask). A table follows with TARGET, OS (`Linux`,
     `Windows`, `macOS`), IMAGE, MIN SHAPE and NOW.
-  - MIN SHAPE is `min_shape`, else the shape with the least memory. NOW is
-    `✓ fits` when `can_take_box_now`, else `reason` dim.
-  - `--json` prints ci's targets document (the first line) unchanged, without
-    the shapes document.
+  - From 143, `target ls` has one row for each machine that offers each
+    target, and dev builds the targets from them and the shapes. It keeps a
+    target that has an entry in a shape and the machines that entry names.
+  - From 143, OS is the word before the first `-` of the row's `agent`
+    (`linux-x86_64 (nix, rev 0123456789ab)` is `Linux`) and IMAGE is the row's
+    `image`, which is ci's verdict (`ok`), not the name of an image. MIN SHAPE
+    is the least shape whose entry for the target has `below_min` false, else
+    the shape with the least memory. NOW is `✓ fits` when a machine of that
+    shape's entry has `fits: start` and no `drained`, `held` or `usable:
+    false` on its row, else the reason of the entry, or the row's `drained`
+    or `held` text, dim.
+  - Before 143, MIN SHAPE is `min_shape`, else the shape with the least
+    memory. NOW is `✓ fits` when `can_take_box_now`, else `reason` dim.
+  - `--json` prints ci's targets document unchanged, which is the whole of
+    `ci target ls --json` from 143 and the first line of `ci box targets
+    --json` before it, without the shapes document.
 - `new [--target T] [--shape S] [--arch ARCH] [--by LABEL] [--ttl HOURS or
   --keep] [--priority] [--wait DURATION] [PROJECT...]`: makes a box with
   `ci box new` (`ci box create` below protocol 134) and prints its line.
@@ -352,9 +374,10 @@ Every box is named by ci, and dev takes the host only from the box's
     ci's `reason`.
   - With no `--shape`, it then asks which shape, from the shapes document of
     `ci box targets --target T --json` (`Pick a shape for T on
-    <machine>`). Rows are `<name>  <cpu> CPU  <memory_gib> GiB  <notes>`, and
-    the cursor starts on `default: true`. A `warning` shows beside a
-    pickable row.
+    <machine>`). From 143 dev first finds T among the rows of `ci target ls`
+    by target or alias, and passes the row's target name to ci. Rows are
+    `<name>  <cpu> CPU  <memory_gib> GiB  <notes>`, and the cursor starts on
+    `default: true`. A `warning` shows beside a pickable row.
   - A shape row is greyed with the reason for `below_min` (`below T's
     minimum`) or `fits: never`. A machine ci could not ask counts as never.
     A `fits: wait` row can be picked and says `waits for room`.

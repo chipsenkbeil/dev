@@ -278,12 +278,15 @@ test("connect runs the two create pickers when it makes a box", function()
 
     -- Connect and pick a new box
     local project = root:match("([^/]+)/*$")
-    support.dev(root, { "connect", "--ssh" }, env(root, { FAKE_PICK = "__new__ linux-dev medium" }))
+    support.dev(
+        root,
+        { "connect", "--ssh" },
+        env(root, { FAKE_PICK = "__new__ linux-dev medium", CI_PROTOCOL = "134" })
+    )
 
     -- Create the box for the project with the picked target and shape
     local log = read(root, "log")
-    local want = "box create --target linux-dev --shape medium --by human:tester --json -- "
-        .. project
+    local want = "box new --target linux-dev --shape medium --by human:tester --json -- " .. project
     ok(log:find(want, 1, true), log)
 
     -- Remove the project

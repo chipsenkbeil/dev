@@ -26,7 +26,7 @@ export XDG_STATE_HOME="$TMP/state"
 KH="$TMP/state/ci/known_hosts"
 mkdir -p "$STUBS" "$FX"
 TARGET=linux-x86-dev
-TARGETS_DOC="$(jq -nc --arg t "$TARGET" '{ok: true, targets: [{target: $t, os: "linux", machines: ["example-box"], image: "devbox", min_shape: null, can_take_box_now: true, reason: null}]}')"
+TARGETS_DOC="$(jq -nc --arg t "$TARGET" '{protocol: 145, commit: "0123456789ab", targets: [{target: $t, aliases: [], machine: "example-box", kind: "incus", arch: "x86_64", vm: true, vm_pinned_only: false, shapes: "medium*", image: "ok", reachable: null, agent: "linux-x86_64 (nix, rev 0123456789ab)", attention: null, drained: null, held: null, over_disk: null, usable: true}]}')"
 SHAPES_DOC="$(jq -nc --arg t "$TARGET" '{ok: true, default_shape: "medium", shapes: [{name: "medium", cpu: 8, memory_gib: 16, default: true, targets: [{target: $t, below_min: false, machines: [{machine: "example-box", fits: "start", reason: null, warning: null}]}]}], cap: {running: 1, running_max: 3, memory_limits_gib: 16, memory_max_gib: 32}, machines: [{name: "example-box", running: 1, memory_limits_gib: 16, new_box_room_gib: 8, reachable: true}]}')"
 
 cat >"$STUBS/ci" <<'STUB'
@@ -39,7 +39,8 @@ fi
 protocol="${CI_PROTOCOL:-132}"
 case "$1 $2" in
 "box new" | "box rm" | "box targets") [ "$protocol" -ge 134 ] || exit 2 ;;
-"box create" | "box delete" | "fleet targets") [ "$protocol" -lt 134 ] || exit 2 ;;
+"box create" | "box delete") [ "$protocol" -lt 134 ] || exit 2 ;;
+"target ls") [ "$protocol" -ge 143 ] || exit 2 ;;
 esac
 prev=""
 for arg in "$@"; do
@@ -55,6 +56,10 @@ if [ "$1 $2" = "box new" ]; then
     sub=create
 elif [ "$1 $2" = "box rm" ]; then
     sub=delete
+elif [ "$1 $2" = "target ls" ]; then
+    sub=target_ls
+elif [ "$1 $2" = "box targets" ] && [ "$protocol" -ge 143 ]; then
+    sub=shapes
 fi
 if [ "$1" = ssh ] && [ "$2" = config ]; then
     sub=ssh.config
@@ -77,7 +82,7 @@ if [ "$sub" = show ] && [ ! -f "$FX/show.json" ]; then
 fi
 [ ! -f "$FX/$sub.err" ] || cat "$FX/$sub.err" >&2
 [ ! -f "$FX/$sub.json" ] || cat "$FX/$sub.json"
-[ "$2" != targets ] || [ ! -f "$FX/shapes.json" ] || cat "$FX/shapes.json"
+[ "$2" != targets ] || [ "$protocol" -ge 143 ] || [ ! -f "$FX/shapes.json" ] || cat "$FX/shapes.json"
 exit "$(cat "$FX/$sub.rc" 2>/dev/null || echo 0)"
 STUB
 for tool in et ssh; do
@@ -227,13 +232,20 @@ assert_eq "ls rejects an argument" "$?" "2"
 reset
 fx targets '{"ok":true,"targets":[]}'
 fx shapes "$SHAPES_DOC"
-assert_eq "targets --json prints the targets document only" "$(box box targets --json)" "$(cat "$FX/targets.json")"
-assert_eq "targets reads the structured list" "$(calls)" "ci fleet targets --box --json"
+assert_eq "targets --json at protocol 134 prints the targets document only" "$(CI_PROTOCOL=134 box box targets --json)" "$(cat "$FX/targets.json")"
+assert_eq "targets at protocol 134 makes the one box targets call" "$(calls)" "ci box targets --json"
+
+reset
+fx target_ls "$TARGETS_DOC"
+fx shapes "$SHAPES_DOC"
+assert_eq "targets --json at protocol 143 prints the target ls document only" "$(CI_PROTOCOL=143 box box targets --json)" "$(cat "$FX/target_ls.json")"
+assert_eq "targets at protocol 143 reads target ls, then box targets" "$(calls)" "ci target ls --json
+ci box targets --json"
 
 reset
 fx shapes "$SHAPES_DOC"
-fx targets '{"ok":false,"error":{"code":"no_server","message":"cannot reach the server"}}' 3
-out="$(box box targets --json 2>&1)"
+fx target_ls '{"ok":false,"error":{"code":"no_server","message":"cannot reach the server"}}' 3
+out="$(CI_PROTOCOL=143 box box targets --json 2>&1)"
 assert_eq "targets exits with ci's code" "$?" "3"
 assert_contains "targets names the failing request's error" "$out" "dev box targets: cannot reach the server"
 assert_not_contains "a succeeding document is not echoed" "$out" "default_shape"
@@ -575,24 +587,26 @@ assert_not_contains "outside a project the picker has no new-box item" "$(cat "$
 reset
 fx ls "$(lsdoc "$RUNNING")"
 fx create "$(doc "$(mkbox myproject-n3w running '["myproject"]' "$NEW_OFF" null)")"
-fx targets "$TARGETS_DOC"
+fx target_ls "$TARGETS_DOC"
 fx shapes "$SHAPES_DOC"
-out="$(FAKE_TTY=1 FAKE_PICK="__new__ $TARGET medium" inproj connect)"
+out="$(CI_PROTOCOL=143 FAKE_TTY=1 FAKE_PICK="__new__ $TARGET medium" inproj connect)"
 assert_eq "the new-box item runs the create pickers, creates for the project then attaches" "$(calls)" "ci box ls --json
 ci ssh config
 ci ssh ls --json
-ci fleet targets --box --json
-ci fleet targets --box --target $TARGET --json
-ci box create --target $TARGET --shape medium --by human:tester --json -- myproject
+ci target ls --json
+ci box targets --json
+ci target ls --json
+ci box targets --target $TARGET --json
+ci box new --target $TARGET --shape medium --by human:tester --json -- myproject
 ci box show myproject-n3w --json
 et --ssh-option UserKnownHostsFile=$KH --ssh-option StrictHostKeyChecking=yes -c tmux new -A -s myproject -c $PROJECTS_DIR/myproject user@myproject-n3w"
 assert_contains "the new box is reported" "$out" "Created myproject-n3w"
 reset
 fx ls "$(lsdoc)"
 fx create "$(doc "$RUNNING")"
-fx targets "$TARGETS_DOC"
+fx target_ls "$TARGETS_DOC"
 fx shapes "$SHAPES_DOC"
-FAKE_TTY=1 FAKE_PICK="__new__ $TARGET medium" inproj connect >/dev/null
+CI_PROTOCOL=143 FAKE_TTY=1 FAKE_PICK="__new__ $TARGET medium" inproj connect >/dev/null
 assert_contains "inside a project with no boxes the picker still asks" "$(cat "$ITEMS")" "picker title=Connect to a box auto=false"
 reset
 fx ls "$(lsdoc "$RUNNING")"

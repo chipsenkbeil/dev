@@ -25,6 +25,12 @@ M.RUN_LIST_PROTOCOL = 145
 ---`.ci/.luaurc`. A client below it refuses the command.
 M.PROJECT_UPDATE_PROTOCOL = 146
 
+---The first ci protocol whose `ci box targets` prints the shapes document alone.
+---
+---Its targets come from `ci target ls --json`, which holds a row for each machine that offers each
+---target. Every client from `NEW_FORMS_PROTOCOL` up to the one before it prints both documents.
+M.SPLIT_TARGETS_PROTOCOL = 143
+
 local SECONDS_PER_HOUR = 3600
 ---Seconds in each duration unit.
 local UNIT_SECONDS: { [string]: number } = { s = 1, m = 60, h = SECONDS_PER_HOUR, d = 86400 }
@@ -113,6 +119,17 @@ function M.project_flag(): string
         return "--project"
     end
     return "--repo"
+end
+
+---Say whether the ci client reads box targets from `ci target ls` and the shapes from `ci box
+---targets`.
+---
+---It reads the protocol the way `new_forms` does and shares its read.
+---@return whether the client's protocol is `SPLIT_TARGETS_PROTOCOL` or above
+function M.split_targets(): boolean
+    local known: number = protocol or read_protocol()
+    protocol = known
+    return known >= M.SPLIT_TARGETS_PROTOCOL
 end
 
 ---Give a time flag a value with a unit, which both clients take.

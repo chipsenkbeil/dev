@@ -39,6 +39,7 @@ test("dev reads the ci protocol once per process in the module", function()
     eq(ciclient.new_forms(), true)
     eq(ciclient.run_list(), "ls")
     eq(ciclient.project_flag(), "--project")
+    eq(ciclient.split_targets(), false)
 
     -- Hand a whole number of hours over with an h and any other duration as given
     eq({ ciclient.ttl("8") }, { "8h" })

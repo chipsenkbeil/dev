@@ -710,8 +710,10 @@ end
 ---call in `log.version`. Any other call logs its arguments to `log` under root, prints the
 ---`<second argument>.json` file, `create.json` for `new` and `delete.json` for `rm`, and for
 ---`targets` the `shapes.json` file after it, then exits with the number in an `rc` file under
----root when one exists. Like each real client, it refuses the other protocol's forms with 2, and
----that includes a `--ttl` with a unit before 134 and a bare number on `--ttl` or `--wait` from it.
+---root when one exists, or the number in `rc_shapes` for `box targets` alone. From protocol 143,
+---`box targets` prints `shapes.json` alone and `target ls` prints `target_ls.json`.
+---Like each real client, it refuses the other protocol's forms with 2, and that includes a
+---`--ttl` with a unit before 134 and a bare number on `--ttl` or `--wait` from it.
 ---@param root the project's real path from `sandbox`
 function M.fake_ci(root)
     local body = table
@@ -725,7 +727,8 @@ function M.fake_ci(root)
             "fi",
             'case "$1 $2" in',
             '"box new"|"box rm"|"box targets") [ "$protocol" -ge 134 ] || exit 2 ;;',
-            '"box create"|"box delete"|"fleet targets") [ "$protocol" -lt 134 ] || exit 2 ;;',
+            '"box create"|"box delete") [ "$protocol" -lt 134 ] || exit 2 ;;',
+            '"target ls") [ "$protocol" -ge 143 ] || exit 2 ;;',
             "esac",
             'prev=""',
             'for arg in "$@"; do',
@@ -739,12 +742,15 @@ function M.fake_ci(root)
             'echo "$*" >> "%s/log"',
             'doc="$2"',
             'case "$doc" in new) doc=create ;; rm) doc=delete ;; esac',
+            '[ "$1 $2" != "target ls" ] || doc=target_ls',
+            '[ "$1 $2" != "box targets" ] || [ "$protocol" -lt 143 ] || doc=shapes',
             'cat "%s/$doc.json"',
-            '[ "$2" != targets ] || cat "%s/shapes.json"',
+            '[ "$2" != targets ] || [ "$protocol" -ge 143 ] || cat "%s/shapes.json"',
+            '[ "$1 $2" != "box targets" ] || [ ! -f "%s/rc_shapes" ] || exit "$(cat "%s/rc_shapes")"',
             '[ ! -f "%s/rc" ] || exit "$(cat "%s/rc")"',
             "",
         }, "\n")
-        :format(root, root, root, root, root, root)
+        :format(root, root, root, root, root, root, root, root)
     assert(fs.write(root .. "/bin/ci", body))
     assert(os.run({ "chmod", "755", root .. "/bin/ci" }) == 0, "chmod failed")
 end

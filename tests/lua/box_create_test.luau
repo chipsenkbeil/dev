@@ -87,7 +87,7 @@ test("create asks for the target, then the shape, then creates", function()
     local out, code = support.dev(
         root,
         { "box", "new", "--keep", "proj" },
-        env(root, { FAKE_PICK = "linux-dev medium" })
+        env(root, { FAKE_PICK = "linux-dev medium", CI_PROTOCOL = "134" })
     )
 
     -- Report the created box
@@ -96,9 +96,9 @@ test("create asks for the target, then the shape, then creates", function()
 
     -- Ask ci for the targets, the shapes and then the box
     eq(lines_of(root .. "/log"), {
-        "fleet targets --box --json",
-        "fleet targets --box --target linux-dev --json",
-        "box create --target linux-dev --shape medium --by human:tester --keep --json -- proj",
+        "box targets --json",
+        "box targets --target linux-dev --json",
+        "box new --target linux-dev --shape medium --by human:tester --keep --json -- proj",
     })
 
     -- Show both pickers their rows
@@ -117,11 +117,53 @@ test("create asks for the target, then the shape, then creates", function()
     fs.remove(root, { recursive = true })
 end)
 
+test("at protocol 143 create reads the rows of target ls and the shapes of box targets", function()
+    -- Offer the rows of two targets and the shapes and answer both pickers
+    local row =
+        '{"target":"%s","aliases":[],"machine":"example-box","kind":"incus","arch":"x86_64","vm":true,"vm_pinned_only":false,"shapes":"small,medium*","image":"ok","reachable":null,"agent":"linux-x86_64 (nix, rev 0123456789ab)","attention":null,"drained":null,"held":null,"over_disk":null,"usable":true}'
+    local rows = '{"protocol":145,"commit":"0123456789ab","targets":['
+        .. row:format("linux-dev")
+        .. ","
+        .. row:format("linux-mid")
+        .. "]}"
+    local root = sandbox({ target_ls = rows, shapes = SHAPES, create = CREATED })
+    local out, code = support.dev(
+        root,
+        { "box", "new", "--keep", "proj" },
+        env(root, { FAKE_PICK = "linux-dev medium", CI_PROTOCOL = "143" })
+    )
+
+    -- Report the created box
+    eq(code, 0, out)
+    eq(out, "Created proj-x1 · linux-dev @ example-box · medium · kept · dev connect proj-x1\n")
+
+    -- Ask ci for the rows and shapes of every target, then of the picked one, then for the box
+    eq(lines_of(root .. "/log"), {
+        "target ls --json",
+        "box targets --json",
+        "target ls --json",
+        "box targets --target linux-dev --json",
+        "box new --target linux-dev --shape medium --by human:tester --keep --json -- proj",
+    })
+
+    -- Show both pickers their rows, with the os from the agent and the image verdict
+    local picks = lines_of(root .. "/picks")
+    eq(picks[2], "linux-dev\tlinux-dev\tLinux · ok\tfrom small\t@ example-box")
+    eq(picks[3], "linux-mid\tlinux-mid\tLinux · ok\tfrom medium\t@ example-box")
+    eq(picks[5], "small\tsmall\t4 CPU\t8 GiB\tlast running slot")
+
+    -- Remove the project
+    fs.remove(root, { recursive = true })
+end)
+
 test("a shape below the target's minimum is greyed", function()
     -- Pick a target whose minimum is above the small shape
     local root = sandbox({ targets = TARGETS, shapes = SHAPES, create = CREATED })
-    local _, code =
-        support.dev(root, { "box", "new", "proj" }, env(root, { FAKE_PICK = "linux-mid medium" }))
+    local _, code = support.dev(
+        root,
+        { "box", "new", "proj" },
+        env(root, { FAKE_PICK = "linux-mid medium", CI_PROTOCOL = "134" })
+    )
     eq(code, 0)
 
     -- Grey the small shape
@@ -155,13 +197,13 @@ test("--shape skips the second picker only", function()
     local _, code = support.dev(
         root,
         { "box", "new", "--shape", "large", "proj" },
-        env(root, { FAKE_PICK = "linux-dev" })
+        env(root, { FAKE_PICK = "linux-dev", CI_PROTOCOL = "134" })
     )
     eq(code, 0)
 
     -- Ask ci for the targets once and create with the shape
     local log = lines_of(root .. "/log")
-    eq(log[#log], "box create --target linux-dev --shape large --by human:tester --json -- proj")
+    eq(log[#log], "box new --target linux-dev --shape large --by human:tester --json -- proj")
     eq(#log, 2)
 
     -- Remove the project
@@ -356,12 +398,16 @@ end)
 test("cancelling a picker exits 1 and creates nothing", function()
     -- Cancel the first picker
     local root = sandbox({ targets = TARGETS, shapes = SHAPES, create = CREATED })
-    local _, code = support.dev(root, { "box", "new", "proj" }, env(root, { FAKE_PICK = "CANCEL" }))
+    local _, code = support.dev(
+        root,
+        { "box", "new", "proj" },
+        env(root, { FAKE_PICK = "CANCEL", CI_PROTOCOL = "134" })
+    )
     eq(code, 1)
 
     -- Leave out any create call
     for _, line in ipairs(lines_of(root .. "/log")) do
-        eq(line:find("box create", 1, true), nil)
+        eq(line:find("box new", 1, true), nil)
     end
 
     -- Remove the project
@@ -379,8 +425,11 @@ test("a target that waits for room can be picked and says why", function()
 
     -- Pick the waiting target
     local root = sandbox({ targets = waiting, shapes = shapes, create = CREATED })
-    local _, code =
-        support.dev(root, { "box", "new", "proj" }, env(root, { FAKE_PICK = "linux-wait medium" }))
+    local _, code = support.dev(
+        root,
+        { "box", "new", "proj" },
+        env(root, { FAKE_PICK = "linux-wait medium", CI_PROTOCOL = "134" })
+    )
     eq(code, 0)
 
     -- Say why the target waits
@@ -403,7 +452,8 @@ test("when no target fits, dev names the running box to stop", function()
 
     -- Create a box when no target fits
     local root = sandbox({ targets = only, shapes = SHAPES, ls = LISTING, create = CREATED })
-    local out, code = support.dev(root, { "box", "new", "proj" }, env(root))
+    local out, code =
+        support.dev(root, { "box", "new", "proj" }, env(root, { CI_PROTOCOL = "134" }))
 
     -- Refuse and name the running box to stop
     eq(code, 1)
@@ -417,8 +467,11 @@ test("a machine ci could not ask makes every shape unpickable", function()
     -- Make every shape unknown to fit
     local down = SHAPES:gsub('"fits":"start"', '"fits":null'):gsub('"fits":"wait"', '"fits":null')
     local root = sandbox({ targets = TARGETS, shapes = down, ls = LISTING, create = CREATED })
-    local out, code =
-        support.dev(root, { "box", "new", "proj" }, env(root, { FAKE_PICK = "linux-dev" }))
+    local out, code = support.dev(
+        root,
+        { "box", "new", "proj" },
+        env(root, { FAKE_PICK = "linux-dev", CI_PROTOCOL = "134" })
+    )
 
     -- Refuse and name the running box to stop
     eq(code, 1)
