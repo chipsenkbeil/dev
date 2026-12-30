@@ -58,7 +58,7 @@ elseif mode == "dropped" then
     local step = progress.start("dropped", { unit = "bytes" })
     local from_code, to_code = os.pipe(
         { "head", "-c", "50000000", "/dev/zero" },
-        { "sh", "-c", "exit 5" },
+        { "sh", "-c", "head -c 1048576 > /dev/null; exit 5" },
         { progress = step }
     )
     step:finish()

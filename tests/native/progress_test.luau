@@ -9,6 +9,8 @@ local here = arg[0]:match("^(.*)/[^/]*$") or "."
 local FIXTURE = here .. "/fixtures/progress.luau"
 
 local RUN_SECS = 60
+local DROPPED_PATTERN =
+    "^dropped: started\ndropped: ([%d.]+) ([KMG]?i?B) in %ds, mean [%d.]+ [KMG]?i?B/s\n141 5\n$"
 
 local failed = false
 local current = nil
@@ -208,15 +210,23 @@ check("a pipe whose to exits early still ends the handle with a last line", func
     assert(counted or uncounted, out)
 end)
 
-check("a pipe leaves the bytes its to could not take out of the count", function()
+check("the dropped pipe always shows a count", function()
     local out = run("dropped")
-    assert(
-        string.match(
-            out,
-            "^dropped: started\ndropped: [%d.]+ K?i?B in %ds, mean [%d.]+ [KMG]?i?B/s\n141 5\n$"
-        ),
-        out
-    )
+    assert(string.match(out, DROPPED_PATTERN), out)
+end)
+
+check("a pipe leaves the bytes its to could not take out of the count", function()
+    local bytes_per_unit = { B = 1, KiB = 1024, MiB = 1024 ^ 2, GiB = 1024 ^ 3 }
+    local taken_bytes = 1048576
+    local offered_bytes = 50000000
+    local piece_bytes = 64 * 1024
+    local display_slack_bytes = 1024
+    local out = run("dropped")
+    local number, unit = string.match(out, DROPPED_PATTERN)
+    assert(number, out)
+    local counted = tonumber(number) * bytes_per_unit[unit]
+    assert(counted >= taken_bytes - piece_bytes - display_slack_bytes, out)
+    assert(counted < offered_bytes, out)
 end)
 
 check("a pipe raises when its handle already finished", function()
