@@ -10,7 +10,8 @@ dev fmt [flags] [rest...]
 
 **Flags**
 
-- `--only <string>`: Run one scope, the .dev Luau or the project type (one of dev, project)
+- `--only <string>`: Run only the steps of this word or category, dev or project (repeatable)
+- `--skip <string>`: Leave out the steps of this word or category, even one that --only names (repeatable)
 - `--check`: Write no file, show each change as a diff and exit 1 when a file would change
 
 **Arguments**

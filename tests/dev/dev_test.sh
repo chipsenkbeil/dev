@@ -215,8 +215,9 @@ run_dev "$devonly" lint >/dev/null
 assert_eq "a repo with only .dev Luau is linted, not refused" "$?" "0"
 assert_contains "a repo with only .dev Luau runs luau-analyze" "$(log)" "luau-analyze .dev/commands/a.luau"
 out="$(run_dev "$devonly" lint --only project 2>&1)"
-assert_eq "--only project on an undetected repo is refused" "$?" "1"
-assert_contains "--only project explains the refusal" "$out" "There is no built-in lint for an undetected project."
+assert_eq "--only project on an undetected repo names the empty category and exits 0" "$?" "0"
+assert_contains "--only project says the category holds no check" "$out" "The category project holds no check here."
+assert_contains "--only project says why the category is empty" "$out" "There is no built-in lint for an undetected project."
 
 devempty="$(project devempty)"
 mkdir -p "$devempty/.dev/commands"

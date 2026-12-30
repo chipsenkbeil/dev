@@ -155,32 +155,50 @@ What each type runs:
 - godot: no `lint`, `fmt` or `test`.
 
 `dev fmt` and `dev lint` also always cover `.dev/`, whatever the project's
-type, when it holds a `.luau` or `.lua` file. That is a second scope, and it
-runs before the project's own steps:
+type, when it holds a `.luau` or `.lua` file. Those steps run before the
+project's own steps:
 
-- `fmt`: the built-in StyLua over those files.
-- `lint`: `stylua --check` over them, `luau-analyze` over the `.luau` files and
-  the selene rules over the `.lua` files, then the comment checks (a full-line
-  comment directly after code, and a run of consecutive comment lines). The
-  selene rules are built into dev, so no selene binary is needed. They read
+- `fmt`: the built-in StyLua over those files, the step `dev-stylua`.
+- `lint`: `stylua --check` over them (`dev-stylua`), `luau-analyze` over the
+  `.luau` files (`dev-luau-analyze`) and the selene rules over the `.lua` files
+  (`dev-selene`), then the comment checks (`dev-comments`), which are a
+  full-line comment directly after code and a run of consecutive comment lines.
+  The selene rules are built into dev, so no selene binary is needed. They read
   `selene.toml` at the project root, and a finding prints as
   `FILE:LINE:COLUMN: RULE: MESSAGE`.
 
-The two scopes are independent. A repo whose only Luau is under `.dev/` is
+Every step of the built-ins is a check of one table, with a word of its own and
+a category. The steps on `.dev/` take the category `dev` and the steps of the
+project type take the category `project`. The project steps include `rustfmt`,
+`clippy` and `ast-grep` for rust lint, `nextest` and `doctest` for rust test,
+`stylua` for the built-in StyLua of a project's `.lua` files, and `make`, `npm`,
+`love` and `godot` for a step that starts that tool. `dev lint --list` prints
+the steps of the project at hand. Each step lists the tools it starts, and only
+`clippy` is heavy. The rest are light.
+
+The two categories are independent. A repo whose only Luau is under `.dev/` is
 formatted and linted, not refused as undetected, and a repo with no `.dev/`
 Luau runs only its project steps. A folder like `.config` still never makes a
-project Lua, and the project's `stylua` step leaves `.dev/` to the second
-scope.
+project Lua, and the project's `stylua` step leaves `.dev/` to the `dev`
+category.
 
-`--only dev` runs just the `.dev/` scope and `--only project` just the
-project's. Any other value exits 2. With `--only project` on an undetected
-project the built-in refuses as above, and `--only dev` on a repo with no
-`.dev/` Luau says so and exits 0.
+`--only` takes the word of a step or a category, and `--skip` leaves out the
+steps of a word, even one that `--only` names. Repeat either flag for more
+words. `--only dev` runs just the `.dev/` steps and `--only project` just the
+project's. A word that is no step and no category exits 2. A category that
+holds no step in this project prints one line that names it and exits 0, so
+`--only project` on an undetected project and `--only dev` on a repo with no
+`.dev/` Luau both say so and exit 0. A selection that leaves no step to run
+exits 2.
 
-A sequence stops at the first step that fails and exits with that step's code.
-A failed built-in StyLua step is the exception: the steps after it still run,
-so the project's files are formatted or shown beside a `.dev` failure, and the
-run exits with the first failure.
+`dev lint --list` prints the picked steps with their categories, and
+`dev lint --explain` also prints whether each step is light or heavy, the
+tools it starts and what it runs. Neither runs a step.
+
+The steps run in the order above. A sequence stops at the first step that
+fails and exits with that step's code. A failed built-in StyLua step is the
+exception: the steps after it still run, so the project's files are formatted
+or shown beside a `.dev` failure, and the run exits with the first failure.
 The words after the command, and everything after `--`, reach the last command
 step as typed, and both steps of rust `test`. Rust `lint` ignores them. A
 word that no command step takes exits 2, as when a lua project's `fmt`, which

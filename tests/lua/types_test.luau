@@ -432,3 +432,171 @@ test("ast-grep and cargo fetch run in the project root, cargo fmt where dev was 
     ok(out:find("cargo deny fetch cwd=" .. root .. "\n", 1, true), out)
     fs.remove(root, { recursive = true })
 end)
+
+local DEV_LUAU = "local M = {}\n\nreturn M\n"
+local LINT_TOOLS = { "cargo", "ast-grep", "stylua", "luau-analyze" }
+
+local function rust_dev_tree()
+    return support.sandbox({
+        ["Cargo.toml"] = "",
+        ["sgconfig.yml"] = "",
+        [".dev/commands/a.luau"] = DEV_LUAU,
+        [".dev/b.lua"] = DEV_LUAU,
+    }, LINT_TOOLS)
+end
+
+test("the built in lint runs one step by its word", function()
+    -- Lay out a rust project with Luau and Lua under .dev
+    local root = rust_dev_tree()
+
+    -- Run the clippy step alone
+    local out, code = support.dev(root, { types.Command.LINT, "--only", "clippy" })
+    eq(code, 0, out)
+    ok(out:find("cargo clippy --all-targets", 1, true), out)
+    ok(not out:find("fmt --check", 1, true), out)
+    ok(not out:find("ast-grep", 1, true), out)
+    ok(not out:find("luau-analyze", 1, true), out)
+
+    -- Run two steps by two flags, in the order of the table
+    out, code = support.dev(root, { types.Command.LINT, "--only", "ast-grep", "--only", "rustfmt" })
+    eq(code, 0, out)
+    ok(out:find("fmt --check", 1, true) < out:find("ast-grep scan", 1, true), out)
+    ok(not out:find("cargo clippy", 1, true), out)
+    fs.remove(root, { recursive = true })
+end)
+
+test("dev and project are categories of the built in steps", function()
+    -- Lay out a rust project with Luau and Lua under .dev
+    local root = rust_dev_tree()
+
+    -- Run each category of lint alone
+    local out, code = support.dev(root, { types.Command.LINT, "--only", "dev" })
+    eq(code, 0, out)
+    ok(out:find("luau-analyze", 1, true), out)
+    ok(not out:find("cargo", 1, true), out)
+    out, code = support.dev(root, { types.Command.LINT, "--only", "project" })
+    eq(code, 0, out)
+    ok(out:find("cargo clippy", 1, true), out)
+    ok(not out:find("luau-analyze", 1, true), out)
+
+    -- Run each category of fmt alone
+    out, code = support.dev(root, { types.Command.FMT, "--only", "dev" })
+    eq(code, 0, out)
+    ok(not out:find("cargo", 1, true), out)
+    out, code = support.dev(root, { types.Command.FMT, "--only", "project" })
+    eq(code, 0, out)
+    ok(out:find("cargo +nightly fmt", 1, true), out)
+
+    -- Refuse a word that is no step and no category
+    _, code = support.dev(root, { types.Command.LINT, "--only", "both" })
+    eq(code, 2)
+    _, code = support.dev(root, { types.Command.FMT, "--skip", "both" })
+    eq(code, 2)
+    fs.remove(root, { recursive = true })
+
+    -- Name an empty category and exit 0 where the project has no step of it
+    root = support.sandbox({ [".dev/commands/a.luau"] = DEV_LUAU }, LINT_TOOLS)
+    out, code = support.dev(root, { types.Command.LINT, "--only", "project" })
+    eq(code, 0, out)
+    ok(out:find("The category project holds no check here.", 1, true), out)
+    ok(out:find("There is no built-in lint for an undetected project.", 1, true), out)
+
+    -- Name the empty category beside a real one, which still runs
+    out, code = support.dev(root, { types.Command.LINT, "--only", "project", "--only", "dev" })
+    eq(code, 0, out)
+    ok(out:find("The category project holds no check here.", 1, true), out)
+    ok(out:find("luau-analyze", 1, true), out)
+
+    -- Skip the empty category in silence, and list nothing of it
+    out, code = support.dev(root, { types.Command.LINT, "--skip", "project" })
+    eq(code, 0, out)
+    ok(not out:find("holds no check", 1, true), out)
+    ok(out:find("luau-analyze", 1, true), out)
+    out, code = support.dev(root, { types.Command.LINT, "--list", "--only", "project" })
+    eq(code, 0, out)
+    ok(not out:find("dev-stylua", 1, true), out)
+    fs.remove(root, { recursive = true })
+    root = support.sandbox({ ["Cargo.toml"] = "" }, LINT_TOOLS)
+    out, code = support.dev(root, { types.Command.FMT, "--only", "dev" })
+    eq(code, 0, out)
+    ok(out:find("The category dev holds no check here.", 1, true), out)
+    ok(not out:find("cargo", 1, true), out)
+    fs.remove(root, { recursive = true })
+end)
+
+test("the built in lint leaves a skipped step out", function()
+    -- Lay out a rust project with Luau and Lua under .dev
+    local root = rust_dev_tree()
+
+    -- Skip one step and see the others run
+    local out, code = support.dev(root, { types.Command.LINT, "--skip", "clippy" })
+    eq(code, 0, out)
+    ok(out:find("fmt --check", 1, true), out)
+    ok(out:find("ast-grep scan", 1, true), out)
+    ok(out:find("luau-analyze", 1, true), out)
+    ok(not out:find("cargo clippy", 1, true), out)
+
+    -- Skip a category, and let a skip beat an only that names the same step
+    out, code = support.dev(root, { types.Command.LINT, "--skip", "dev" })
+    eq(code, 0, out)
+    ok(not out:find("luau-analyze", 1, true), out)
+    ok(out:find("cargo clippy", 1, true), out)
+    out, code = support.dev(root, { types.Command.LINT, "--only", "clippy", "--skip", "clippy" })
+    eq(code, 2)
+    ok(out:find("The selection leaves no check to run.", 1, true), out)
+    ok(not out:find("cargo clippy", 1, true), out)
+    fs.remove(root, { recursive = true })
+end)
+
+test("the built in lint lists its steps", function()
+    -- List every step of a rust project with Luau and Lua under .dev
+    local root = rust_dev_tree()
+    local out, code = support.dev(root, { types.Command.LINT, "--list" })
+    eq(code, 0, out)
+    eq(
+        out,
+        table.concat({
+            "dev-stylua        dev",
+            "dev-luau-analyze  dev",
+            "dev-selene        dev",
+            "dev-comments      dev",
+            "rustfmt           project",
+            "clippy            project",
+            "ast-grep          project",
+            "",
+        }, "\n")
+    )
+
+    -- List only the steps a word picks, and run none of them
+    out, code = support.dev(root, { types.Command.LINT, "--list", "--only", "project" })
+    eq(code, 0, out)
+    eq(out, "rustfmt   project\nclippy    project\nast-grep  project\n")
+    fs.remove(root, { recursive = true })
+end)
+
+test("the built in steps declare their needs", function()
+    -- Explain every step of a rust project that also holds Luau and Lua under .dev
+    local root = rust_dev_tree()
+    local out, code = support.dev(root, { types.Command.LINT, "--explain" })
+    eq(code, 0, out)
+
+    -- Check each step names its tools and is light, except clippy
+    local lines = {}
+    for line in out:gmatch("[^\n]+") do
+        lines[#lines + 1] = line
+    end
+    eq(#lines, 7)
+    for _, line in ipairs(lines) do
+        ok(line:find(", needs ", 1, true), line)
+        local weight = if line:find("^clippy ") then ", heavy, " else ", light, "
+        ok(line:find(weight, 1, true), line)
+    end
+    ok(out:find("dev-stylua        dev, light, needs stylua, runs stylua --check", 1, true), out)
+    ok(out:find("dev-selene        dev, light, needs no tool, runs selene", 1, true), out)
+    ok(out:find("clippy            project, heavy, needs cargo, runs cargo clippy", 1, true), out)
+    ok(
+        out:find("ast-grep          project, light, needs ast-grep, runs ast-grep scan", 1, true),
+        out
+    )
+    fs.remove(root, { recursive = true })
+end)

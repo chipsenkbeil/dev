@@ -36,14 +36,14 @@ local Command: CommandSet = {
     FETCH = "fetch",
 }
 
-type Only = "dev" | "project"
-type OnlySet = {
-    ---the .dev Luau
-    DEV: Only,
-    ---the project type
-    PROJECT: Only,
+type Category = "dev" | "project"
+type CategorySet = {
+    ---the steps on the .dev Luau
+    DEV: Category,
+    ---the steps of the project type
+    PROJECT: Category,
 }
-local Only: OnlySet = { DEV = "dev", PROJECT = "project" }
+local Category: CategorySet = { DEV = "dev", PROJECT = "project" }
 
 type Probe = {
     ---the command whose failure skips the step
@@ -53,12 +53,18 @@ type Probe = {
 }
 
 type Step = {
+    ---the word that names this step alone
+    word: string,
+    ---the word that names every step of one kind, a `Category`
+    category: Category,
     ---the command and its arguments, nil for a step that runs a function
     argv: { string }?,
     ---the folder to run in
     cwd: string?,
-    ---the binaries the step needs, each as the binary and the sentence that says how to get it
-    needs: { { string } }?,
+    ---the tools the step starts, empty for a step that starts none
+    needs: { lintset.Need },
+    ---true for a step too costly to run where the caller is, light when not true
+    heavy: boolean?,
     ---a check that must pass before the step runs
     probe: Probe?,
     ---what `dev help` shows for a step that runs a function
@@ -71,18 +77,67 @@ type Step = {
 
 type Planner = (root: string, command_name: string, args: { string }) -> ({ Step }?, string?)
 
+---What `--only`, `--skip`, `--list` and `--explain` ask for.
+type Pick = {
+    ---the words that pick steps, none for every step
+    only: { string },
+    ---the words that leave steps out
+    skip: { string },
+    ---true to print the picked steps and run none
+    list: boolean,
+    ---true to print what each picked step is and runs, and run none
+    explain: boolean,
+}
+
+---The state of one run of the picked steps.
+type Run = {
+    ---the command's context
+    ctx: command.Ctx,
+    ---true to write no file
+    check: boolean,
+    ---the exit code of the step that ran last
+    code: number,
+}
+
+local NO_PICK: Pick = { only = {}, skip = {}, list = false, explain = false }
+
 local COMMANDS: { [string]: boolean } = {}
 
 local M = { Command = Command, COMMANDS = COMMANDS }
 
 ---The `--only` flag that fmt and lint declare.
-local only_flag: command.Flag = {
+local pick_only: command.Flag = {
     name = "only",
     kind = "string",
-    choices = { Only.DEV, Only.PROJECT },
-    help = "Run one scope, the .dev Luau or the project type",
+    repeatable = true,
+    help = "Run only the steps of this word or category, dev or project",
 }
-M.only_flag = only_flag
+M.pick_only = pick_only
+
+---The `--skip` flag that fmt and lint declare.
+local pick_skip: command.Flag = {
+    name = "skip",
+    kind = "string",
+    repeatable = true,
+    help = "Leave out the steps of this word or category, even one that --only names",
+}
+M.pick_skip = pick_skip
+
+---The `--list` flag that lint declares.
+local pick_list: command.Flag = {
+    name = "list",
+    kind = "boolean",
+    help = "Print the picked steps with their categories and run none",
+}
+M.pick_list = pick_list
+
+---The `--explain` flag that lint declares.
+local pick_explain: command.Flag = {
+    name = "explain",
+    kind = "boolean",
+    help = "Print what each picked step is, needs and runs, and run none",
+}
+M.pick_explain = pick_explain
 
 ---The `--check` flag that fmt declares.
 local check_flag: command.Flag = {
@@ -94,8 +149,12 @@ M.check_flag = check_flag
 
 local CONFIG_NAMES = { "stylua.toml", ".stylua.toml" }
 
-local CARGO = { "cargo", "Install rustup and put it on PATH." }
-local MAKE = { "make", "Install make and put it on PATH." }
+local CARGO = { binary = "cargo", hint = "Install rustup and put it on PATH." }
+local MAKE = { binary = "make", hint = "Install make and put it on PATH." }
+local STYLUA = { binary = "stylua", hint = "Install stylua and put it on PATH." }
+local LUAU_ANALYZE = { binary = "luau-analyze", hint = "Install luau and put it on PATH." }
+local AST_GREP = { binary = "ast-grep", hint = "Install ast-grep and put it on PATH." }
+local NPM = { binary = "npm", hint = "Install node and put npm on PATH." }
 
 local function concat<T>(base: { T }, extra: { T }): { T }
     local out: { T } = {}
@@ -139,6 +198,10 @@ local function node_script(root: string, name: string): boolean
     return value ~= nil and value ~= false and value ~= json.null
 end
 
+local function project_step(word: string, argv: { string }, needs: { lintset.Need }): Step
+    return { word = word, category = Category.PROJECT, argv = argv, needs = needs }
+end
+
 local function make_steps(
     root: string,
     command_name: string,
@@ -148,7 +211,7 @@ local function make_steps(
         return nil, "The Makefile has no " .. command_name .. " target."
     end
     local argv = concat({ "make", "-C", root, command_name }, args)
-    return { { argv = argv, needs = { MAKE } } }, nil
+    return { project_step("make", argv, { MAKE }) }, nil
 end
 
 local function nul_split(text: string): { string }
@@ -257,8 +320,14 @@ local function stylua_label(files: { string }): string
     return table.concat(words, " ")
 end
 
-local function stylua_step(files: { string }): Step
-    return { label = stylua_label(files), stylua = files }
+local function stylua_step(word: string, category: Category, files: { string }): Step
+    return {
+        word = word,
+        category = category,
+        needs = {},
+        label = stylua_label(files),
+        stylua = files,
+    }
 end
 
 local function find_config(root: string, file: string, known: { [string]: string }): string
@@ -367,21 +436,31 @@ local function dev_steps(root: string, command_name: string): { Step }
         list[#list + 1] = file
     end
     if command_name == Command.FMT then
-        return { stylua_step(files) }
+        return { stylua_step("dev-stylua", Category.DEV, files) }
     end
-    local stylua_need = { "stylua", "Install stylua and put it on PATH." }
     local steps: { Step } = {
-        { argv = concat({ "stylua", "--check" }, files), cwd = root, needs = { stylua_need } },
+        {
+            word = "dev-stylua",
+            category = Category.DEV,
+            argv = concat({ "stylua", "--check" }, files),
+            cwd = root,
+            needs = { STYLUA },
+        },
     }
     if #luau > 0 then
         steps[#steps + 1] = {
+            word = "dev-luau-analyze",
+            category = Category.DEV,
             argv = concat({ "luau-analyze" }, luau),
             cwd = root,
-            needs = { { "luau-analyze", "Install luau and put it on PATH." } },
+            needs = { LUAU_ANALYZE },
         }
     end
     if #lua > 0 then
         steps[#steps + 1] = {
+            word = "dev-selene",
+            category = Category.DEV,
+            needs = {},
             label = "selene lints on the Lua under .dev",
             run = function(ctx: command.Ctx): number
                 local lint = lintset.new(ctx)
@@ -391,6 +470,9 @@ local function dev_steps(root: string, command_name: string): { Step }
         }
     end
     steps[#steps + 1] = {
+        word = "dev-comments",
+        category = Category.DEV,
+        needs = {},
         label = "comment checks on the Luau under .dev",
         run = function(ctx: command.Ctx): number
             return dev_comment_checks(ctx, files)
@@ -404,11 +486,11 @@ local function stylua_steps(root: string): ({ Step }?, string?)
     if #files == 0 then
         return {}, "No .lua file lies under the project root. Nothing to format."
     end
-    return { stylua_step(files) }, nil
+    return { stylua_step("stylua", Category.PROJECT, files) }, nil
 end
 
-local function steps_of(...: Step): { Step }
-    return { ... }
+local function cargo_step(word: string, argv: { string }): Step
+    return project_step(word, argv, { CARGO })
 end
 
 local function rust_steps(
@@ -418,59 +500,63 @@ local function rust_steps(
 ): ({ Step }?, string?)
     local steps: { Step } = {}
     if command_name == Command.LINT then
-        steps = steps_of({
-            argv = { "cargo", "+nightly", "fmt", "--check" },
-            probe = {
-                argv = { "cargo", "+nightly", "fmt", "--version" },
-                warning = "Tool nightly rustfmt not found. Install it with rustup toolchain install nightly --component rustfmt.",
-            },
-        }, {
-            argv = {
-                "cargo",
-                "clippy",
-                "--all-targets",
-                "--all-features",
-                "--",
-                "-D",
-                "warnings",
-            },
+        local rustfmt = cargo_step("rustfmt", { "cargo", "+nightly", "fmt", "--check" })
+        rustfmt.probe = {
+            argv = { "cargo", "+nightly", "fmt", "--version" },
+            warning = "Tool nightly rustfmt not found. Install it with rustup toolchain install nightly --component rustfmt.",
+        }
+        local clippy = cargo_step("clippy", {
+            "cargo",
+            "clippy",
+            "--all-targets",
+            "--all-features",
+            "--",
+            "-D",
+            "warnings",
         })
+        clippy.heavy = true
+        steps = { rustfmt, clippy }
         if fs.is_file(root .. "/sgconfig.yml") then
-            steps[#steps + 1] = {
-                argv = { "ast-grep", "scan", "--globs", "!target/**" },
-                cwd = root,
-                needs = { { "ast-grep", "Install ast-grep and put it on PATH." } },
-            }
+            local scan = project_step(
+                "ast-grep",
+                { "ast-grep", "scan", "--globs", "!target/**" },
+                { AST_GREP }
+            )
+            scan.cwd = root
+            steps[#steps + 1] = scan
         end
     elseif command_name == Command.FMT then
-        steps = steps_of({ argv = concat({ "cargo", "+nightly", "fmt" }, args) })
+        steps = { cargo_step("rustfmt", concat({ "cargo", "+nightly", "fmt" }, args)) }
     elseif command_name == Command.TEST then
-        steps = steps_of({
-            argv = concat({ "cargo", "nextest", "run", "--all-features" }, args),
-            probe = {
-                argv = { "cargo", "nextest", "--version" },
-                warning = "Tool cargo-nextest not found. Install it with cargo install cargo-nextest --locked.",
-            },
-        }, { argv = concat({ "cargo", "test", "--doc", "--all-features" }, args) })
+        local nextest =
+            cargo_step("nextest", concat({ "cargo", "nextest", "run", "--all-features" }, args))
+        nextest.probe = {
+            argv = { "cargo", "nextest", "--version" },
+            warning = "Tool cargo-nextest not found. Install it with cargo install cargo-nextest --locked.",
+        }
+        steps = {
+            nextest,
+            cargo_step("doctest", concat({ "cargo", "test", "--doc", "--all-features" }, args)),
+        }
     elseif command_name == Command.BUILD then
-        steps = steps_of({ argv = concat({ "cargo", "build", "--release" }, args) })
+        steps = { cargo_step("build", concat({ "cargo", "build", "--release" }, args)) }
     elseif command_name == Command.RUN then
-        steps = steps_of({ argv = concat({ "cargo", "run", "--" }, args) })
+        steps = { cargo_step("run", concat({ "cargo", "run", "--" }, args)) }
     elseif command_name == Command.FETCH then
         local offline = { "env", "CARGO_NET_OFFLINE=false", "cargo" }
-        steps = steps_of({ argv = concat(offline, { "fetch", "--locked" }), cwd = root })
+        local fetch = cargo_step("fetch", concat(offline, { "fetch", "--locked" }))
+        fetch.cwd = root
+        steps = { fetch }
         if fs.is_file(root .. "/deny.toml") then
-            steps[#steps + 1] = {
-                argv = concat(offline, { "deny", "fetch" }),
-                cwd = root,
-                probe = {
-                    argv = { "cargo", "deny", "--version" },
-                    warning = "Tool cargo-deny not found. Install it with cargo install cargo-deny --locked.",
-                },
+            local deny = cargo_step("deny", concat(offline, { "deny", "fetch" }))
+            deny.cwd = root
+            deny.probe = {
+                argv = { "cargo", "deny", "--version" },
+                warning = "Tool cargo-deny not found. Install it with cargo install cargo-deny --locked.",
             }
+            steps[#steps + 1] = deny
         end
     end
-    steps[1].needs = { CARGO }
     return steps, nil
 end
 
@@ -481,7 +567,8 @@ local function love2d_steps(
 ): ({ Step }?, string?)
     if command_name == Command.RUN then
         local argv = concat({ "love", root }, args)
-        return { { argv = argv, needs = { { "love", "Install love and put it on PATH." } } } }, nil
+        local love = { binary = "love", hint = "Install love and put it on PATH." }
+        return { project_step("love", argv, { love }) }, nil
     elseif command_name == Command.TEST or command_name == Command.LINT then
         return make_steps(root, command_name, args)
     elseif command_name == Command.FMT then
@@ -504,8 +591,8 @@ local function godot_steps(
 ): ({ Step }?, string?)
     if command_name == Command.RUN then
         local argv = concat({ "godot", "--path", root }, args)
-        return { { argv = argv, needs = { { "godot", "Install godot and put it on PATH." } } } },
-            nil
+        local godot = { binary = "godot", hint = "Install godot and put it on PATH." }
+        return { project_step("godot", argv, { godot }) }, nil
     end
     return nil, nil
 end
@@ -522,10 +609,7 @@ local function node_steps(
     if #args > 0 then
         argv[#argv + 1] = "--"
     end
-    return {
-        { argv = concat(argv, args), needs = { { "npm", "Install node and put npm on PATH." } } },
-    },
-        nil
+    return { project_step("npm", concat(argv, args), { NPM }) }, nil
 end
 
 local PLANS: { [string]: Planner } = {
@@ -557,29 +641,49 @@ local function plan(
     return steps, none_line or no_built_in(command_name, kind)
 end
 
+---Lay out the one table of steps a command runs, the .dev steps and then the project's.
+---@param root the project root
+---@param kind the project type, nil for an undetected one
+---@param command_name the command
+---@param args the words that reach the project's steps
+---@return all every step in the order they run
+---@return project the project's steps, nil when the type has no built-in for the command
+---@return reason the sentence that says why the project has no step
+local function step_table(
+    root: string,
+    kind: string?,
+    command_name: string,
+    args: { string }
+): ({ Step }, { Step }?, string)
+    local project_steps: { Step }? = nil
+    local reason = no_built_in(command_name, Kind.NONE)
+    if kind then
+        project_steps, reason = plan(root, kind, command_name, args)
+    end
+    return concat(dev_steps(root, command_name), project_steps or {}), project_steps, reason
+end
+
+local function step_line(step: Step): string
+    local words: { string } = {}
+    for i, word in ipairs(step.argv or {}) do
+        words[i] = shell_word(word)
+    end
+    return step.label or table.concat(words, " ")
+end
+
 ---List the command lines a built-in runs, as `dev help <command>` prints them.
 ---@param root the project root
 ---@param kind the project type, `project.Kind.NONE` for an undetected one
 ---@param command_name the command
 ---@return lines one command per line, or a single sentence that says why there is none
 function M.commands(root: string, kind: string, command_name: string): { string }
-    local steps, none_line = plan(root, kind, command_name, {})
-    local all = dev_steps(root, command_name)
-    if steps then
-        for _, step in ipairs(steps) do
-            all[#all + 1] = step
-        end
-    end
+    local all, _, none_line = step_table(root, kind, command_name, {})
     if #all == 0 then
         return { none_line }
     end
     local lines: { string } = {}
     for _, step in ipairs(all) do
-        local words: { string } = {}
-        for i, word in ipairs(step.argv or {}) do
-            words[i] = shell_word(word)
-        end
-        lines[#lines + 1] = step.label or table.concat(words, " ")
+        lines[#lines + 1] = step_line(step)
     end
     return lines
 end
@@ -616,8 +720,8 @@ local function run_step(ctx: command.Ctx, step: Step, check: boolean): number
     if step.stylua then
         return run_stylua(ctx, step.stylua, check)
     end
-    for _, need in ipairs(step.needs or {}) do
-        command.need(need[1], need[2])
+    for _, need in ipairs(step.needs) do
+        command.need(need.binary, need.hint)
     end
     if step.probe and probe_fails(step.probe) then
         return 1
@@ -638,6 +742,7 @@ end
 
 local function run_steps(
     ctx: command.Ctx,
+    picked: { lintset.Check<Run> },
     steps: { Step },
     words: { string },
     check: boolean
@@ -659,16 +764,78 @@ local function run_steps(
 
     -- Run every built-in StyLua step, so one that fails hides no file of the next
     local first = 0
-    for _, step in ipairs(steps) do
-        local code = run_step(ctx, step, check)
-        if code ~= 0 then
-            first = if first == 0 then code else first
-            if not step.stylua then
+    local state: Run = { ctx = ctx, check = check, code = 0 }
+    for index, pick in ipairs(picked) do
+        pick.run(state)
+        if state.code ~= 0 then
+            first = if first == 0 then state.code else first
+            if not steps[index].stylua then
                 return first
             end
         end
     end
     return first
+end
+
+local function checks_of(steps: { Step }): { lintset.Check<Run> }
+    local checks: { lintset.Check<Run> } = {}
+    for _, step in ipairs(steps) do
+        checks[#checks + 1] = {
+            word = step.word,
+            category = step.category,
+            needs = step.needs,
+            heavy = step.heavy,
+            run = function(state: Run)
+                state.code = run_step(state.ctx, step, state.check)
+            end,
+        }
+    end
+    return lintset.join_checks({}, checks)
+end
+
+local function split_gaps(words: { string }, gaps: { [string]: string }): ({ string }, { string })
+    local kept: { string }, empty: { string } = {}, {}
+    for _, word in ipairs(words) do
+        local list = if gaps[word] then empty else kept
+        list[#list + 1] = word
+    end
+    return kept, empty
+end
+
+local function known_words(checks: { lintset.Check<Run> }): { string }
+    local words = lintset.check_words(checks)
+    for _, name in ipairs({ Category.DEV, Category.PROJECT }) do
+        if not table.find(words, name) then
+            words[#words + 1] = name
+        end
+    end
+    return words
+end
+
+local function describe(
+    steps: { Step },
+    picked: { lintset.Check<Run> },
+    detail: boolean
+): { string }
+    local width = 0
+    for _, step in ipairs(steps) do
+        width = math.max(width, #step.word)
+    end
+    local lines: { string } = {}
+    for index, step in ipairs(steps) do
+        local line = `{step.word}{string.rep(" ", width - #step.word)}  {step.category}`
+        if detail then
+            local tools: { string } = {}
+            for _, need in ipairs(step.needs) do
+                tools[#tools + 1] = need.binary
+            end
+            local weight = if lintset.is_heavy(picked[index]) then "heavy" else "light"
+            local needs = if #tools > 0 then table.concat(tools, ", ") else "no tool"
+            line ..= `, {weight}, needs {needs}, runs {step_line(step)}`
+        end
+        lines[#lines + 1] = line
+    end
+    return lines
 end
 
 ---Run the standard sequence of a command for the detected project type.
@@ -677,55 +844,109 @@ end
 ---2. A command the type has no built-in for prints the usual message and returns 1.
 ---3. A fmt with no .lua file to format prints why and returns 0.
 ---4. A fmt or lint also covers the Luau and Lua under .dev, before the project's own steps.
----5. Scope `dev` runs only the .dev steps and scope `project` only the project's.
+---5. Each step has a word and a category, `dev` or `project`, which `only` and `skip` name.
+---6. A category with no step here prints one line and exits 0, and an unknown word exits 2.
 ---@param ctx the command's context
 ---@param command_name the command
 ---@param args the words that reach the last step verbatim, and exit 2 when no step is a command
----@param scope `dev` or `project` to run one scope, nil for both
+---@param pick what `--only`, `--skip`, `--list` and `--explain` ask for, every step when nil
 ---@param check true to write no file and pass `--check` to the last command step
 ---@return code 0 when every command passed
 function M.run(
     ctx: command.Ctx,
     command_name: string,
     args: { string },
-    scope: string?,
+    pick: Pick?,
     check: boolean?
 ): number
+    -- Lay out the table of steps, the .dev steps and then the project's
     local checking = check == true
+    local choice = pick or NO_PICK
     local tail = if checking then concat({ "--check" }, args) else args
-    local dev_scope_steps: { Step } = if scope == Only.PROJECT
-        then {}
-        else dev_steps(ctx.root, command_name)
-    if scope == Only.DEV then
-        if #dev_scope_steps == 0 then
-            command.note("No .luau or .lua file lies under .dev. Nothing to do.")
-            return 0
-        end
-        return run_steps(ctx, with_args(dev_scope_steps, tail), args, checking)
-    end
     local kind = project.detect_type(ctx.root)
-    local steps: { Step }? = nil
-    local reason: string? = nil
-    if kind then
-        steps, reason = plan(ctx.root, kind, command_name, tail)
+    local all, project_steps, reason = step_table(ctx.root, kind, command_name, tail)
+    local checks = checks_of(all)
+    local project_count = #(project_steps or {})
+
+    -- Set aside a category that holds no step here, which no word refuses
+    local gaps: { [string]: string } = {}
+    if #all == project_count then
+        gaps[Category.DEV] = "No .luau or .lua file lies under .dev."
     end
-    if #dev_scope_steps == 0 then
-        if not steps then
+    if project_count == 0 then
+        gaps[Category.PROJECT] = reason
+    end
+    local only, only_gaps = split_gaps(choice.only, gaps)
+    local skip = split_gaps(choice.skip, gaps)
+
+    -- Refuse a word that names no step and no category
+    local words = known_words(checks)
+    for _, given in ipairs({ only, skip }) do
+        for _, word in ipairs(given) do
+            if not table.find(words, word) then
+                return command.usage_error(
+                    ctx,
+                    `The word {word} names no check and no category. The words are {table.concat(
+                        words,
+                        ", "
+                    )}.`
+                )
+            end
+        end
+    end
+
+    -- Say each empty category, and finish when every word of `only` named one
+    for _, category in ipairs(only_gaps) do
+        command.note(`The category {category} holds no check here. {gaps[category]}`)
+    end
+    if #only == 0 and #only_gaps > 0 then
+        return 0
+    end
+
+    -- Say why a table with no step at all has none
+    if #all == 0 then
+        if not project_steps then
             return unsupported(command_name, kind or Kind.NONE)
         end
-        if #steps == 0 then
-            command.note(reason or "")
-            return 0
-        end
-        return run_steps(ctx, steps, args, checking)
+        command.note(reason)
+        return 0
     end
-    if steps and #steps > 0 then
-        return run_steps(ctx, concat(dev_scope_steps, steps), args, checking)
+
+    -- Pick the steps the words select, in the order they run
+    local picked, why = lintset.select_checks(checks, only, skip)
+    if not picked then
+        return command.usage_error(ctx, why or "The selection is empty.")
     end
-    if reason then
+    local by_word: { [string]: Step } = {}
+    for _, step in ipairs(all) do
+        by_word[step.word] = step
+    end
+    local chosen: { Step } = {}
+    local with_project = false
+    for _, pick_check in ipairs(picked) do
+        local step = by_word[pick_check.word]
+        chosen[#chosen + 1] = step
+        with_project = with_project or step.category == Category.PROJECT
+    end
+
+    -- Say why the project has no step when the words leave it in
+    if kind and #choice.only == 0 and project_count == 0 then
         command.note(reason)
     end
-    return run_steps(ctx, with_args(dev_scope_steps, tail), args, checking)
+
+    -- Print the picked steps in place of a run
+    if choice.list or choice.explain then
+        for _, line in ipairs(describe(chosen, picked, choice.explain)) do
+            command.say(line)
+        end
+        return 0
+    end
+
+    -- Give the words to the .dev steps when no project step is picked, then run
+    if not with_project then
+        with_args(chosen, tail)
+    end
+    return run_steps(ctx, picked, chosen, args, checking)
 end
 
 -- every field of CommandSet holds a Command, so each value iterated is one
@@ -744,7 +965,13 @@ function M.runner(
 ): (opts: command.Opts, args: command.Args, ctx: command.Ctx) -> number
     return function(opts: command.Opts, args: command.Args, ctx: command.Ctx): number
         local words = concat(shape.words(args.rest), ctx.passthrough or {})
-        return M.run(ctx, command_name, words, shape.text(opts.only), opts.check == true)
+        local pick: Pick = {
+            only = shape.words(opts.only),
+            skip = shape.words(opts.skip),
+            list = opts.list == true,
+            explain = opts.explain == true,
+        }
+        return M.run(ctx, command_name, words, pick, opts.check == true)
     end
 end
 
