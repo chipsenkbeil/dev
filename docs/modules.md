@@ -1132,10 +1132,19 @@ of `fallback` when `text` has none, and nil when neither has one.
   naming the file when it returns anything else. `LintProject`, `FmtProject`
   and `TestProject` type those functions, and `LintProjectCtx`, `FmtCtx` and
   `TestCtx` type their ctx, so a `--!strict` project module can name them.
-  `LintProjectCtx` holds `root`, the absolute project root as a string,
-  `verbose`, a number from 0 to 4 after the `-v` flags, and `skip`, a map from
-  every `--skip` word given, tool words included, to true. `LintCtx` stays the
-  plain root and verbose ctx the lint command itself gets.
+  `LintProjectCtx` holds `root`, the absolute project root as a string, and
+  `verbose`, a number from 0 to 4 after the `-v` flags. It holds no `skip`
+  map: the `[lint] skip` setting and `ctx.skip` are gone, and a project module
+  that reads either gets nothing. `LintCtx` stays the plain root and verbose
+  ctx the lint command itself gets.
+  `Check<S>` types one check of a table: its `word`, its `category` and its
+  `run(state)` function. `check_words(checks)` lists the categories and then
+  the check words of a table, each once, which are the words `--only` and
+  `--skip` accept. `select_checks(checks, only, skip)` returns the checks the
+  words select in table order, every check when `only` is empty and none that
+  `skip` names by word or category. It returns nil and a sentence that names
+  the table's words for an unknown word, and nil and a sentence for a
+  selection that leaves no check.
 - `@dev/lintset/rust`: the Rust lint set as three commands. `lint(overrides)`,
   `fmt(overrides)` and `test(overrides)` each return the spec the dotfiles
   Rust template builds for `dev lint`, `dev fmt` and `dev test`, so a repo's
@@ -1143,11 +1152,15 @@ of `fallback` when `text` has none, and nil when neither has one.
   `return require("@dev/lintset/rust").lint()`. The optional `overrides` table
   replaces spec fields, such as `see_also` or `summary`, and a repo keeps its
   own checks in `.dev/project/lint.luau`, `fmt.luau` and `test.luau`, which
-  the shared commands load as before. The shared `lint` also fails a Luau doc
-  summary with no closing period (the `luau summaries` step), and the shared
-  `fmt` appends the missing periods. A repo needs a dev that holds the module,
-  so its `[dev] min_version` names the first release that does. A check added
-  to the module reaches every repo that calls it when its dev upgrades.
+  the shared commands load as before. The shared `lint` declares each of its
+  steps as a check of a table, with a word and a category. It takes `--only`
+  and `--skip`, each with a word and repeatable, and the words of the table are
+  their choices (`dev lint --help` lists them by category). It also fails a
+  Luau doc summary with no closing period (the `luau-summaries` check), and the
+  shared `fmt` appends the missing periods. A repo needs a dev that holds the
+  module, so its `[dev] min_version` names the first release that does. A
+  check added to the module reaches every repo that calls it when its dev
+  upgrades.
 - `@dev/version`: `current` reads `dev.runtime.version`, and `compare` orders
   two semantic versions through `@dev/semver`. `dev.cli` refuses a project
   whose `[dev] min_version` is newer (`dev help flags`).

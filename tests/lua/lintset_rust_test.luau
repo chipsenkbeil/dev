@@ -146,3 +146,129 @@ test("a script can replace a field of the spec the module builds", function()
     eq(code, 0)
     contains(out, "Format it my way")
 end)
+
+local function failing_root(extra: { [string]: string }?)
+    local files = {
+        [".dev/commands/lint.luau"] = script("lint"),
+        ["Cargo.toml"] = manifest("2021"),
+        ["src/lib.rs"] = lines("#[derive(Debug, Clone)]", "pub struct A;", ""),
+        ["src/doc.luau"] = lines("---Add a thing", "local function add() end", ""),
+    }
+    for name, text in pairs(extra or {}) do
+        files[name] = text
+    end
+    return support.sandbox(files, {})
+end
+
+local function lint_with(words: { string }, extra: { [string]: string }?): (string, number?)
+    local root = failing_root(extra)
+    local args = { "lint" }
+    for _, word in ipairs(words) do
+        args[#args + 1] = word
+    end
+    local out, code = support.dev(root, args)
+    fs.remove(root, { recursive = true })
+    return out, code
+end
+
+test("--only runs the named check alone", function()
+    local out, code = lint_with({ "--only", "derive-order" })
+
+    eq(code, 1)
+    contains(out, "src/lib.rs:1: derive list out of order")
+    contains(out, "These checks failed: derive order.")
+    ok(not out:find("edition is", 1, true), out)
+    ok(not out:find("a doc summary must end", 1, true), out)
+end)
+
+test("--only runs every check of a named category", function()
+    local out, code = lint_with({ "--only", "rust" })
+
+    eq(code, 1)
+    contains(out, "Cargo.toml: edition is '2021', want 2024")
+    contains(out, "src/lib.rs:1: derive list out of order")
+    contains(out, "These checks failed: manifests, derive order.")
+    ok(not out:find("a doc summary must end", 1, true), out)
+end)
+
+test("a skipped word stays out even when only names it or its category", function()
+    local named, named_code = lint_with({
+        "--only",
+        "manifests",
+        "--only",
+        "derive-order",
+        "--skip",
+        "derive-order",
+    })
+    eq(named_code, 1)
+    contains(named, "These checks failed: manifests.")
+    ok(not named:find("derive list out of order", 1, true), named)
+
+    local category, category_code = lint_with({ "--only", "rust", "--skip", "manifests" })
+    eq(category_code, 1)
+    contains(category, "These checks failed: derive order.")
+    ok(not category:find("edition is", 1, true), category)
+end)
+
+test("an unknown word exits 2 and names the words of the table", function()
+    local out, code = lint_with({ "--only", "nosuchword" })
+    eq(code, 2)
+    contains(out, "nosuchword")
+    contains(out, "cargo-clippy")
+    contains(out, "luau-summaries")
+
+    local skip_out, skip_code = lint_with({ "--skip", "nosuchword" })
+    eq(skip_code, 2)
+    contains(skip_out, "derive-order")
+end)
+
+test("a selection with no check exits 2", function()
+    local out, code = lint_with({ "--only", "deny", "--skip", "deny" })
+
+    eq(code, 2)
+    contains(out, "The selection leaves no check to run.")
+    ok(not out:find("These checks failed", 1, true), out)
+end)
+
+test("the skip words are the words of the table and no second list exists", function()
+    -- A project that still sets [lint] skip and reads ctx.skip gets no second vocabulary
+    local hook = lines(
+        "--!strict",
+        "return function(lint: any, ctx: any)",
+        '    lint:step("hook ran")',
+        "    if ctx.skip ~= nil then",
+        '        lint:fail("hook", "ctx.skip is set")',
+        "    end",
+        "end",
+        ""
+    )
+    local extra = {
+        [".dev/project/lint.luau"] = hook,
+        [".dev/config.toml"] = lines("[lint]", 'skip = ["derive-order"]', ""),
+    }
+
+    -- Expect a word the config lists to be refused as an unknown flag word
+    local refused, refused_code = lint_with({ "--skip", "wasm-stamp" }, extra)
+    eq(refused_code, 2)
+    contains(refused, "wasm-stamp")
+
+    -- Expect the config to skip nothing and the hook to get no skip map
+    local out, code = lint_with({ "--only", "rust", "--only", "project-lint" }, extra)
+    eq(code, 1)
+    contains(out, "src/lib.rs:1: derive list out of order")
+    contains(out, "> hook ran")
+    ok(not out:find("ctx.skip is set", 1, true), out)
+end)
+
+test("the long help of lint lists the words of the table by category", function()
+    local root = failing_root()
+    local help, help_code = support.dev(root, { "lint", "--help" })
+    fs.remove(root, { recursive = true })
+    eq(help_code, 0)
+    for _, word in ipairs({ "--only", "--skip", "tools:", "fmt,", "stylua,", "luau-analyze," }) do
+        contains(help, word)
+    end
+    for _, word in ipairs({ "cargo-clippy", "ast-grep-scan", "sort,", "deny", "project-lint" }) do
+        contains(help, word)
+    end
+end)

@@ -47,6 +47,19 @@ The fixture check runs inside `lint:stanza_headers`, which every synced
 template calls. The set also fails a Luau doc summary that has no closing
 period, and `dev fmt` appends the period.
 
+Each step of the set is a check in the table `CHECKS` of
+`luau/dev/lintset/rust.luau`, and a check declares its word, its category and
+its run function. `dev lint --only WORD` runs the checks that its words name
+and no others, `--skip WORD` leaves checks out even when `--only` names them,
+and both repeat. A word is a check (`derive-order`, `luau-summaries`) or a
+category (`tools`, `clippy`, `ast-grep`, `rust`, `comments`, `lua`, `shell`,
+`project`), and `dev lint --help` lists them all. A word that the table lacks
+and a selection with no check exit 2. The tool checks keep the words `fmt`,
+`stylua`, `luau-analyze`, `sort` and `deny`, with `clippy` and `ast-grep` as
+the categories of the other two tools, so ci's `--skip deny` still works. The
+`[lint] skip` setting and `ctx.skip` are gone, so a project hook that skips on
+its own reads no word from the command line.
+
 `.dev/project/lint.luau` adds:
 
 - shellcheck, shfmt and the comment-spacing check over the bash roots

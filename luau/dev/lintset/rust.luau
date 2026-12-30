@@ -4,7 +4,6 @@ local os = require("@dev/os")
 local fs = require("@dev/fs")
 local glob = require("@dev/glob")
 local lintset = require("@dev/lintset")
-local config = require("@dev/config")
 local project = require("@dev/project")
 local runtime = require("@dev/runtime")
 
@@ -17,74 +16,28 @@ type State = {
     root: string,
     ---repo-relative paths of the Rust files the lint set sees
     rs_files: { string },
-    ---mapping of skip word -> true when that check is left out
-    skip: { [string]: boolean },
+    ---the Luau files outside hidden folders, listed by the first check that needs them
+    luau: { string }?,
 }
 
 local LINT_LONG = [[
-Cargo fmt, stylua, luau-analyze, clippy, ast-grep, cargo-sort and cargo-deny run first, then the
-manifest and source checks. Every failed check is named at the end, and the exit code is non-zero
-when any failed.
+Every step of the run is a check with a word, and each check belongs to a category that has a word
+too. `--only WORD` runs the checks that its words name and no others, and `--skip WORD` leaves
+checks out, even those that `--only` names. Both flags repeat, and with neither every check runs.
+A word that names no check and no category, or a selection that leaves no check, exits 2. A check
+that is left out needs no tool. Every failed check is named at the end, and the exit code is
+non-zero when any failed.
 
-Each `--skip` word leaves one tool check out of this run, and a skipped check needs no tool.
-`clippy` covers the debug and the release pass, `ast-grep` the scan and the rule tests, and `deny`
-the data fetch and the check.
+A check that runs a tool is named for it: `fmt`, `stylua`, `luau-analyze`, `sort` and `deny`, and
+the category `tools` holds those five. The categories `clippy` and `ast-grep` hold the checks of
+those tools, and the check `project-lint` runs `.dev/project/lint.luau`.]]
 
-A project lists more words under `[lint]` `skip` in `.dev/config.toml`, and the project lint hook
-reads the words given in `ctx.skip`.
-
+local LINT_BASELINE = [[
 A check with old hits is baselined. The hook calls `lint:baseline(NAME)` before the check runs, and
 `.dev/project/lint-baseline.toml` holds a row of check name, path and count for each file. A file at
 or below its row passes. A file above its row, or with hits and no row, fails and prints every hit
 of the file with the count its row allows. A file below its row passes and lint prints one line that
 names `dev baseline prune`. A step that runs a tool cannot be baselined.]]
-
----The tool words that --skip accepts.
-local SKIP_WORDS = { "fmt", "stylua", "luau-analyze", "clippy", "ast-grep", "sort", "deny" }
-
-local PROJECT_SKIP_MESSAGE = "The lint.skip setting in .dev/config.toml must be a list of "
-    .. "words of lowercase letters, digits and hyphens, none of them a tool word."
-
-local function project_skip_words(root: string): { string }
-    -- Accept a missing key as no project words
-    local value = config.get(root, "lint.skip")
-    if value == nil then
-        return {}
-    end
-    if typeof(value) ~= "table" then
-        error(PROJECT_SKIP_MESSAGE, 0)
-    end
-
-    -- Collect the tool words, to refuse a repeat of one
-    local tool_words: { [string]: boolean } = {}
-    for _, word in ipairs(SKIP_WORDS) do
-        tool_words[word] = true
-    end
-
-    -- Validate each entry and drop a repeated project word
-    local words: { string } = {}
-    local seen: { [string]: boolean } = {}
-    for key, word in pairs(value :: { [unknown]: unknown }) do
-        if
-            typeof(key) ~= "number"
-            or typeof(word) ~= "string"
-            or not string.match(word, "^[%l%d][%l%d%-]*$")
-            or string.find(word, "--", 1, true) ~= nil
-            or string.sub(word, -1) == "-"
-            or tool_words[word]
-        then
-            error(PROJECT_SKIP_MESSAGE, 0)
-        end
-        if not seen[word] then
-            seen[word] = true
-            words[#words + 1] = word
-        end
-    end
-
-    -- Sort for a stable help and completion order
-    table.sort(words)
-    return words
-end
 
 local EDITION = "2024"
 
@@ -434,46 +387,73 @@ local function summary_period_problems(lines: { string }): { string }
     return problems
 end
 
-local function check_luau_docs(state: State, files: { string })
-    local lint = state.lint
-    lint:step("luau param docs")
-    lint:step("luau field docs")
-    lint:step("luau opts")
-    lint:step("luau callback types")
-    lint:step("luau summary")
-    lint:step("luau summaries")
-    for _, file in ipairs(files) do
-        local text = read(state, file)
-        local lines = split_lines(text)
-        for _, problem in ipairs(param_doc_problems(lines)) do
-            lint:fail("luau param docs", `{file}:{problem}`)
-        end
-        for _, problem in ipairs(field_doc_problems(lines)) do
-            lint:fail("luau field docs", `{file}:{problem}`)
-        end
-        for _, problem in ipairs(opts_name_problems(lines)) do
-            lint:fail("luau opts", `{file}:{problem}`)
-        end
-        for _, problem in ipairs(callback_type_problems(text)) do
-            lint:fail("luau callback types", `{file}:{problem}`)
-        end
-        for _, problem in ipairs(summary_period_problems(lines)) do
-            lint:fail("luau summary", `{file}:{problem}`)
-        end
-        for _, number in ipairs(lintset.summaries(text)) do
-            lint:fail(
-                "luau summaries",
-                `{file}:{number}: a doc summary must end in a period, add one`
-            )
-        end
-    end
-end
-
 local function visible_luau(lint: Lint): { string }
     lint.skip_hidden = true
     local _, files = lintset.split_lua(lint:all_lua())
     lint.skip_hidden = false
     return files
+end
+
+local function state_luau(state: State): { string }
+    local found = state.luau
+    if found then
+        return found
+    end
+    local files = visible_luau(state.lint)
+    state.luau = files
+    return files
+end
+
+type Finder = (source: string, lines: { string }) -> { string }
+
+local function luau_docs(state: State, name: string, find: Finder)
+    state.lint:step(name)
+    for _, file in ipairs(state_luau(state)) do
+        local source = read(state, file)
+        for _, problem in ipairs(find(source, split_lines(source))) do
+            state.lint:fail(name, `{file}:{problem}`)
+        end
+    end
+end
+
+local function check_luau_param_docs(state: State)
+    luau_docs(state, "luau param docs", function(_: string, lines: { string }): { string }
+        return param_doc_problems(lines)
+    end)
+end
+
+local function check_luau_field_docs(state: State)
+    luau_docs(state, "luau field docs", function(_: string, lines: { string }): { string }
+        return field_doc_problems(lines)
+    end)
+end
+
+local function check_luau_opts(state: State)
+    luau_docs(state, "luau opts", function(_: string, lines: { string }): { string }
+        return opts_name_problems(lines)
+    end)
+end
+
+local function check_luau_callback_types(state: State)
+    luau_docs(state, "luau callback types", function(source: string, _: { string }): { string }
+        return callback_type_problems(source)
+    end)
+end
+
+local function check_luau_summary(state: State)
+    luau_docs(state, "luau summary", function(_: string, lines: { string }): { string }
+        return summary_period_problems(lines)
+    end)
+end
+
+local function check_luau_summaries(state: State)
+    luau_docs(state, "luau summaries", function(source: string, _: { string }): { string }
+        local problems: { string } = {}
+        for _, number in ipairs(lintset.summaries(source)) do
+            problems[#problems + 1] = `{number}: a doc summary must end in a period, add one`
+        end
+        return problems
+    end)
 end
 
 ---The built-in os functions whose bare call makes the name os taken.
@@ -588,10 +568,10 @@ local function testing_line_problems(lines: { string }): { string }
     return problems
 end
 
-local function check_require_names(state: State, files: { string })
+local function check_require_names(state: State)
     local lint = state.lint
     lint:step("require names")
-    for _, file in ipairs(files) do
+    for _, file in ipairs(state_luau(state)) do
         local lines = split_lines(read(state, file))
         for _, problem in ipairs(require_name_problems(lines)) do
             lint:fail("require names", `{file}:{problem}`)
@@ -943,69 +923,59 @@ local function install_nightly(state: State, pin: string): boolean
     return install == 0 and has_nightly(state, pin)
 end
 
-local function check_rust_tools(state: State)
+local function check_fmt(state: State)
     -- Check formatting with nightly rustfmt, installing it under CI, or note that it is missing
     local lint = state.lint
-    local skip = state.skip
-    if not skip.fmt then
-        local pin = read(state, ".dev/rust-nightly"):match("^%s*(%S+)")
-        local ci = os.getenv("CI")
-        local in_ci = ci ~= nil and ci ~= ""
-        if not pin then
-            lint:fail(
-                "cargo fmt",
-                "The `.dev/rust-nightly` file is missing or empty. Run `dev sync` to write it."
-            )
-        else
-            local ready = has_nightly(state, pin)
-            if not ready and in_ci then
-                ready = install_nightly(state, pin)
-                if not ready then
-                    lint:fail(
-                        "cargo fmt",
-                        `The {pin} nightly rustfmt could not be installed with rustup.`
-                    )
-                end
-            end
-            if ready then
-                lint:check("cargo fmt", { "cargo", `+{pin}`, "fmt", "--check" })
-            elseif not in_ci then
-                lint:missing(
-                    "nightly rustfmt",
-                    `Install {pin} with its rustfmt component.`,
-                    "cargo fmt"
-                )
-            end
+    local pin = read(state, ".dev/rust-nightly"):match("^%s*(%S+)")
+    local ci = os.getenv("CI")
+    local in_ci = ci ~= nil and ci ~= ""
+    if not pin then
+        lint:fail(
+            "cargo fmt",
+            "The `.dev/rust-nightly` file is missing or empty. Run `dev sync` to write it."
+        )
+        return
+    end
+    local ready = has_nightly(state, pin)
+    if not ready and in_ci then
+        ready = install_nightly(state, pin)
+        if not ready then
+            lint:fail("cargo fmt", `The {pin} nightly rustfmt could not be installed with rustup.`)
         end
     end
+    if ready then
+        lint:check("cargo fmt", { "cargo", `+{pin}`, "fmt", "--check" })
+    elseif not in_ci then
+        lint:missing("nightly rustfmt", `Install {pin} with its rustfmt component.`, "cargo fmt")
+    end
+end
 
-    -- Format and type-check the Lua under .dev and .ci
+local function check_stylua(state: State)
+    local lint = state.lint
     local dev_lua = lint:dev_lua()
-    if
-        not skip.stylua
-        and #dev_lua > 0
-        and lint:have("stylua", "Install stylua and put it on PATH.")
-    then
+    if #dev_lua > 0 and lint:have("stylua", "Install stylua and put it on PATH.") then
         lint:check(
             "stylua",
             lintset.with_files({ "stylua", "--check", "--config-path", "stylua.toml" }, dev_lua)
         )
     end
-    if not skip["luau-analyze"] then
-        lint:luau_analyze(dev_lua)
-    end
+end
 
-    -- Run clippy over every target and feature
-    if not skip.clippy then
-        lint:check(
-            "cargo clippy",
-            { "cargo", "clippy", "--all-targets", "--all-features", "--", "-D", "warnings" }
-        )
-    end
+local function check_luau_analyze(state: State)
+    state.lint:luau_analyze(state.lint:dev_lua())
+end
 
+local function check_clippy(state: State)
+    state.lint:check(
+        "cargo clippy",
+        { "cargo", "clippy", "--all-targets", "--all-features", "--", "-D", "warnings" }
+    )
+end
+
+local function check_clippy_release(state: State)
     -- Run clippy again on the release build when a source mentions debug assertions
-    if not skip.clippy and mentions_debug_assertions(state) then
-        lint:check("cargo clippy release", {
+    if mentions_debug_assertions(state) then
+        state.lint:check("cargo clippy release", {
             "cargo",
             "clippy",
             "--release",
@@ -1016,33 +986,36 @@ local function check_rust_tools(state: State)
             "warnings",
         })
     end
+end
 
-    -- Scan the sources with the ast-grep rules and run the rule tests
-    if
-        not skip["ast-grep"]
-        and lint:have("ast-grep", "Install ast-grep and put it on PATH.", "ast-grep scan")
-    then
+local function check_ast_grep_scan(state: State)
+    local lint = state.lint
+    if lint:have("ast-grep", "Install ast-grep and put it on PATH.", "ast-grep scan") then
         if #state.rs_files > 0 then
             local scan = { "ast-grep", "scan", "--config", "sgconfig.yml" }
             lint:check("ast-grep scan", lintset.with_files(scan, state.rs_files))
         end
-        lint:check("ast-grep test", { "ast-grep", "test", "--config", "sgconfig.yml" })
-        check_rule_test_ids(state)
     end
+end
 
-    -- Check that the manifests are sorted
-    if
-        not skip.sort
-        and lint:have("cargo-sort", "Install cargo-sort and put it on PATH.", "cargo sort")
-    then
+local function check_ast_grep_test(state: State)
+    local lint = state.lint
+    if lint:have("ast-grep", "Install ast-grep and put it on PATH.", "ast-grep test") then
+        lint:check("ast-grep test", { "ast-grep", "test", "--config", "sgconfig.yml" })
+    end
+end
+
+local function check_sort(state: State)
+    local lint = state.lint
+    if lint:have("cargo-sort", "Install cargo-sort and put it on PATH.", "cargo sort") then
         lint:check("cargo sort", { "cargo", "sort", "--check", "--workspace" })
     end
+end
 
+local function check_deny(state: State)
     -- Check the dependencies with cargo deny, fetching its data first with retries
-    if
-        not skip.deny
-        and lint:have("cargo-deny", "Install cargo-deny and put it on PATH.", "cargo deny")
-    then
+    local lint = state.lint
+    if lint:have("cargo-deny", "Install cargo-deny and put it on PATH.", "cargo deny") then
         local fetched = true
         if os.getenv("CARGO_NET_OFFLINE") ~= "true" then
             fetched = fetch_deny_data(state)
@@ -1066,61 +1039,83 @@ local function check_manifests(state: State)
     end
 end
 
-local function check_sources(state: State)
-    local lint = state.lint
-    if lint:have("rg", "Install rg and put it on PATH.", "source patterns") then
+local function check_derive(state: State)
+    if state.lint:have("rg", "Install rg and put it on PATH.", "derive order") then
         check_derive_order(state)
+    end
+end
 
-        lint:step("module docs")
-        for _, file in ipairs(state.rs_files) do
-            check_module_docs(state, file)
+local function check_module_docs_all(state: State)
+    state.lint:step("module docs")
+    for _, file in ipairs(state.rs_files) do
+        check_module_docs(state, file)
+    end
+end
+
+local function check_cfg_imports_all(state: State)
+    state.lint:step("cfg imports")
+    for _, file in ipairs(state.rs_files) do
+        check_cfg_imports(state, file)
+    end
+end
+
+local function check_comment_periods(state: State)
+    state.lint:step("comment periods")
+    for _, file in ipairs(state.rs_files) do
+        for _, number in ipairs(lintset.periods(read(state, file))) do
+            state.lint:fail(
+                "comment periods",
+                `{file}:{number}: a // one-liner ends in a period, drop it`
+            )
         end
+    end
+end
 
-        lint:step("cfg imports")
-        for _, file in ipairs(state.rs_files) do
-            check_cfg_imports(state, file)
-        end
+local function check_comment_runs(state: State)
+    state.lint:step("comment runs")
+    for _, file in ipairs(state.rs_files) do
+        state.lint:comment_runs(file, "//")
+    end
+end
 
-        lint:step("comment periods")
-        for _, file in ipairs(state.rs_files) do
-            for _, number in ipairs(lintset.periods(read(state, file))) do
-                lint:fail(
-                    "comment periods",
-                    `{file}:{number}: a // one-liner ends in a period, drop it`
-                )
-            end
-        end
-
-        lint:step("comment runs")
-        for _, file in ipairs(state.rs_files) do
-            lint:comment_runs(file, "//")
-        end
-
+local function check_getters(state: State)
+    if state.lint:have("rg", "Install rg and put it on PATH.", "getters") then
         pattern(
             state,
             "getters",
             [[^\s*pub(\([^)]*\))?\s+(const\s+|async\s+|unsafe\s+)*fn\s+get_]],
             "pub fn get_ names an accessor with a verb, name it after the noun"
         )
+    end
+end
+
+local function check_doc_headings(state: State)
+    if state.lint:have("rg", "Install rg and put it on PATH.", "doc headings") then
         pattern(
             state,
             "doc headings",
             [[^\s*//[/!]\s*##+\s]],
             "a doc comment heading below h1, use a single # section"
         )
+    end
+end
 
-        lint:step("comment spacing")
-        for _, file in ipairs(lint:files({ "*.rs", "*.lua", "*.luau", "*.sh" })) do
-            if file:find("%.rs$") then
-                lint:comment_spacing(file, "//")
-            elseif file:find("%.luau?$") then
-                lint:comment_spacing(file, "--")
-            else
-                lint:comment_spacing(file, "#")
-            end
+local function check_comment_spacing(state: State)
+    local lint = state.lint
+    lint:step("comment spacing")
+    for _, file in ipairs(lint:files({ "*.rs", "*.lua", "*.luau", "*.sh" })) do
+        if file:find("%.rs$") then
+            lint:comment_spacing(file, "//")
+        elseif file:find("%.luau?$") then
+            lint:comment_spacing(file, "--")
+        else
+            lint:comment_spacing(file, "#")
         end
     end
+end
 
+local function check_unsafe_code(state: State)
+    local lint = state.lint
     if
         lint:have("rg", "Install rg and put it on PATH.", "unsafe")
         and lint:have("yq", "Install yq and put it on PATH.", "unsafe")
@@ -1129,89 +1124,46 @@ local function check_sources(state: State)
     end
 end
 
-local function run_lint(opts: { skip: { string }? }, _: unknown, ctx: lintset.LintCtx): number
-    -- Sort the skip words given into tool words and project words
-    local lint = lintset.new(ctx)
-    local skip: { [string]: boolean } = {}
-    local skipped: { string } = {}
-    local project_words: { string } = {}
-    local tool_words: { [string]: boolean } = {}
-    for _, word in ipairs(SKIP_WORDS) do
-        tool_words[word] = true
-    end
-    for _, word in ipairs(opts.skip or {}) do
-        if not skip[word] then
-            skip[word] = true
-            if tool_words[word] then
-                skipped[#skipped + 1] = word
-            else
-                project_words[#project_words + 1] = word
-            end
-        end
-    end
-    if #skipped > 0 then
-        command.note(`Lint skips these checks on request: {table.concat(skipped, ", ")}.`)
-    end
-    if #project_words > 0 then
-        command.note(
-            `Project skip words given: {table.concat(project_words, ", ")}. `
-                .. "The project lint hook decides what they skip."
-        )
-    end
-
-    -- Gather the Rust files and check the tools, the manifests and the sources
-    local state: State = {
-        lint = lint,
-        root = ctx.root,
-        rs_files = lint:files({ "*.rs" }),
-        skip = skip,
-    }
-
-    -- Check the tools, the manifests and the Rust sources
-    check_rust_tools(state)
-    check_manifests(state)
-    check_sources(state)
-
-    -- Check the stanza headers of the Lua files
+local function check_stanza_headers(state: State)
+    local lint = state.lint
     lint:step("stanza headers")
     lint.skip_hidden = true
     for _, file in ipairs(lint:all_lua()) do
         lint:stanza_headers(file)
     end
     lint.skip_hidden = false
+end
 
-    -- Check the strict directive of the dev Lua files
-    check_strict_directive(state, lint:dev_lua())
+local function check_strict(state: State)
+    check_strict_directive(state, state.lint:dev_lua())
+end
 
-    -- Check the descriptions, the type fields and the parameter names of the Luau files
-    local luau_files = visible_luau(lint)
-    check_luau_docs(state, luau_files)
-
-    -- Check the names of the require locals and the testing picks of the Luau files
-    check_require_names(state, luau_files)
-
-    -- Refuse a ---@ type line in a Luau file
+local function check_luau_annotations(state: State)
+    local lint = state.lint
     if lint:have("rg", "Install rg and put it on PATH.", "luau annotations") then
         lint:step("luau annotations")
-        for _, hit in ipairs(lint:grep(ANNOTATION, luau_files)) do
+        for _, hit in ipairs(lint:grep(ANNOTATION, state_luau(state))) do
             lint:fail(
                 "luau annotations",
                 `{hit.file}:{hit.line}: a ---@ type line in a .luau file, write a type alias`
             )
         end
     end
+end
 
-    -- Check the standalone files
-    lint:standalone()
+local function check_standalone(state: State)
+    state.lint:standalone()
+end
 
+local function check_project(state: State)
     -- Run the project lint module and report a raise as one failure
+    local lint = state.lint
     local ok, err = pcall(function()
-        local run_project: lintset.LintProject? = lintset.project_module(ctx.root, "lint")
+        local run_project: lintset.LintProject? = lintset.project_module(state.root, "lint")
         if run_project then
             local hook_ctx: lintset.LintProjectCtx = {
-                root = ctx.root,
-                verbose = ctx.verbose,
-                skip = skip,
+                root = state.root,
+                verbose = lint.verbose,
             }
             run_project(lint, hook_ctx)
         end
@@ -1219,6 +1171,68 @@ local function run_lint(opts: { skip: { string }? }, _: unknown, ctx: lintset.Li
     if not ok then
         lint:step("project lint")
         lint:fail("project lint", `.dev/project/lint.luau: {tostring(err)}`)
+    end
+end
+
+---The checks of the Rust set in the order they run, each with its word and its category.
+local CHECKS: { lintset.Check<State> } = {
+    { word = "fmt", category = "tools", run = check_fmt },
+    { word = "stylua", category = "tools", run = check_stylua },
+    { word = "luau-analyze", category = "tools", run = check_luau_analyze },
+    { word = "cargo-clippy", category = "clippy", run = check_clippy },
+    { word = "cargo-clippy-release", category = "clippy", run = check_clippy_release },
+    { word = "ast-grep-scan", category = "ast-grep", run = check_ast_grep_scan },
+    { word = "ast-grep-test", category = "ast-grep", run = check_ast_grep_test },
+    { word = "ast-grep-rule-ids", category = "ast-grep", run = check_rule_test_ids },
+    { word = "sort", category = "tools", run = check_sort },
+    { word = "deny", category = "tools", run = check_deny },
+    { word = "manifests", category = "rust", run = check_manifests },
+    { word = "derive-order", category = "rust", run = check_derive },
+    { word = "module-docs", category = "rust", run = check_module_docs_all },
+    { word = "cfg-imports", category = "rust", run = check_cfg_imports_all },
+    { word = "comment-periods", category = "comments", run = check_comment_periods },
+    { word = "comment-runs", category = "comments", run = check_comment_runs },
+    { word = "getters", category = "rust", run = check_getters },
+    { word = "doc-headings", category = "rust", run = check_doc_headings },
+    { word = "comment-spacing", category = "comments", run = check_comment_spacing },
+    { word = "unsafe", category = "rust", run = check_unsafe_code },
+    { word = "stanza-headers", category = "comments", run = check_stanza_headers },
+    { word = "strict-directive", category = "lua", run = check_strict },
+    { word = "luau-param-docs", category = "lua", run = check_luau_param_docs },
+    { word = "luau-field-docs", category = "lua", run = check_luau_field_docs },
+    { word = "luau-opts", category = "lua", run = check_luau_opts },
+    { word = "luau-callback-types", category = "lua", run = check_luau_callback_types },
+    { word = "luau-summary", category = "lua", run = check_luau_summary },
+    { word = "luau-summaries", category = "lua", run = check_luau_summaries },
+    { word = "require-names", category = "lua", run = check_require_names },
+    { word = "luau-annotations", category = "lua", run = check_luau_annotations },
+    { word = "standalone-shell", category = "shell", run = check_standalone },
+    { word = "project-lint", category = "project", run = check_project },
+}
+
+local function run_lint(
+    opts: { only: { string }?, skip: { string }? },
+    _: unknown,
+    ctx: command.Ctx
+): number
+    -- Pick the checks the words select, or refuse the words
+    local picked, why = lintset.select_checks(CHECKS, opts.only or {}, opts.skip or {})
+    if not picked then
+        return command.usage_error(ctx, why or "The selection is empty.")
+    end
+    if #picked < #CHECKS then
+        command.note(`Lint runs {#picked} of {#CHECKS} checks on request.`)
+    end
+
+    -- Gather the Rust files, then run each picked check in order
+    local lint = lintset.new(ctx)
+    local state: State = {
+        lint = lint,
+        root = ctx.root,
+        rs_files = lint:files({ "*.rs" }),
+    }
+    for _, check in ipairs(picked) do
+        check.run(state)
     end
 
     -- Print the failed checks and give the exit code
@@ -1586,6 +1600,40 @@ end
 ---Fields of a command spec, as a script gives them to replace the template's.
 export type Overrides = { [string]: unknown }
 
+local function word_list(): string
+    -- Group the check words by category, in the order the table first names each
+    local LIST_COLUMNS = 90
+    local order: { string } = {}
+    local members: { [string]: { string } } = {}
+    for _, check in ipairs(CHECKS) do
+        if not members[check.category] then
+            members[check.category] = {}
+            order[#order + 1] = check.category
+        end
+        table.insert(members[check.category], check.word)
+    end
+
+    -- Wrap each category under its own line
+    local lines: { string } = { "The words, by category:" }
+    for _, category in ipairs(order) do
+        local items = table.clone(members[category])
+        for index = 1, #items - 1 do
+            items[index] ..= ","
+        end
+        local line = `- {category}:`
+        for _, item in ipairs(items) do
+            if #line + 1 + #item > LIST_COLUMNS then
+                lines[#lines + 1] = line
+                line = "  " .. item
+            else
+                line ..= " " .. item
+            end
+        end
+        lines[#lines + 1] = line
+    end
+    return table.concat(lines, "\n")
+end
+
 local function build(spec: { [string]: unknown }, overrides: Overrides?): command.Spec
     for key, value in pairs(overrides or {}) do
         spec[key] = value
@@ -1599,23 +1647,26 @@ local M = {}
 ---@param overrides spec fields that replace the template's, none when nil
 ---@return the spec a `.dev/commands/lint.luau` script returns
 function M.lint(overrides: Overrides?): command.Spec
-    -- Offer every word that --skip accepts, the tool words then the project words
-    local words = table.clone(SKIP_WORDS)
-    for _, word in ipairs(project_skip_words(project.root())) do
-        words[#words + 1] = word
-    end
+    -- Offer the words of the table, and list them under the long help by category
+    local words = lintset.check_words(CHECKS)
     return build({
         summary = "Lint the Rust workspace",
-        long = LINT_LONG,
+        long = `{LINT_LONG}\n\n{word_list()}\n\n{LINT_BASELINE}`,
         group = "Check your work",
         flags = {
+            {
+                name = "only",
+                kind = "string",
+                repeatable = true,
+                choices = words,
+                help = "run only the checks of this word (repeat the flag for more)",
+            },
             {
                 name = "skip",
                 kind = "string",
                 repeatable = true,
                 choices = words,
-                help = "leave one check out of this run (repeat the flag for more, "
-                    .. "and a project adds words under [lint] skip)",
+                help = "leave out the checks of this word, even one that --only names",
             },
         },
         run = run_lint,

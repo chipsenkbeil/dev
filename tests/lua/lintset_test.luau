@@ -1932,3 +1932,68 @@ test("a baselined check scan returns its hit lines", function()
     -- Expect no scanner for a name that is no built-in check
     eq(lintset.scanner("shellcheck"), nil)
 end)
+
+local function table_of_checks()
+    local function nothing(_: any) end
+    return {
+        { word = "fmt", category = "tools", run = nothing },
+        { word = "stylua", category = "tools", run = nothing },
+        { word = "derive-order", category = "rust", run = nothing },
+        { word = "manifests", category = "rust", run = nothing },
+    }
+end
+
+local function words_of(checks)
+    local words = {}
+    for _, check in ipairs(checks) do
+        words[#words + 1] = check.word
+    end
+    return words
+end
+
+test("check_words lists each category then each check once", function()
+    eq(
+        lintset.check_words(table_of_checks()),
+        { "tools", "rust", "fmt", "stylua", "derive-order", "manifests" }
+    )
+end)
+
+test("select_checks picks every check when no word is given", function()
+    local picked = lintset.select_checks(table_of_checks(), {}, {})
+    eq(words_of(picked), { "fmt", "stylua", "derive-order", "manifests" })
+end)
+
+test("select_checks picks the check a word names and every check of a category", function()
+    local one = lintset.select_checks(table_of_checks(), { "stylua" }, {})
+    eq(words_of(one), { "stylua" })
+    local category = lintset.select_checks(table_of_checks(), { "rust", "fmt" }, {})
+    eq(words_of(category), { "fmt", "derive-order", "manifests" })
+end)
+
+test("select_checks leaves out a skipped word even when only names it", function()
+    local picked = lintset.select_checks(table_of_checks(), { "tools", "manifests" }, { "fmt" })
+    eq(words_of(picked), { "stylua", "manifests" })
+    local by_category = lintset.select_checks(table_of_checks(), { "fmt" }, { "tools" })
+    eq(by_category, nil)
+end)
+
+test("select_checks names the words of the table for an unknown word", function()
+    local only, why = lintset.select_checks(table_of_checks(), { "nope" }, {})
+    eq(only, nil)
+    ok(why:find("The word nope names no check and no category.", 1, true), why)
+    ok(why:find("tools, rust, fmt, stylua, derive-order, manifests", 1, true), why)
+    local skip, skip_why = lintset.select_checks(table_of_checks(), {}, { "nope" })
+    eq(skip, nil)
+    ok(skip_why:find("The word nope", 1, true), skip_why)
+end)
+
+test("select_checks with only skip words keeps every other check", function()
+    local picked = lintset.select_checks(table_of_checks(), {}, { "fmt" })
+    eq(words_of(picked), { "stylua", "derive-order", "manifests" })
+end)
+
+test("select_checks refuses a selection that leaves no check", function()
+    local picked, why = lintset.select_checks(table_of_checks(), {}, { "tools", "rust" })
+    eq(picked, nil)
+    ok(why:find("The selection leaves no check to run.", 1, true), why)
+end)

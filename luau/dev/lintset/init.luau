@@ -84,8 +84,16 @@ export type LintProjectCtx = {
     root: string,
     ---0 to 4, after the `-v` flags
     verbose: number,
-    ---mapping of every --skip word given, tool words included -> true
-    skip: { [string]: boolean },
+}
+
+---One check of a lint set, which `--only` and `--skip` select by its word or its category.
+export type Check<S> = {
+    ---the word that names this check alone
+    word: string,
+    ---the word that names every check of one kind
+    category: string,
+    ---runs the check on the state of the lint run
+    run: (state: S) -> (),
 }
 
 ---Name the function `.dev/project/lint.luau` returns.
@@ -966,6 +974,78 @@ function M.project_module(root: string, command_name: string): any
         )
     end
     return value
+end
+
+---List the words of a table of checks, each category then each check, once each.
+---@param checks the table, in the order its checks run
+---@return the words that `--only` and `--skip` accept
+function M.check_words<S>(checks: { Check<S> }): { string }
+    local words: { string } = {}
+    local seen: { [string]: boolean } = {}
+    for _, check in ipairs(checks) do
+        if not seen[check.category] then
+            seen[check.category] = true
+            words[#words + 1] = check.category
+        end
+    end
+    for _, check in ipairs(checks) do
+        if not seen[check.word] then
+            seen[check.word] = true
+            words[#words + 1] = check.word
+        end
+    end
+    return words
+end
+
+---Pick the checks that `--only` and `--skip` select.
+---
+---With no `only` word every check is picked. A word in `skip` leaves its check or its category
+---out even when `only` names it too.
+---@param checks the table, in the order its checks run
+---@param only the words that pick checks, none for every check
+---@param skip the words that leave checks out
+---@return the picked checks, nil with the reason when a word is unknown or no check is left
+function M.select_checks<S>(
+    checks: { Check<S> },
+    only: { string },
+    skip: { string }
+): ({ Check<S> }?, string?)
+    -- Refuse a word that the table lacks
+    local words = M.check_words(checks)
+    local listed = table.concat(words, ", ")
+    local known: { [string]: boolean } = {}
+    for _, word in ipairs(words) do
+        known[word] = true
+    end
+    for _, given in ipairs({ only, skip }) do
+        for _, word in ipairs(given) do
+            if not known[word] then
+                return nil,
+                    `The word {word} names no check and no category. The words are {listed}.`
+            end
+        end
+    end
+
+    -- Pick each check that is named and not left out
+    local named: { [string]: boolean } = {}
+    for _, word in ipairs(only) do
+        named[word] = true
+    end
+    local left: { [string]: boolean } = {}
+    for _, word in ipairs(skip) do
+        left[word] = true
+    end
+    local picked: { Check<S> } = {}
+    for _, check in ipairs(checks) do
+        local wanted = #only == 0 or named[check.word] or named[check.category]
+        if wanted and not left[check.word] and not left[check.category] then
+            picked[#picked + 1] = check
+        end
+    end
+    if #picked == 0 then
+        return nil, `The selection leaves no check to run. The words are {listed}.`
+    end
+    return picked, nil
 end
 
 ---Rewrite a file with its `//` one-liner periods dropped.
