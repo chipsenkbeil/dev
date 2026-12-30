@@ -10,6 +10,8 @@ local os = require("@dev/os")
 local text = require("@dev/text")
 local guards = require("@dev/board/guards")
 local land = require("@dev/board/land")
+local landrows = require("@dev/board/landrows")
+local landrun = require("@dev/board/landrun")
 local pomb = require("@dev/board/pomb")
 local hold = require("@dev/board/hold")
 local remote = require("@dev/remote")
@@ -2226,7 +2228,7 @@ local function record_land_rows(
         ---the landing commit
         state: check.State,
         ---the rows that passed or that an earlier record held
-        landed: { land.LandedRow },
+        landed: { landrows.LandedRow },
     }
 )
     local backend, card, state, landed = opts.backend, opts.card, opts.state, opts.landed
@@ -2239,7 +2241,7 @@ local function record_land_rows(
     end
     local held = claims.read(card.id)
     local ok, message =
-        write_record(backend, card.id, land.rows_record(state, landed), held and held.fence)
+        write_record(backend, card.id, landrows.rows_record(state, landed), held and held.fence)
     if not ok then
         command.note(
             "The rows that passed were not recorded on card "
@@ -2387,8 +2389,8 @@ local function land_prepare(opts: LandPrepareOpts): (clock.Result?, Prepared?)
     local ran: { string } = {}
 
     local renew_rows = land_renewer(backend, card, others, name, held_turn)
-    local landed: { land.LandedRow } = {}
-    local earlier = land.earlier_rows(fresh, state.commit)
+    local landed: { landrows.LandedRow } = {}
+    local earlier = landrows.earlier_rows(fresh, state.commit)
     if carried then
         local rechecked
 
@@ -2854,7 +2856,7 @@ local function settle(opts: SettleOpts): clock.Result?
         release_landed(backend, left, held)
     end
     local dropped = if pushed
-        then "\n" .. land.drop_pushed(root_of(backend), pushed.local_commit, pushed.commit)
+        then "\n" .. landrun.drop_pushed(root_of(backend), pushed.local_commit, pushed.commit)
         else ""
     return {
         output = string.format("settled %s at commit %s and moved it to %s", short, commit, target)

@@ -3,6 +3,7 @@ local os = require("@dev/os")
 local fs = require("@dev/fs")
 local check = require("@dev/board/check")
 local land = require("@dev/board/land")
+local landrun = require("@dev/board/landrun")
 local vcs = require("@dev/vcs")
 
 type Fields = {
@@ -86,7 +87,7 @@ end
 ---@return output what the land printed
 ---@return dropped one line for each change abandoned, branch deleted or candidate kept
 function Workspace.merge_into_trunk(self: Workspace): (boolean, string, { string })
-    return land.run(self.root)
+    return landrun.run(self.root)
 end
 
 return M

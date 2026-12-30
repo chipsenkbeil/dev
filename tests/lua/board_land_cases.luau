@@ -12,6 +12,7 @@ local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
 local land = require("@dev/board/land")
+local landrows = require("@dev/board/landrows")
 local localboard = require("@dev/board/localboard")
 local prose = require("@dev/prose")
 local review = require("@dev/board/review")
@@ -6913,7 +6914,7 @@ if has_jj then
 
         -- Expect the record to name the commit, the row and its result
         local commit = head(project.root)
-        local record = assert(land.earlier_rows(comments(project.home), commit))
+        local record = assert(landrows.earlier_rows(comments(project.home), commit))
         eq(record.commit, commit)
         eq(record.rows, { { name = "recheck", run = "bin/mark", run_id = "-" } })
 
@@ -7021,7 +7022,7 @@ if has_jj then
         refused(project, id, { "recheck row failed" }, { LAND_TRUNK = LAND_TRUNK_KEEP })
 
         -- Expect no record on the card
-        eq(land.earlier_rows(comments(project.home), head(project.root)), nil)
+        eq(landrows.earlier_rows(comments(project.home), head(project.root)), nil)
     end)
 
     test("land names the ci hub that refused a recheck row while it drains", function()
@@ -7041,7 +7042,7 @@ if has_jj then
             `Run \`dev board land {id:sub(1, 8)}\` again once the drain lifts.`,
         }, { LAND_TRUNK = LAND_TRUNK_KEEP })
         eq(out:find("recheck row failed", 1, true), nil, out)
-        eq(land.earlier_rows(comments(project.home), head(project.root)), nil)
+        eq(landrows.earlier_rows(comments(project.home), head(project.root)), nil)
     end)
 
     test("land names the ci hub that refused a compile row with exit 12", function()

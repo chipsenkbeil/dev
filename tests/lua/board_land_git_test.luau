@@ -7,6 +7,8 @@ local runtime = require("@dev/runtime")
 local fs = require("@dev/fs")
 local check = require("@dev/board/check")
 local land = require("@dev/board/land")
+local landrows = require("@dev/board/landrows")
+local landrun = require("@dev/board/landrun")
 local board = require("@dev/board")
 local cmd_board = require("@dev/cmd/board")
 local board_support = require("./board_support")
@@ -801,14 +803,14 @@ test("git recheck skips a row that the record of this commit holds", function()
     })
     eq(problem, nil)
     eq(landed, { { name = "recheck", run = "true", run_id = "-" } })
-    local body = land.rows_record({ commit = landing, change = "-" }, landed)
-    eq(land.parse_rows(body).rows, landed)
+    local body = landrows.rows_record({ commit = landing, change = "-" }, landed)
+    eq(landrows.parse_rows(body).rows, landed)
 
     -- Expect a record of another commit to hold nothing, and only the newest record to count
-    eq(land.earlier_rows({ { body = body } }, first), nil)
-    local newer = land.rows_record({ commit = first, change = "-" }, landed)
-    eq(land.earlier_rows({ { body = body }, { body = newer } }, landing), nil)
-    eq(land.earlier_rows({ { body = newer }, { body = body } }, landing).commit, landing)
+    eq(landrows.earlier_rows({ { body = body } }, first), nil)
+    local newer = landrows.rows_record({ commit = first, change = "-" }, landed)
+    eq(landrows.earlier_rows({ { body = body }, { body = newer } }, landing), nil)
+    eq(landrows.earlier_rows({ { body = newer }, { body = body } }, landing).commit, landing)
 
     -- Expect the record of this commit to skip the row, say why and hand the row back as held
     local notes, again, reported = {}, {}, {}
@@ -823,7 +825,7 @@ test("git recheck skips a row that the record of this commit holds", function()
         report = function(rerun: land.Rerun)
             reported[#reported + 1] = rerun
         end,
-        earlier = land.earlier_rows({ { body = body } }, landing),
+        earlier = landrows.earlier_rows({ { body = body } }, landing),
         landed = again,
     })
     eq(problem, nil)
@@ -844,7 +846,7 @@ test("git recheck skips a row that the record of this commit holds", function()
         card = "abc12345",
         rows = { "true", "echo" },
         note = function() end,
-        earlier = land.earlier_rows({ { body = body } }, landing),
+        earlier = landrows.earlier_rows({ { body = body } }, landing),
         landed = mixed,
     })
     eq(problem, nil)
@@ -856,12 +858,12 @@ end)
 
 test("git land rows record refuses a body that is not one", function()
     local good = "dev-land-rows: commit=ab12 change=- rows=1\n1 compile pass - dev --remote lint"
-    ok(land.parse_rows(good) ~= nil)
-    eq(land.parse_rows("dev-check: commit=ab12 change=- rows=1\n1 compile pass - x"), nil)
-    eq(land.parse_rows("dev-land-rows: commit=ab12 change=- rows=2\n1 compile pass - x"), nil)
-    eq(land.parse_rows("dev-land-rows: commit=ab12 change=- rows=1\n1 always pass - x"), nil)
-    eq(land.parse_rows("dev-land-rows: commit=ab12 change=- rows=1\n2 compile pass - x"), nil)
-    eq(land.parse_rows("dev-land-rows: commit=ab12 change=- rows=1\n1 compile pass zz x"), nil)
+    ok(landrows.parse_rows(good) ~= nil)
+    eq(landrows.parse_rows("dev-check: commit=ab12 change=- rows=1\n1 compile pass - x"), nil)
+    eq(landrows.parse_rows("dev-land-rows: commit=ab12 change=- rows=2\n1 compile pass - x"), nil)
+    eq(landrows.parse_rows("dev-land-rows: commit=ab12 change=- rows=1\n1 always pass - x"), nil)
+    eq(landrows.parse_rows("dev-land-rows: commit=ab12 change=- rows=1\n2 compile pass - x"), nil)
+    eq(landrows.parse_rows("dev-land-rows: commit=ab12 change=- rows=1\n1 compile pass zz x"), nil)
 end)
 
 test("git recheck reruns rows for an unchanged patch that edits lint", function()
@@ -1368,7 +1370,7 @@ test("land.git.run pushes HEAD to trunk and refuses a rejected push", function()
         local commit = head(root)
 
         -- Land it and expect trunk to hold the commit
-        local landed, out = land.run(root)
+        local landed, out = landrun.run(root)
         eq(landed, true, out)
         eq(remote_main(root), commit)
         eq(land.trunk_commit(root, "-"), commit)
@@ -1380,7 +1382,7 @@ test("land.git.run pushes HEAD to trunk and refuses a rejected push", function()
         git(root, "commit", "-q", "-m", "feat: stale")
 
         -- Expect the push to be rejected and trunk to stay where it was
-        landed, out = land.run(root)
+        landed, out = landrun.run(root)
         eq(landed, false)
         ok(out:find("rejected", 1, true), out)
         eq(remote_main(root), commit)
@@ -1403,7 +1405,7 @@ test("land.git.run from a worktree on main leaves it on main", function()
         local commit = head(worktree)
 
         -- Land from the worktree and expect trunk to hold the commit
-        local landed, out, lines = land.run(worktree)
+        local landed, out, lines = landrun.run(worktree)
         eq(landed, true, out)
         eq(remote_main(root), commit)
 
@@ -1425,7 +1427,7 @@ test("land.git.run names a bad forge kind in a sentence", function()
 
         -- Land with a bogus forge, restoring the setting afterwards
         os.setenv("JJ_FORGE", "bogus")
-        local ran, landed, out = pcall(land.run, root)
+        local ran, landed, out = pcall(landrun.run, root)
         os.setenv("JJ_FORGE", before)
         assert(ran, landed)
 
@@ -1622,7 +1624,7 @@ test("land.git.settled_commit names a checked commit only once trunk holds it", 
         eq(land.settled_commit(root, record), nil)
 
         -- Land the commit and expect trunk to hold it
-        local landed, out = land.run(root)
+        local landed, out = landrun.run(root)
         eq(landed, true, out)
         eq(land.settled_commit(root, record), record.commit)
     end)
