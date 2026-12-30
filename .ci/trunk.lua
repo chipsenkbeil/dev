@@ -1,5 +1,17 @@
 -- Lint and test dev on trunk after each landing, as a change run does
 local CARGO = "export PATH=$HOME/.cargo/bin:$PATH; "
+local STYLUA_URL = "https://github.com/JohnnyMorganz/StyLua/releases/download/v$version/"
+    .. "stylua-linux-x86_64.zip"
+local STYLUA_INSTALL = CARGO
+    .. "stylua --version; "
+    .. "read -r version sha < .dev/stylua-version; "
+    .. 'stylua --version | grep -qx "stylua $version" || { '
+    .. 'tmp=$(mktemp -d) && curl -fsSL -o "$tmp/stylua.zip" '
+    .. STYLUA_URL
+    .. ' && echo "$sha  $tmp/stylua.zip" | sha256sum -c - '
+    .. '&& mkdir -p "$HOME/.cargo/bin" '
+    .. '&& unzip -o -q "$tmp/stylua.zip" -d "$HOME/.cargo/bin" '
+    .. '&& chmod +x "$HOME/.cargo/bin/stylua"; }'
 local PACMAN_PACKAGES =
     "git jujutsu bats shellcheck shfmt stylua selene luau ast-grep jq go-yq dash stow ripgrep fd sd man-db zsh fish unzip"
 local ROOT_CLONE = "/root/dev"
@@ -44,6 +56,7 @@ return {
             matrix = { { target = "linux-rust" } },
             run = function()
                 prepare()
+                ci.sh(STYLUA_INSTALL, { title = "Install the pinned stylua" })
                 ci.sh(CARGO .. "cargo build --locked", { title = "build" })
                 ci.sh(CARGO .. "./target/debug/dev lint </dev/null", { title = "lint" })
             end,

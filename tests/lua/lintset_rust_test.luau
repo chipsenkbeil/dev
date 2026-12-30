@@ -42,16 +42,40 @@ local function lines(...: string): string
     return table.concat({ ... }, "\n")
 end
 
-local function lint_args(): { string }
+local function lint_args(keep: string?): { string }
     local args = { "lint" }
-    for _, word in ipairs(SKIPS) do
-        args[#args + 1] = word
+    for index, word in ipairs(SKIPS) do
+        if keep == nil or (word ~= keep and SKIPS[index + 1] ~= keep) then
+            args[#args + 1] = word
+        end
     end
     return args
 end
 
 local function contains(text: string, part: string)
     ok(text:find(part, 1, true), `missing {part} in {text}`)
+end
+
+-- Lint a project with a stylua stub that prints `reported`, and a pin file when `pin` is set
+local function lint_with_stylua(pin: string?, reported: string): (string, number)
+    -- Lay out the project, with the pin file only when asked for
+    local files = {
+        [".dev/commands/lint.luau"] = script("lint"),
+        ["Cargo.toml"] = manifest("2024"),
+    }
+    if pin then
+        files[".dev/stylua-version"] = `{pin}\n`
+    end
+    local root = support.sandbox(files, {})
+
+    -- Put the stylua stub on the sandbox's PATH
+    assert(fs.write(root .. "/bin/stylua", lines("#!/bin/sh", `echo "{reported}"`, "")))
+    assert(os.run({ "chmod", "755", root .. "/bin/stylua" }) == 0, "chmod failed")
+
+    -- Run lint with the stylua check kept
+    local out, code = support.dev(root, lint_args("stylua"))
+    fs.remove(root, { recursive = true })
+    return out, code
 end
 
 test("lint fails a wrong edition, a derive list out of order and a bare doc summary", function()
@@ -83,6 +107,31 @@ test("lint passes a project whose edition, derive list and doc summary are right
     fs.remove(root, { recursive = true })
     eq(code, 0)
     ok(not out:find("These checks failed", 1, true), out)
+end)
+
+test("the stylua check fails on a version other than the pin", function()
+    local out, code = lint_with_stylua("2.7.0", "stylua 2.6.0")
+    eq(code, 1)
+    contains(out, "The installed stylua is 2.6.0, but `.dev/stylua-version` pins 2.7.0.")
+    contains(out, "These checks failed: stylua.")
+end)
+
+test("the stylua check passes on the pinned version", function()
+    local out, code = lint_with_stylua("2.7.0", "stylua 2.7.0")
+    eq(code, 0)
+    ok(not out:find("pins 2.7.0", 1, true), out)
+end)
+
+test("the stylua check fails when stylua prints no version", function()
+    local out, code = lint_with_stylua("2.7.0", "no version here")
+    eq(code, 1)
+    contains(out, "The installed stylua has an unknown version")
+end)
+
+test("the stylua check passes when the repo pins no version", function()
+    local out, code = lint_with_stylua(nil, "stylua 1.0.0")
+    eq(code, 0)
+    ok(not out:find("pins", 1, true), out)
 end)
 
 test("fmt adds the summary period outside hidden folders and drops a one-liner period", function()

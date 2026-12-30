@@ -89,6 +89,16 @@ stylua over `.dev` and `.ci`, then appends the period to each Luau doc summary
 that lacks one, which `dev lint` requires. Then `.dev/project/fmt.luau` runs
 stylua over the rest of the Luau files with the same config.
 
+Two stylua releases can lay out the same file differently, so
+`.dev/stylua-version` pins one, as the version and the sha256 of the Linux
+release zip. The stylua check in the lint set fails when `stylua --version` is
+not that version, and it names both.
+
+ci's lint jobs in `.ci/jobs.lua` and `.ci/trunk.lua` download that zip, check
+the sha256 and unzip it into `~/.cargo/bin`, unless the stylua on PATH already
+has the version. dotfiles pins the same release in its `releases.tsv`, so a
+raise edits both files together.
+
 `dev lock` is `.dev/commands/lock.luau`, which works the same way. Its ci job
 `lock` runs `cargo fetch` without `--locked` and keeps the change to
 `Cargo.lock` as a patch, which dev applies here. Run it after a dependency

@@ -929,6 +929,26 @@ local function install_nightly(state: State, pin: string): boolean
     return install == 0 and has_nightly(state, pin)
 end
 
+local function stylua_is_pinned(state: State): boolean
+    -- Pass when the repo pins no stylua version, or the installed one is the pinned one
+    local want = read(state, ".dev/stylua-version"):match("^%s*(%S+)")
+    if not want then
+        return true
+    end
+    local out = os.capture({ "stylua", "--version" }, { cwd = state.root })
+    local found = out:match("(%d+%.%d+%.%d+%S*)")
+    if found == want then
+        return true
+    end
+    local have = if found then `is {found}` else "has an unknown version"
+    state.lint:fail(
+        "stylua",
+        `The installed stylua {have}, but \`.dev/stylua-version\` pins {want}. `
+            .. "Install the pinned version as CONTRIBUTING.md describes."
+    )
+    return false
+end
+
 local function check_fmt(state: State)
     -- Check formatting with nightly rustfmt, installing it under CI, or note that it is missing
     local lint = state.lint
@@ -959,7 +979,11 @@ end
 local function check_stylua(state: State)
     local lint = state.lint
     local dev_lua = lint:dev_lua()
-    if #dev_lua > 0 and lint:have("stylua", "Install stylua and put it on PATH.") then
+    if
+        #dev_lua > 0
+        and lint:have("stylua", "Install stylua and put it on PATH.")
+        and stylua_is_pinned(state)
+    then
         lint:check(
             "stylua",
             lintset.with_files({ "stylua", "--check", "--config-path", "stylua.toml" }, dev_lua)

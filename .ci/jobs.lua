@@ -6,6 +6,18 @@ local NIGHTLY_RUSTFMT = "cargo +"
     .. " fmt --version || rustup toolchain install "
     .. PINNED
     .. " --profile minimal -c rustfmt"
+local STYLUA_URL = "https://github.com/JohnnyMorganz/StyLua/releases/download/v$version/"
+    .. "stylua-linux-x86_64.zip"
+local STYLUA_INSTALL = CARGO
+    .. "stylua --version; "
+    .. "read -r version sha < .dev/stylua-version; "
+    .. 'stylua --version | grep -qx "stylua $version" || { '
+    .. 'tmp=$(mktemp -d) && curl -fsSL -o "$tmp/stylua.zip" '
+    .. STYLUA_URL
+    .. ' && echo "$sha  $tmp/stylua.zip" | sha256sum -c - '
+    .. '&& mkdir -p "$HOME/.cargo/bin" '
+    .. '&& unzip -o -q "$tmp/stylua.zip" -d "$HOME/.cargo/bin" '
+    .. '&& chmod +x "$HOME/.cargo/bin/stylua"; }'
 local PACMAN_PACKAGES =
     "git jujutsu bats shellcheck shfmt stylua selene luau ast-grep jq go-yq dash stow ripgrep fd sd man-db zsh fish unzip"
 local ROOT_CLONE = "/root/dev"
@@ -245,6 +257,7 @@ fi
             reuse = true,
             run = function()
                 prepare()
+                ci.sh(STYLUA_INSTALL, { title = "Install the pinned stylua" })
                 ci.sh(CARGO .. "cargo build --locked", { title = "build" })
                 local command = "./target/debug/dev lint"
                 for _, word in ipairs(ci.args) do
