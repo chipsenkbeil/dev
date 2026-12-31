@@ -1064,19 +1064,20 @@ function M.turn(backend: core.Backend, opts: command.Opts, args: command.Args): 
         return failure(`Card {short} is done. There is nothing to land.`)
     end
     if taken_turn then
-        local extension = turn.extend(backend, taken_turn, seconds)
-        message = extension.message
-        if extension.capped then
-            turn.release(backend, taken_turn)
-            return failure(message)
-        end
-        if extension.renewed then
-            return failure(message)
-        end
-        if extension.ok then
+        local extended, extend_message, details = turn.extend(backend, taken_turn, seconds)
+        if extended then
             return {
                 output = `Renewed the landing turn held for {short} for {seconds} more seconds.`,
             }
+        end
+        message = extend_message
+        local code = details and details.code
+        if code == turn.RenewReason.CAPPED then
+            turn.release(backend, taken_turn)
+            return failure(message)
+        end
+        if code == turn.RenewReason.NOT_NOTED then
+            return failure(message)
         end
         if turn.held(backend, name, short) then
             return failure(message)

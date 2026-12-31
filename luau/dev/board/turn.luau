@@ -701,36 +701,32 @@ function M.held(backend: core.Backend, name: string, card: string): (Turn?, stri
         nil
 end
 
-export type Renewal = {
-    ---true while the turn is still this holder's
-    ok: boolean,
-    ---why the turn is lost or over the cap of a hold
-    message: string?,
-    ---true when a hold has been kept for `MAX_HOLD_SECONDS` already
-    capped: boolean,
-}
+export type RenewReason = "lost" | "capped" | "not_noted"
 
-export type Extension = Renewal & {
-    ---true when the claim was renewed but the lease could not be noted
-    renewed: boolean,
+---Why a turn was not renewed.
+M.RenewReason = { LOST = "lost", CAPPED = "capped", NOT_NOTED = "not_noted" }
+
+export type RenewFailure = {
+    ---one of `RenewReason`
+    code: RenewReason,
 }
 
 ---Renew `turn`, which fails once another card has it.
 ---@param backend the board backend
 ---@param turn the turn in hand
----@return the renewal and why it failed
-function M.renew(backend: core.Backend, turn: Turn): Renewal
+---@return ok true when the turn was renewed
+---@return message why it was not
+---@return details the `RenewFailure` of a refusal
+function M.renew(backend: core.Backend, turn: Turn): (boolean?, string?, RenewFailure?)
     if turn.hold and store.stamp(store.now() - M.MAX_HOLD_SECONDS) >= turn.taken then
-        return {
-            ok = false,
-            message = string.format(
+        return nil,
+            string.format(
                 "The landing turn has been held since %s, the most it may be kept (%d seconds). "
                     .. "It is given back and has to be asked for again.",
                 turn.taken,
                 M.MAX_HOLD_SECONDS
             ),
-            capped = true,
-        }
+            { code = M.RenewReason.CAPPED }
     end
     local fence, message = backend:claim(
         turn.card,
@@ -738,34 +734,36 @@ function M.renew(backend: core.Backend, turn: Turn): Renewal
         { ttl = turn.lease, fence = turn.fence, lease = true }
     )
     if not fence then
-        return {
-            ok = false,
-            message = "The landing turn was lost." .. sentence_after(message),
-            capped = false,
-        }
+        return nil,
+            "The landing turn was lost." .. sentence_after(message),
+            { code = M.RenewReason.LOST }
     end
     if fence ~= turn.fence then
         backend:release(turn.card, fence)
-        return {
-            ok = false,
-            message = "The landing turn ran out and was lost. Ask for it again.",
-            capped = false,
-        }
+        return nil,
+            "The landing turn ran out and was lost. Ask for it again.",
+            { code = M.RenewReason.LOST }
     end
-    return { ok = true, capped = false }
+    return true, nil, nil
 end
 
 ---Renew `turn` for at least `seconds`, then go back to the lease the holder asked for.
 ---@param backend the board backend
 ---@param turn the turn in hand
 ---@param seconds the lease of this one renewal, never below the turn's own lease
----@return the renewal and why it failed
-function M.stretch(backend: core.Backend, turn: Turn, seconds: number): Renewal
+---@return ok true when the turn was renewed
+---@return message why it was not
+---@return details the `RenewFailure` of a refusal
+function M.stretch(
+    backend: core.Backend,
+    turn: Turn,
+    seconds: number
+): (boolean?, string?, RenewFailure?)
     local own = turn.lease
     turn.lease = math.max(own, seconds)
-    local result = M.renew(backend, turn)
+    local renewed, message, details = M.renew(backend, turn)
     turn.lease = own
-    return result
+    return renewed, message, details
 end
 
 ---Renew a hold for `seconds` and record that lease, so a later landing renews to it.
@@ -774,24 +772,26 @@ end
 ---@param backend the board backend
 ---@param held the hold in hand
 ---@param seconds the new lease
----@return the extension and why it failed
-function M.extend(backend: core.Backend, held: Turn, seconds: number): Extension
+---@return ok true when the hold was renewed and its lease noted
+---@return message why it was not
+---@return details the `RenewFailure` of a refusal, `NOT_NOTED` when only the note failed
+function M.extend(
+    backend: core.Backend,
+    held: Turn,
+    seconds: number
+): (boolean?, string?, RenewFailure?)
     held.lease = seconds
-    local renewal = M.renew(backend, held)
-    if not renewal.ok then
-        return { ok = false, message = renewal.message, capped = renewal.capped, renewed = false }
+    local renewed, message, details = M.renew(backend, held)
+    if not renewed then
+        return nil, message, details
     end
-    local noted, message = note_holder(backend, held)
+    local noted, note_message = note_holder(backend, held)
     if not noted then
-        return {
-            ok = false,
-            message = "The hold was renewed but its lease could not be noted."
-                .. sentence_after(message),
-            capped = false,
-            renewed = true,
-        }
+        return nil,
+            "The hold was renewed but its lease could not be noted." .. sentence_after(note_message),
+            { code = M.RenewReason.NOT_NOTED }
     end
-    return { ok = true, capped = false, renewed = false }
+    return true, nil, nil
 end
 
 ---Give `turn` back, and end a hold on the board too, so a later `held` finds nothing.

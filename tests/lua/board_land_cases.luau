@@ -5643,7 +5643,7 @@ if has_jj then
         -- Make the recheck stretch report the turn lost
         local stretch = turn.stretch
         turn.stretch = function()
-            return { ok = false, message = "The turn was lost.", capped = false }
+            return nil, "The turn was lost.", { code = turn.RenewReason.LOST }
         end
 
         -- Land as the lander, then undo every override
@@ -5657,10 +5657,44 @@ if has_jj then
 
         -- Refuse with the turn's message, landing nothing
         eq(result.code, 1, result.message)
-        ok(result.message:find("The turn was lost.", 1, true), result.message)
+        ok(result.message:find("cannot land. The turn was lost.", 1, true), result.message)
         eq(landed_calls(project.log), "")
         eq(column_of(project.home, id), support.COLUMN_NAME.VERIFY)
         eq(turn_holder(project.home), nil)
+    end)
+
+    test("land refuses when the renewal before the push loses the turn", function()
+        -- Verify a card, take the turn and open the board under the card
+        local project = jj_project()
+        local id = review_ready(project)
+        must(dev(project, { "board", "turn", id }))
+        local backend, restore = board_at(project.home)
+        backend.root = project.root
+
+        -- Make the renewal before the push report the turn lost
+        local stretch, renew = turn.stretch, turn.renew
+        turn.stretch = function()
+            return true, nil, nil
+        end
+        turn.renew = function()
+            return nil, "The landing turn was lost.", { code = turn.RenewReason.LOST }
+        end
+
+        -- Land as the lander, then undo every override
+        local previous = dev_os.getenv("DEV_AGENT") or ""
+        dev_os.setenv("DEV_AGENT", "dotfiles/lander")
+        local passed, result = pcall(cmd_board.run, "land", { id }, backend)
+        dev_os.setenv("DEV_AGENT", previous)
+        turn.stretch = stretch
+        turn.renew = renew
+        restore()
+        assert(passed, result)
+
+        -- Refuse with the turn's message, landing nothing
+        eq(result.code, 1, result.message)
+        ok(result.message:find("cannot land. The landing turn was lost.", 1, true), result.message)
+        eq(landed_calls(project.log), "")
+        eq(column_of(project.home, id), support.COLUMN_NAME.VERIFY)
     end)
 
     local function carry_project()
@@ -10081,6 +10115,70 @@ if has_jj then
         local out, code = dev(project, { "board", "turn", id }, { DEV_AGENT = "dotfiles/other" })
         eq(code, 0, out)
         eq(assert(turn_holder(project.home)).name, "dotfiles/other")
+    end)
+
+    test("turn refuses a lease it could not note and takes no new turn", function()
+        -- Hold the turn on a verified card
+        local project = jj_project()
+        local id = in_verify(project)
+        must(dev(project, { "board", "turn", id, "--hold", tostring(HELD_LEASE_SECONDS) }))
+
+        -- Fail every note while the holder renews
+        local backend, restore = board_at(project.home)
+        backend.root = project.root
+        backend.note = function()
+            return nil, "the board is down"
+        end
+        local previous = dev_os.getenv("DEV_AGENT") or ""
+        dev_os.setenv("DEV_AGENT", "dotfiles/lander")
+        local passed, result = pcall(cmd_board.run, "turn", { id, "--hold", "120" }, backend)
+        dev_os.setenv("DEV_AGENT", previous)
+        restore()
+        assert(passed, result)
+
+        -- Refuse with the note failure and keep the hold with its holder
+        eq(result.code, 1, result.message)
+        ok(
+            result.message:find(
+                "The hold was renewed but its lease could not be noted. The board is down.",
+                1,
+                true
+            ),
+            result.message
+        )
+        eq(assert(turn_holder(project.home)).name, "dotfiles/lander")
+    end)
+
+    test("turn asks for the turn again when the hold is lost during the renewal", function()
+        -- Hold the turn on a verified card
+        local project = jj_project()
+        local id = in_verify(project)
+        must(dev(project, { "board", "turn", id, "--hold", tostring(HELD_LEASE_SECONDS) }))
+        local backend, restore = board_at(project.home)
+        backend.root = project.root
+
+        -- Free the claim right after the hold is found, so the renewal loses it
+        local held = turn.held
+        turn.held = function(on: any, name: string, card: string)
+            turn.held = held
+            local found, message, lost = held(on, name, card)
+            if found then
+                backend:release(found.card, found.fence)
+            end
+            return found, message, lost
+        end
+        local previous = dev_os.getenv("DEV_AGENT") or ""
+        dev_os.setenv("DEV_AGENT", "dotfiles/lander")
+        local passed, result = pcall(cmd_board.run, "turn", { id, "--hold", "120" }, backend)
+        dev_os.setenv("DEV_AGENT", previous)
+        turn.held = held
+        restore()
+        assert(passed, result)
+
+        -- Take a new hold in place of the lost one
+        eq(result.output ~= nil, true, result.message)
+        ok(result.output:find("Holding the landing turn for " .. id, 1, true), result.output)
+        eq(assert(turn_holder(project.home)).name, "dotfiles/lander")
     end)
 
     test("a failed jj land under a hold keeps the hold with the kept line", function()

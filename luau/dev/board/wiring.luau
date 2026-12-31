@@ -2408,9 +2408,10 @@ local function land_prepare(opts: LandPrepareOpts): (clock.Result?, Prepared?)
     end
     local trunk_always = config.get_text(root_of(backend), "board.land.always", trunk_text)
     if (carried or trunk_always ~= nil) and held_turn then
-        local stretched = turn.stretch(backend, held_turn, turn.RECHECK_LEASE_SECONDS)
-        if not stretched.ok then
-            local lost = failure("Card " .. short .. " cannot land. " .. (stretched.message or ""))
+        local stretched, stretch_message =
+            turn.stretch(backend, held_turn, turn.RECHECK_LEASE_SECONDS)
+        if not stretched then
+            local lost = failure("Card " .. short .. " cannot land. " .. (stretch_message or ""))
             lost.lost = true
             return lost, nil
         end
@@ -2572,9 +2573,9 @@ local function land_held(opts: LandHeldOpts): clock.Result
         end
         companions[#companions + 1] = other
     end
-    local renewal = turn.renew(backend, held_turn)
-    if not renewal.ok then
-        local lost = failure("Card " .. short .. " cannot land. " .. (renewal.message or ""))
+    local renewed, renew_message = turn.renew(backend, held_turn)
+    if not renewed then
+        local lost = failure("Card " .. short .. " cannot land. " .. (renew_message or ""))
         lost.lost = true
         return lost
     end
