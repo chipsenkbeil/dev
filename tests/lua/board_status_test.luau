@@ -4,6 +4,7 @@ local testing = require("@dev/testing")
 local test, eq, ok = testing.test, testing.eq, testing.ok
 local os = require("@dev/os")
 local fs = require("@dev/fs")
+local json = require("@dev/json")
 local trigger = require("@dev/board/trigger")
 local trunk = require("@dev/board/trunk")
 local pombcli = require("@dev/board/pombcli")
@@ -44,13 +45,31 @@ test("every subcommand without a [board] section says so and exits 1", function(
     eq(requests(root), "")
 end)
 
-test("status prints the backend and the board without reaching out", function()
+test("status prints the backend and the board and writes nothing to the board", function()
     local root, home = sandbox()
     local out, code = dev(root, home, { "board", "status" })
     eq(out, `backend: pomb\nboard: dotfiles\npomb: {root}/bin/pomb\n`)
     eq(code, 0)
-    eq(read(root, "calls"), "")
-    eq(requests(root), "")
+
+    -- Expect the token read through gpg and only the reads that list the open cards
+    ok(read(root, "calls"):find("gpg read secrets/worker/token/pomb", 1, true), read(root, "calls"))
+    local sent = {}
+    for line in requests(root):gmatch("[^\n]+") do
+        if line:sub(1, 2) ~= "  " then
+            sent[#sent + 1] = line
+        end
+    end
+    eq(sent, {
+        "GET /api/boards body=",
+        "GET /api/boards/board-1 body=",
+        "GET /api/boards/board-1/colors body=",
+        "GET /api/boards/board-1/tasks?limit=1000&column_id=col-icebox body=",
+        "GET /api/boards/board-1/tasks?limit=1000&column_id=col-backlog body=",
+        "GET /api/boards/board-1/tasks?limit=1000&column_id=col-ready body=",
+        "GET /api/boards/board-1/tasks?limit=1000&column_id=col-progress body=",
+        "GET /api/boards/board-1/tasks?limit=1000&column_id=col-review body=",
+        "GET /api/boards/board-1/tasks?limit=1000&column_id=col-blocked body=",
+    })
 end)
 
 test("status on a pomb board with no pomb on PATH says so and still exits 0", function()
@@ -58,12 +77,13 @@ test("status on a pomb board with no pomb on PATH says so and still exits 0", fu
     local root, home = sandbox()
     local out, code = dev(root, home, { "board", "status" }, { env = { PATH = `{root}/none` } })
 
-    -- Expect the missing line after the board line and a clean exit
+    -- Expect the missing line after the board line, a warning for the unreadable board, exit 0
     eq(code, 0, out)
     eq(
         out,
         "backend: pomb\nboard: dotfiles\n"
             .. "pomb: not on PATH. Install it from pomb's release, as `dev help boards` says.\n"
+            .. "The epics in flight could not be read: Board unavailable: The password store is locked or has no entry secrets/worker/token/pomb.\n"
     )
 end)
 
@@ -221,7 +241,13 @@ test("the board name defaults to the project directory", function()
         }, "\n"),
     })
     local out = dev(root, home, { "board", "status" })
-    eq(out, `backend: pomb\nboard: {fs.basename(root)}\npomb: {root}/bin/pomb\n`)
+    eq(
+        out,
+        `backend: pomb\nboard: {fs.basename(root)}\npomb: {root}/bin/pomb\n`
+            .. `The epics in flight could not be read: Board unavailable: Pomb has no board named {fs.basename(
+                root
+            )}.\n`
+    )
 end)
 
 test("a local board that was never laid out says to run init", function()
@@ -236,7 +262,11 @@ test("a local board that was never laid out says to run init", function()
     ok(out:find("Run `dev board init`.\n", 1, true), out)
     eq(code, 1)
     out, code = dev(root, home, { "board", "status" })
-    eq(out, "backend: local\nboard: " .. fs.basename(root) .. "\n")
+    local name = fs.basename(root)
+    eq(
+        out,
+        `backend: local\nboard: {name}\nThe epics in flight could not be read: No local board at {home}/state/dev/boards/{name}.json. Run \`dev board init\`.\n`
+    )
 end)
 
 test("an unknown backend is refused", function()
@@ -2209,4 +2239,90 @@ test("status prints nothing about trunk on a machine without ci", function()
     -- Expect only the usual lines
     eq(code, 0, out)
     eq(out, "backend: local\nboard: mine\n")
+end)
+
+-- Seed a local board with cards, each a number, a column and optionally a kind and an epic number
+local function epic_board(cards)
+    local root, home = board_sandbox_support.local_sandbox()
+    local tracked = root .. "/.dev/board.json"
+    local path = if fs.exists(tracked) then tracked else support.board_file(home, "mine")
+    support.drop_turn_card(path)
+    local doc = assert(json.decode(assert(fs.read(path))))
+    local columns = {}
+    for _, column in ipairs(doc.columns) do
+        columns[column.name] = column.id
+    end
+    local function id_of(number)
+        return string.format("%08d-aaaa-4aaa-8aaa-aaaaaaaaaaaa", number)
+    end
+    for _, card in ipairs(cards) do
+        local links = {}
+        if card.epic then
+            links[1] = { kind = core.LinkKind.PARENT, target_id = id_of(card.epic) }
+        end
+        doc.cards[#doc.cards + 1] = {
+            id = id_of(card.number),
+            name = `card{card.number}`,
+            column_id = columns[card.column],
+            kind = card.kind,
+            labels = {},
+            links = links,
+            outcomes = {},
+            checks = {},
+            comments = {},
+        }
+    end
+    assert(fs.write(path, assert(json.encode(doc))))
+    return root, home
+end
+
+test("status prints the epics in flight block with one line per started epic", function()
+    -- Seed a started epic with work in each stage, an epic that has not started and a plain card
+    local column = support.COLUMN_NAME
+    local root, home = epic_board({
+        { number = 1, column = column.BACKLOG, kind = core.Kind.EPIC },
+        { number = 2, column = column.PROGRESS, epic = 1 },
+        { number = 3, column = column.READY, epic = 1 },
+        { number = 4, column = column.READY, epic = 1 },
+        { number = 5, column = column.DONE, epic = 1 },
+        { number = 6, column = column.BACKLOG, kind = core.Kind.EPIC },
+        { number = 7, column = column.READY, epic = 6 },
+        { number = 8, column = column.READY },
+    })
+    local out, code = dev(root, home, { "board", "status" })
+
+    -- Expect the block after the board line, with the started epic alone and its open stages
+    eq(code, 0, out)
+    eq(
+        out,
+        "backend: local\nboard: mine\nepics in flight:\n"
+            .. "  00000001 card1: 1 of 4 done, 1 Progress, 2 Ready\n"
+    )
+end)
+
+test("status prints no epics-in-flight block when no epic is started", function()
+    -- Seed an epic whose only child waits in Ready
+    local column = support.COLUMN_NAME
+    local root, home = epic_board({
+        { number = 1, column = column.BACKLOG, kind = core.Kind.EPIC },
+        { number = 2, column = column.READY, epic = 1 },
+    })
+    local out, code = dev(root, home, { "board", "status" })
+
+    -- Expect only the usual lines
+    eq(code, 0, out)
+    eq(out, "backend: local\nboard: mine\n")
+end)
+
+test("status warns once and keeps its lines when the board cannot be read", function()
+    -- Break the board file after the sandbox laid it out
+    local root, home = board_sandbox_support.local_sandbox()
+    assert(fs.write(support.board_file(home, "mine"), "not json"))
+    local out, code = dev(root, home, { "board", "status" })
+
+    -- Expect the usual lines and one warning that names the block
+    eq(code, 0, out)
+    ok(out:find("backend: local\nboard: mine\n", 1, true), out)
+    local _, warnings = out:gsub("The epics in flight could not be read", "")
+    eq(warnings, 1, out)
 end)

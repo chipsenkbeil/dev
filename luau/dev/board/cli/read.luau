@@ -369,6 +369,10 @@ function M.next(backend: core.Backend, opts: command.Opts): Result
             owners += 1
         end
     end
+    local under, warnings = epics.under(backend, card)
+    for _, warning in ipairs(warnings) do
+        command.note(warning)
+    end
     return {
         output = string.format(
             "%s  %d %s, %d the owner's",
@@ -376,7 +380,7 @@ function M.next(backend: core.Backend, opts: command.Opts): Result
             #list,
             #list == 1 and "comment" or "comments",
             owners
-        ) .. link_suffix(backend, card),
+        ) .. link_suffix(backend, card) .. (if under == "" then "" else `\n{under}`),
     }
 end
 

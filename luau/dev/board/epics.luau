@@ -14,6 +14,14 @@ M.MAX_STARTED_KEY = "board.epics.max_started"
 
 ---An open epic of the board.
 export type Epic = {
+    ---the epic's full id
+    id: string,
+    ---the epic's title
+    name: string,
+    ---how many children are done
+    done: number,
+    ---how many children there are
+    total: number,
     ---its place among the open epics in column order, after the ranks of the roadmap board
     rank: number,
     ---the children the board lists, empty when it lists none
@@ -258,7 +266,12 @@ function M.survey(
         if started == nil then
             return nil, why
         end
+        local counted = family.children
         local epic: Epic = {
+            id = card.id,
+            name = card.name,
+            done = if counted then counted.done else 0,
+            total = if counted then counted.total else 0,
             rank = (after or 0) + #survey.epics + 1,
             children = children,
             started = started,
@@ -270,6 +283,189 @@ function M.survey(
         survey.by_id[card.id] = epic
     end
     return survey, nil
+end
+
+---Name the stage a column holds on its board.
+---@param stages the stages of the board the column is on
+---@param column the column's name
+---@return the stage word, nil when the column is none of the open stages
+local function stage_word(stages: core.Stages, column: string): string?
+    if column == stages.ready then
+        return "Ready"
+    elseif column == stages.progress then
+        return "Progress"
+    elseif column == stages.review then
+        return "Review"
+    elseif column == stages.verify then
+        return "Verify"
+    elseif column == stages.release then
+        return "Release"
+    elseif column == stages.blocked then
+        return "Blocked"
+    elseif column == stages.waiting then
+        return "Waiting"
+    elseif column == stages.backlog then
+        return "Backlog"
+    elseif column == stages.icebox then
+        return "Icebox"
+    end
+    return nil
+end
+
+---Count the open children of an epic by the stage each sits in on its own board.
+---@param backend the board the epic sits on
+---@param children the children the board lists
+---@return the count by stage word, nil when a child's board cannot be opened
+---@return why a child's board cannot be opened
+local function open_by_stage(
+    backend: core.Backend,
+    children: { core.Child }
+): ({ [string]: number }?, string?)
+    local counts: { [string]: number } = {}
+    local kept: { [string]: core.Stages } = {}
+    for _, child in ipairs(children) do
+        if child.done or child.column == nil then
+            continue
+        end
+        local key = child.board or ""
+        local stages = kept[key]
+        if not stages then
+            if child.board then
+                local home, why = backend:other_board(child.board)
+                if not home then
+                    return nil, why
+                end
+                stages = stages_of(home)
+            else
+                stages = assert(backend.stages)
+            end
+            kept[key] = stages
+        end
+        local word = stage_word(stages, child.column)
+        if word then
+            counts[word] = (counts[word] or 0) + 1
+        end
+    end
+    return counts, nil
+end
+
+---Name the epic a card belongs to with how far it has come.
+---
+---The line reads `epic ID NAME: N of M done, K Ready`, where K counts the epic's children in the
+---Ready stage of their own board.
+---@param backend the board
+---@param card the card
+---@return the line, nil when the card has no epic or a read failed
+---@return why a read failed
+function M.lines(backend: core.Backend, card: core.Card): (string?, string?)
+    local own, why = backend:family(card.id)
+    if not own then
+        return nil, why
+    end
+    local parent = own.parent
+    if not parent then
+        return nil, nil
+    end
+    local family
+    family, why = backend:family(parent.id)
+    if not family then
+        return nil, why
+    end
+    local counts
+    counts, why = open_by_stage(backend, children_of(family))
+    if not counts then
+        return nil, why
+    end
+    local counted = family.children
+    return string.format(
+        "epic %s %s: %d of %d done, %d Ready",
+        parent.id:sub(1, core.MIN_PREFIX),
+        parent.name,
+        if counted then counted.done else 0,
+        if counted then counted.total else 0,
+        counts.Ready or 0
+    ),
+        nil
+end
+
+---List each started epic of a board with how far it has come and what is open in it.
+---
+---A line reads `ID NAME: N of M done` and then the open children by stage, such as `1 Progress,
+---2 Ready`, in epics order. The block opens with `epics in flight:`.
+---@param backend the board
+---@return the block, nil when no epic is started or a read failed
+---@return why a read failed
+function M.inflight(backend: core.Backend): (string?, string?)
+    local survey, why = M.survey(backend, nil, 0)
+    if not survey then
+        return nil, why
+    end
+    if survey.degraded or survey.started == 0 then
+        return nil, nil
+    end
+    local stage_words = {
+        "Progress",
+        "Review",
+        "Verify",
+        "Release",
+        "Ready",
+        "Blocked",
+        "Waiting",
+        "Backlog",
+        "Icebox",
+    }
+    local rows: { string } = { "epics in flight:" }
+    for _, epic in ipairs(survey.epics) do
+        if not epic.started then
+            continue
+        end
+        local counts
+        counts, why = open_by_stage(backend, epic.children)
+        if not counts then
+            return nil, why
+        end
+        local row = string.format(
+            "  %s %s: %d of %d done",
+            epic.id:sub(1, core.MIN_PREFIX),
+            epic.name,
+            epic.done,
+            epic.total
+        )
+        for _, word in ipairs(stage_words) do
+            if counts[word] then
+                row ..= `, {counts[word]} {word}`
+            end
+        end
+        rows[#rows + 1] = row
+    end
+    return table.concat(rows, "\n"), nil
+end
+
+---Build the lines that follow a card: its epic line, then the epics-in-flight block.
+---
+---A line that cannot be read gives one warning and the other still prints.
+---@param backend the board
+---@param card the card the lines follow
+---@return the lines, empty when there is none
+---@return the warnings, one for each read that failed
+function M.under(backend: core.Backend, card: core.Card): (string, { string })
+    local out: { string } = {}
+    local warnings: { string } = {}
+    local line, why = M.lines(backend, card)
+    if line then
+        out[#out + 1] = line
+    elseif why then
+        warnings[#warnings + 1] =
+            `The epic of {card.id:sub(1, core.MIN_PREFIX)} could not be read: {why}`
+    end
+    local block
+    block, why = M.inflight(backend)
+    if block then
+        out[#out + 1] = block
+    elseif why then
+        warnings[#warnings + 1] = `The epics in flight could not be read: {why}`
+    end
+    return table.concat(out, "\n"), warnings
 end
 
 ---Map each card that holds up a child of a started epic to the best epic rank among them.

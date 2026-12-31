@@ -36,6 +36,10 @@ local CAP_ONE = table.concat({ "[board.epics]", "max_started = 1", "" }, "\n")
 local FAR = { PROGRESS = "Doing", REVIEW = "Checking", DONE = "Closed" }
 local WAITING = "Waiting"
 
+-- What `next` and `session` print under a child of the epic in the seeded family
+local EPIC_LINE = "epic 00000001 card1: 0 of 3 done, 2 Ready\n"
+local IN_FLIGHT = "epics in flight:\n  00000001 card1: 0 of 3 done, 1 Progress, 2 Ready"
+
 test("next shows the top card or says none", function()
     local result = cmd_board.run("next", {}, fake(sample()))
     eq(result.output, "11111111  Ready  1 Pomodoro  docs  Write docs  0 comments, 0 the owner's")
@@ -1832,4 +1836,97 @@ test("pomb next offers a started epic child from a later lane before a plain car
     card = assert(backend:next(COLUMN.READY, { tier = epics.tier_of(backend, 2, warnings_of({})) }))
     eq(card.id, ID_B)
     eq(card.parent, ID_C)
+end)
+
+-- Seed a started epic with one child in progress and two Ready, then a plain Ready card
+local function epic_family_cards()
+    return {
+        tier_epic(1),
+        tier_card(2, COLUMN.PROGRESS, { epic = 1 }),
+        tier_card(3, COLUMN.READY, { epic = 1 }),
+        tier_card(4, COLUMN.READY, { epic = 1 }),
+        tier_card(5, COLUMN.READY),
+    }
+end
+
+test("next prints the epic line under a child card and then the epics in flight block", function()
+    -- Take the child of the started epic that heads Ready
+    local root, home = tier_board(epic_family_cards())
+    local out, code = board_support.dev(root, home, { "board", "next" })
+
+    -- Expect the card line, then the epic line, then the block
+    eq(code, 0, out)
+    ok(out:find("card3", 1, true), out)
+    eq(out:match("^[^\n]*\n(.*)$"), EPIC_LINE .. IN_FLIGHT .. "\n")
+end)
+
+test("next prints no epic line for a card with no epic and keeps the block", function()
+    -- Leave only the plain Ready card and the started epic's progress child
+    local cards = { epic_family_cards()[1], epic_family_cards()[2], epic_family_cards()[5] }
+    local root, home = tier_board(cards)
+    local out, code = board_support.dev(root, home, { "board", "next" })
+
+    -- Expect the block alone under the card line
+    eq(code, 0, out)
+    eq(out:match("^[^\n]*\n(.*)$"), "epics in flight:\n  00000001 card1: 0 of 1 done, 1 Progress\n")
+end)
+
+test("next prints the epic line and no block when no epic is started", function()
+    -- Seed an epic whose only child waits in Ready
+    local root, home = tier_board({
+        tier_epic(1),
+        tier_card(2, COLUMN.READY, { epic = 1 }),
+    })
+    local out, code = board_support.dev(root, home, { "board", "next" })
+
+    -- Expect the card line and the epic line and no block
+    eq(code, 0, out)
+    eq(out:match("^[^\n]*\n(.*)$"), "epic 00000001 card1: 0 of 1 done, 1 Ready\n")
+end)
+
+test("session prints the epic line and the block under its next card", function()
+    -- Start a run on a board whose top Ready card is a child of a started epic
+    local root, home = tier_board(epic_family_cards())
+    local agent = { DEV_AGENT = "mine/one" }
+    local out, code = board_support.dev(root, home, { "board", "session", "--orders", "x" }, agent)
+    eq(code, 0, out)
+
+    -- Resume it and expect the next card, its epic line and the block at the end
+    out, code = board_support.dev(root, home, { "board", "session" }, agent)
+    eq(code, 0, out)
+    local tail = out:match("\nnext:\n[^\n]*\n(.*)$")
+    eq(tail, EPIC_LINE .. IN_FLIGHT .. "\n")
+end)
+
+test("epic line warns when the family is unreadable and the rest stays", function()
+    -- Read a child whose own family cannot be read, on a board that lists no epic
+    local epic, child = tier_id(9), { id = tier_id(1), name = "kid", labels = {} }
+    local backend = other_board_fake({ cards = {}, family = {} })
+    local under, warnings = epics.under(backend, child)
+
+    -- Expect no line and one warning that names the card and the reason
+    eq(under, "")
+    eq(#warnings, 1)
+    ok(warnings[1]:find("could not be read: no family 00000001-", 1, true), warnings[1])
+
+    -- Read a child whose epic is readable on a board whose open cards are not
+    backend = other_board_fake({
+        cards_error = "Pomb answered 500: no message.",
+        family = {
+            [child.id] = { epic = false, parent = { id = epic, name = "big" } },
+            [epic] = {
+                epic = true,
+                children = {
+                    done = 0,
+                    total = 1,
+                    items = { { id = child.id, name = "kid", column = COLUMN.READY } },
+                },
+            },
+        },
+    })
+    under, warnings = epics.under(backend, child)
+
+    -- Expect the epic line to print and one warning for the block
+    eq(under, `epic {epic:sub(1, 8)} big: 0 of 1 done, 1 Ready`)
+    eq(warnings, { "The epics in flight could not be read: Pomb answered 500: no message." })
 end)

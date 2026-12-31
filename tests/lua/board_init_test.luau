@@ -1626,7 +1626,16 @@ test("a project with no [board] section needs --name and then gets one", functio
 
     -- Check the board status reads the new section
     out, code = dev(root, home, tmp, { "board", "status" })
-    eq(out, table.concat({ "backend: pomb", "board: demo", `pomb: {root}/bin/pomb`, "" }, "\n"))
+    eq(
+        out,
+        table.concat({
+            "backend: pomb",
+            "board: demo",
+            `pomb: {root}/bin/pomb`,
+            "The epics in flight could not be read: Set [board.pomb] token in ~/.config/dev/config.toml to a reference that starts with pass:, keychain:, age:, env:, file: or sops:.",
+            "",
+        }, "\n")
+    )
 end)
 
 test("a project with no .dev/config.toml takes --name and gets the file", function()

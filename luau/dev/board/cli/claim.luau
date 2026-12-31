@@ -6,6 +6,7 @@ local common = require("@dev/board/cli/common")
 local config = require("@dev/config")
 local core = require("@dev/board/core")
 local device = require("@dev/board/device")
+local epics = require("@dev/board/epics")
 local gates = require("@dev/board/cli/gates")
 local guards = require("@dev/board/guards")
 local initboard = require("@dev/board/initboard")
@@ -501,6 +502,7 @@ function M.run(backend: core.Backend, opts: command.Opts, run: move.Runner): Res
                 return find_card(home, word or "")
             end,
             card_line = common.card_line,
+            under = epics.under,
             name_chars = setup.NAME_CHARS,
         }
     )

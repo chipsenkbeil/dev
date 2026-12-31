@@ -42,6 +42,8 @@ export type Deps = {
     find_card: (backend: core.Backend, word: string?) -> (core.Card?, Result?),
     ---names a card on one line
     card_line: (card: core.Card) -> string,
+    ---the lines that follow a card, which are its epic line and the epics-in-flight block
+    under: (backend: core.Backend, card: core.Card) -> (string, { string }),
     ---the longest card name
     name_chars: number,
 }
@@ -222,13 +224,21 @@ local function resume_run(backend: core.Backend, opts: Held, deps: Deps): Result
     if not upcoming and message then
         return failure(message)
     end
+    local tail = upcoming and deps.card_line(upcoming) or "no ready cards"
+    if upcoming then
+        local under, notes = deps.under(backend, upcoming)
+        if under ~= "" then
+            tail ..= `\n{under}`
+        end
+        table.move(notes, 1, #notes, #warnings + 1, warnings)
+    end
     return {
         output = table.concat({
             shown.output or "",
             "held by " .. name .. ":",
             #held > 0 and table.concat(held, "\n") or "nothing",
             "next:",
-            upcoming and deps.card_line(upcoming) or "no ready cards",
+            tail,
         }, "\n"),
         warnings = warnings,
     }

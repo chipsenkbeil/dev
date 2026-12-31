@@ -2756,10 +2756,11 @@ It is machine-local. `--remote` refuses it, as does the root refusal.
 
 ### status
 
-`dev board status` prints the board the config names. It makes no board network
-call unless `--all` is given or, on a Pomb board, the offline queue holds
-writes. It then replays them, as every other Pomb command does, and prints
-`queued: N` when some stay queued.
+`dev board status` prints the board the config names. It reads the board's open
+cards for the epics-in-flight block below, and with `--all` it also reads the
+inbox. On a Pomb board whose offline queue holds writes it replays them first,
+as every other Pomb command does, and prints `queued: N` when some stay
+queued.
 
 - It prints `backend: pomb` and `board: <name>` from the config.
 - On a Pomb board it then prints `pomb: PATH` with the path of the `pomb`
@@ -2775,6 +2776,12 @@ writes. It then replays them, as every other Pomb command does, and prints
   moved it onto, or when the checkout or trunk cannot be read. A board that
   deploys keeps the checkout on the shipped commit between ships, so that case
   is no warning.
+- Last of all it prints the epics-in-flight block: `epics in flight:`, then one
+  line per started epic in board order, `ID NAME: N of M done` and its open
+  children by stage, such as `1 Progress, 2 Ready`. An epic is started as
+  `next` reads it (below). A board with no started epic prints no block. When
+  the board cannot be read it prints one warning line on stderr and the lines
+  above stay.
 
 `dev board status --all` then asks Pomb for every card labelled `needs:human`
 on the boards the token sees, the one inbox across boards.
@@ -2982,6 +2989,12 @@ prints the top Ready card that is unclaimed, not blocked and not labelled
 - The card is in the `ls` format, followed by `N comments, M the owner's`
   (`1 comment` for one). On a Pomb board a `link: <url>/t/<card id>` line
   follows it.
+- A card with an epic gets the epic line under it, `epic ID NAME: N of M done,
+  K Ready`, where K counts the epic's children in the Ready stage of their own
+  board. Under that comes the epics-in-flight block of `status` (below), when
+  an epic is started. A card with no epic gets no epic line. A family or board
+  that cannot be read gives one warning line on stderr and the card still
+  prints.
 - With no such card it prints `No ready cards.` (exit 0). When Ready cards
   remain but are blocked and the first blocked chain ends at an unclaimed Ready
   or Backlog card that a runner may take, it prints `No ready card is free.`,
@@ -6882,7 +6895,8 @@ With `--orders TEXT`:
 With no flag:
 
 - It prints the session's open run card (claiming it again when the claim
-  lapsed), the cards the session holds and the top of `next`.
+  lapsed), the cards the session holds and the top of `next`. Under that card
+  it prints the epic line and the epics-in-flight block, as `next` does.
 - With no open run card it is exit 1 with
   ``There is no open run card for NAME. Start one with `dev board session
   --orders TEXT`.``

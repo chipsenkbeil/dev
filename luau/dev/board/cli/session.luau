@@ -3,6 +3,7 @@ local audit = require("@dev/board/audit")
 local command = require("@dev/command")
 local common = require("@dev/board/cli/common")
 local core = require("@dev/board/core")
+local epics = require("@dev/board/epics")
 local guards = require("@dev/board/guards")
 local leadlog = require("@dev/board/leadlog")
 local open = require("@dev/board/open")
@@ -644,6 +645,16 @@ function M.status(
     local behind = trunk.behind_line(ctx.root, found.name)
     if behind then
         command.say(behind)
+    end
+    local backend, why = open.open(found)
+    local block: string?
+    if backend then
+        block, why = epics.inflight(backend)
+    end
+    if block then
+        command.say(block)
+    elseif why then
+        command.note(`The epics in flight could not be read: {why}`)
     end
     return 0
 end

@@ -4357,7 +4357,7 @@ test("status syncs a waiting queue and reports what is left", function()
     local out = pomb_dev(root, home, { "board", "status" })
     eq(
         out,
-        `backend: pomb\nboard: dotfiles\npomb: {root}/bin/pomb\nPomb is still unreachable, note aaaaaaaa stays queued\nqueued: 1\n`
+        `backend: pomb\nboard: dotfiles\npomb: {root}/bin/pomb\nPomb is still unreachable, note aaaaaaaa stays queued\nqueued: 1\nThe epics in flight could not be read: Board unavailable: Cannot reach http://127.0.0.1:1 (curl exit 7): 127.0.0.1: io: Connection refused (os error 111).\n`
     )
 end)
 
@@ -4379,17 +4379,30 @@ test("status sends a waiting write to Pomb and prints no queued line once it is 
     eq(fs.exists(queue_path(home)), false)
 end)
 
-test("status with an empty queue and no --all makes no Pomb request", function()
+test("status with an empty queue and no --all only reads the board", function()
     -- Leave an empty queue file behind
     local root, home = pomb()
     assert(fs.mkdir(home .. "/state/dev/boards", { parents = true }))
     assert(fs.write(queue_path(home), "[]\n"))
 
-    -- Read the status and expect no request
+    -- Read the status and expect reads of the board and no write
     local out, code = pomb_dev(root, home, { "board", "status" })
     eq(code, 0, out)
     eq(out, `backend: pomb\nboard: dotfiles\npomb: {root}/bin/pomb\n`)
-    eq(calls(root), "")
+    eq(
+        calls(root),
+        table.concat({
+            "GET /api/boards",
+            "GET /api/boards/board-1",
+            "GET /api/boards/board-1/colors",
+            "GET /api/boards/board-1/tasks?limit=1000&column_id=col-backlog",
+            "GET /api/boards/board-1/tasks?limit=1000&column_id=col-ready",
+            "GET /api/boards/board-1/tasks?limit=1000&column_id=col-progress",
+            "GET /api/boards/board-1/tasks?limit=1000&column_id=col-review",
+            "GET /api/boards/board-1/tasks?limit=1000&column_id=col-done",
+            "",
+        }, "\n")
+    )
 end)
 
 local function bad_queue(text)
@@ -6441,7 +6454,8 @@ test("next on a local board skips an epic with an open child", function()
     out = dev(root, home, { "board", "next" })
     ok(out:find(child .. "  Ready", 1, true), out)
     out = dev(root, home, { "board", "next", "--column", Column.READY })
-    ok(out:find(child, 1, true) and not out:find(epic, 1, true), out)
+    local card_line = out:match("^[^\n]*")
+    ok(card_line:find(child, 1, true) and not card_line:find(epic, 1, true), out)
 
     -- Finish the child and see the epic become next
     tick_all(root, home, child)
