@@ -4,6 +4,7 @@ local testing = require("@dev/testing")
 local test, eq, ok = testing.test, testing.eq, testing.ok
 local os = require("@dev/os")
 local fs = require("@dev/fs")
+local trigger = require("@dev/board/trigger")
 local trunk = require("@dev/board/trunk")
 local pombcli = require("@dev/board/pombcli")
 local core = require("@dev/board/core")
@@ -487,8 +488,8 @@ end
 ---Write one line of `ci run --list --all --json`.
 local function pipeline_json(name, on)
     local triggers = {}
-    for _, trigger in ipairs({ "change", "nightly", "trunk" }) do
-        triggers[#triggers + 1] = `"{trigger}":{on[trigger] == true}`
+    for _, key in ipairs({ "change", "nightly", "trunk" }) do
+        triggers[#triggers + 1] = `"{key}":{on[key] == true}`
     end
     return `\{"name":"{name}","on":\{{table.concat(triggers, ",")}}}`
 end
@@ -663,7 +664,7 @@ local function uncovered(root, holds)
     local waiting, readable
     support.with_env("ROOT", root, function()
         support.with_env("PATH", `{root}/bin:{os.getenv("PATH")}`, function()
-            waiting, readable = trunk.uncovered(root, "mine", RED, holds)
+            waiting, readable = trigger.uncovered(root, "mine", RED, holds)
         end)
     end)
     return waiting, readable
@@ -740,7 +741,7 @@ test("trunk uncovered reads as unreadable when ci is down or missing", function(
     -- Leave ci off the path
     local bare
     support.with_env("PATH", "/nonexistent", function()
-        bare = { trunk.uncovered(root, "mine", RED) }
+        bare = { trigger.uncovered(root, "mine", RED) }
     end)
     eq(bare[2], false)
 end)

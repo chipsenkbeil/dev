@@ -840,8 +840,13 @@ screen) while a step is live.
   `@dev/board/runcard`, `@dev/board/setup`: the `board wait`, `ship`, `stale`
   and `session` subcommands and the board setup helpers, split out of
   `@dev/cmd/board` to keep it below the local-variable limit of one chunk.
-- `@dev/board/trunk`: the trunk verdict `board status` and `board next` read
-  through ci, and the Icebox card they file for a failed run.
+- `@dev/board/trigger`: the ci reads of the trunk and nightly pipelines, which
+  it lists from the `.ci` files trunk holds, with each one's newest run, its
+  last green run and ci's bisect answer. It runs every ci command and parses
+  its output. A machine without ci reads as no trigger pipeline.
+- `@dev/board/trunk`: the trunk verdict `board status` and `board next` build
+  from those reads. It keeps the card title, the red card they file at the top
+  of Ready for a failed run, its notes and links, and the freeze refusal.
 - `@dev/board/wiring`: the flag parsing and rows behind `board check`, and the
   landing problems, turn wait and held landing behind `board land`.
 - `@dev/board/pomb`: that interface over curl. The token goes to curl on

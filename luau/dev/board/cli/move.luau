@@ -16,7 +16,7 @@ local read = require("@dev/board/cli/read")
 local runner = require("@dev/board/runner")
 local shape = require("@dev/shape")
 local text = require("@dev/text")
-local trunk = require("@dev/board/trunk")
+local trigger = require("@dev/board/trigger")
 local turn = require("@dev/board/turn")
 local vcs = require("@dev/vcs")
 local wait = require("@dev/board/wait")
@@ -61,8 +61,8 @@ export type MoveOpts = {
     ---reads the commit the proof of a move into Release or Done covers, `land.state` when nil
     state: ((root: string) -> (check.State?, string?))?,
     ---says whether trunk holds a card's landed commit, `land.holds` when nil
-    holds: trunk.Holds?,
-    ---reads the trunk pipelines with no green run holding a landed commit, `trunk.uncovered` when
+    holds: trigger.Holds?,
+    ---reads the trunk pipelines with no green run holding a landed commit, `trigger.uncovered` when
     ---nil
     uncovered: guards.Uncovered?,
     ---says why the working copy is not the card's own workspace, `land.workspace_problem` when nil

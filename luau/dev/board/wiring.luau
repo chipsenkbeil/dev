@@ -20,6 +20,7 @@ local select = require("@dev/board/select")
 local scm = require("@dev/scm")
 local standalone = require("@dev/standalone")
 local store = require("@dev/board/store")
+local trigger = require("@dev/board/trigger")
 local trunk = require("@dev/board/trunk")
 local turn = require("@dev/board/turn")
 local unanswered = require("@dev/board/unanswered")
@@ -1876,7 +1877,7 @@ local function land_conditions(backend: core.Backend, card: core.Card, who: Land
         { touched = touched }
     )
     local trigger_problem =
-        trunk.row_problem(root_of(backend), { checks = card.checks, labels = card.labels })
+        trigger.row_problem(root_of(backend), { checks = card.checks, labels = card.labels })
     conditions.add(
         ledger,
         conditions.KIND.TRIGGER,

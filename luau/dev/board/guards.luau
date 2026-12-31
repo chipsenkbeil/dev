@@ -3,7 +3,7 @@ local core = require("@dev/board/core")
 local check = require("@dev/board/check")
 local land = require("@dev/board/land")
 local review = require("@dev/board/review")
-local trunk = require("@dev/board/trunk")
+local trigger = require("@dev/board/trigger")
 local command = require("@dev/command")
 local os = require("@dev/os")
 local text = require("@dev/text")
@@ -767,7 +767,7 @@ M.row_refusal = row_refusal
 local function landed_on_trunk(
     backend: core.Backend,
     card: core.Card,
-    opts: { holds: trunk.Holds? }?
+    opts: { holds: trigger.Holds? }?
 ): boolean
     local root = backend.root
     local holds = opts and opts.holds
@@ -792,7 +792,7 @@ export type Uncovered = (root: string, repo: string, commit: string) -> ({ strin
 ---@param root the project root
 ---@param repo the repo name ci knows the runs by
 ---@param landed the card's landed commit, nil when its notes name none
----@param uncovered reads the pipelines with no covering run, `trunk.uncovered` when nil
+---@param uncovered reads the pipelines with no covering run, `trigger.uncovered` when nil
 ---@return reason why the card stays, nil when every trunk pipeline covers its commit
 local function gate_reason(
     root: string,
@@ -803,7 +803,7 @@ local function gate_reason(
     if not landed then
         return "It has no landed commit in its notes, so no trunk run can cover it."
     end
-    local waiting, readable = (uncovered or trunk.uncovered)(root, repo, landed)
+    local waiting, readable = (uncovered or trigger.uncovered)(root, repo, landed)
     if not readable then
         return "The ci runs could not be read, so its trunk runs are unknown."
     end

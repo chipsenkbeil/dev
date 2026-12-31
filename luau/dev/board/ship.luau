@@ -10,6 +10,7 @@ local release = require("@dev/board/release")
 local revert = require("@dev/board/revert")
 local command = require("@dev/command")
 local suspects = require("@dev/board/suspects")
+local trigger = require("@dev/board/trigger")
 local trunk = require("@dev/board/trunk")
 local wiring = require("@dev/board/wiring")
 
@@ -527,19 +528,19 @@ export type Opts = {
 ---@return refusal nil when no such run is red
 local function trigger_refusal(backend: core.Backend, repo: string, commit: string): guards.Result?
     -- Read the newest run of each trigger pipeline at or before the commit
-    local readings, readable, skipped = trunk.newest_at(assert(backend.root), repo, commit)
+    local readings, readable, skipped = trigger.newest_at(assert(backend.root), repo, commit)
     if not readable then
         command.note("Trigger runs could not be read from ci, so the ship did not check them.")
         return nil
     end
     for _, skip in ipairs(skipped) do
-        command.note(trunk.skip_line(skip))
+        command.note(trigger.skip_line(skip))
     end
 
     -- Collect the runs that failed
-    local red: { trunk.Reading } = {}
+    local red: { trigger.Reading } = {}
     for _, reading in ipairs(readings) do
-        if reading.run.status == trunk.FAILED then
+        if reading.run.status == trigger.FAILED then
             red[#red + 1] = reading
         end
     end
