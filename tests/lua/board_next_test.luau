@@ -968,7 +968,24 @@ local function other_board_fake(parts)
         nil,
         nil
     )
-    local fake_home = { stages = far_stages }
+    local reads = parts.reads or { cards = {}, links = {} }
+    local fake_home = {
+        stages = far_stages,
+        find = function()
+            return true, nil
+        end,
+        card = function(_: any, id: string)
+            reads.cards[`ci:{id}`] = (reads.cards[`ci:{id}`] or 0) + 1
+            if parts.far_cards and parts.far_cards[id] then
+                return parts.far_cards[id]
+            end
+            return nil, `no far card {id}`
+        end,
+        links = function(_: any, id: string)
+            reads.links[`ci:{id}`] = (reads.links[`ci:{id}`] or 0) + 1
+            return parts.far_links and parts.far_links[id] or {}
+        end,
+    }
     local road = parts.roadmap
     local road_home = road
         and {
@@ -996,9 +1013,11 @@ local function other_board_fake(parts)
             return nil, `no family {id}`
         end,
         links = function(_: any, id: string)
+            reads.links[id] = (reads.links[id] or 0) + 1
             return parts.links and parts.links[id] or {}
         end,
         card = function(_: any, id: string)
+            reads.cards[id] = (reads.cards[id] or 0) + 1
             if parts.cards_by_id and parts.cards_by_id[id] then
                 return parts.cards_by_id[id]
             end
@@ -1010,6 +1029,13 @@ local function other_board_fake(parts)
             end
             if name == "roadmap" and road_home then
                 return road_home
+            end
+            if name == "gone" then
+                return {
+                    find = function()
+                        return false, nil
+                    end,
+                }
             end
             return nil, `no board {name}`
         end,
@@ -1430,6 +1456,297 @@ test("a roadmap list that cannot be read ranks every card but a trunk-blocker in
         { tier = core.TIER_REST, epic = 0 }
     )
     eq(told, { "Pomb answered 500: no message." })
+end)
+
+-- Seed `count` links on this board, each card blocking the next, the last card a child of `parent`
+local function chained(count, parent)
+    local ids, links, cards = {}, {}, {}
+    for index = 1, count + 1 do
+        ids[index] = tier_id(30 + index)
+    end
+    for index = 1, count do
+        links[ids[index]] = { { kind = core.LinkKind.BLOCKS, id = ids[index + 1] } }
+        local last = index == count
+        cards[ids[index + 1]] =
+            { id = ids[index + 1], labels = {}, parent = if last then parent else nil }
+    end
+    return ids, links, cards
+end
+
+local CHAIN_RANKED = { tier = core.TIER_STARTED_EPIC, epic = 1 }
+local CHAIN_REST = { tier = core.TIER_REST, epic = 0 }
+
+test("next ranks a blocker by the epic it holds up", function()
+    -- Seed a ranked epic with a child that a Ready card blocks, and a started epic of the board
+    local started = tier_id(21)
+    local ids, links, cards = chained(1, tier_id(1))
+    local backend = roadmap_fake({
+        roadmap = { cards = { roadmap_epic(1) } },
+        cards = { { id = started, kind = core.Kind.EPIC, labels = {} } },
+        family = { [started] = STARTED_FAMILY },
+        links = links,
+        cards_by_id = cards,
+    })
+    local rank = epics.tier_of(backend, 1, warnings_of({}))
+
+    -- Check the blocker takes the roadmap rank of the epic
+    eq(rank({ id = ids[1], labels = {} }), CHAIN_RANKED)
+
+    -- Check a card that blocks a child of a started epic of the board takes that epic's rank
+    local held, held_links, held_cards = chained(2, started)
+    local through = roadmap_fake({
+        roadmap = { cards = { roadmap_epic(1) } },
+        cards = { { id = started, kind = core.Kind.EPIC, labels = {} } },
+        family = { [started] = STARTED_FAMILY },
+        links = held_links,
+        cards_by_id = held_cards,
+    })
+    eq(
+        epics.tier_of(through, 2, warnings_of({}))({ id = held[1], labels = {} }),
+        { tier = core.TIER_STARTED_EPIC, epic = 2 }
+    )
+end)
+
+test("next offers a card two links from epic work before a card outside any epic", function()
+    -- Seed a card that blocks a card of the board "ci", which blocks a child of a ranked epic
+    local start, plain = tier_id(31), tier_id(32)
+    local backend = roadmap_fake({
+        roadmap = { cards = { roadmap_epic(1) } },
+        links = { [start] = { { kind = core.LinkKind.BLOCKS, id = "mid", board = "ci" } } },
+        far_links = { mid = { { kind = core.LinkKind.BLOCKS, id = "child" } } },
+        far_cards = {
+            mid = { id = "mid", labels = {} },
+            child = { id = "child", labels = {}, parent = tier_id(1) },
+        },
+    })
+    local rank = epics.tier_of(backend, 2, warnings_of({}))
+
+    -- Check the card ranks at the epic and comes before a card that holds up no epic work
+    local first = rank({ id = start, labels = {} })
+    eq(first, CHAIN_RANKED)
+    local rest = rank({ id = plain, labels = {} })
+    eq(rest, CHAIN_REST)
+    ok(core.ranks_first(first, rest))
+end)
+
+test("a card five links away gets no rank", function()
+    -- Seed a chain whose child is 4 links from its head and one whose child is 5 links away
+    local ranked = {}
+    for count = 4, 5 do
+        local ids, links, cards = chained(count, tier_id(1))
+        local backend = roadmap_fake({
+            roadmap = { cards = { roadmap_epic(1) } },
+            links = links,
+            cards_by_id = cards,
+        })
+        ranked[count] = epics.tier_of(backend, 2, warnings_of({}))({ id = ids[1], labels = {} })
+    end
+
+    -- Check the child 4 links away ranks its head and the child 5 links away does not
+    eq(ranked[4], CHAIN_RANKED)
+    eq(ranked[5], CHAIN_REST)
+end)
+
+test("a loop of links ends the walk", function()
+    -- Seed two cards that block each other and one that blocks the first
+    local head, one, two = tier_id(31), tier_id(32), tier_id(33)
+    local reads = { cards = {}, links = {} }
+    local backend = roadmap_fake({
+        reads = reads,
+        roadmap = { cards = { roadmap_epic(1) } },
+        links = {
+            [head] = { { kind = core.LinkKind.BLOCKS, id = one } },
+            [one] = { { kind = core.LinkKind.BLOCKS, id = two } },
+            [two] = {
+                { kind = core.LinkKind.BLOCKS, id = one },
+                { kind = core.LinkKind.BLOCKS, id = head },
+            },
+        },
+        cards_by_id = {
+            [one] = { id = one, labels = {} },
+            [two] = { id = two, labels = {} },
+            [head] = { id = head, labels = {} },
+        },
+    })
+
+    -- Check the walk ranks nothing and reads each card once
+    eq(epics.tier_of(backend, 2, warnings_of({}))({ id = head, labels = {} }), CHAIN_REST)
+    eq(reads.cards, { [one] = 1, [two] = 1 })
+end)
+
+test("a done card in the chain ends the walk", function()
+    -- Seed a chain whose middle card is done, then the same chain with it open
+    local ids, links, cards = chained(3, tier_id(1))
+    cards[ids[2]].done = true
+    local backend = roadmap_fake({
+        roadmap = { cards = { roadmap_epic(1) } },
+        links = links,
+        cards_by_id = cards,
+    })
+
+    -- Check the done card hides the child behind it
+    eq(epics.tier_of(backend, 2, warnings_of({}))({ id = ids[1], labels = {} }), CHAIN_REST)
+
+    -- Check the open card lets the walk through
+    cards[ids[2]].done = nil
+    eq(epics.tier_of(backend, 2, warnings_of({}))({ id = ids[1], labels = {} }), CHAIN_RANKED)
+end)
+
+test("a board that cannot be opened or read ends its branch", function()
+    -- Seed cards that block a card on a board that is gone and on a board with no such card
+    local gone, missing, plain = tier_id(31), tier_id(32), tier_id(33)
+    local backend = roadmap_fake({
+        roadmap = { cards = { roadmap_epic(1) } },
+        links = {
+            [gone] = { { kind = core.LinkKind.BLOCKS, id = "x", board = "gone" } },
+            [missing] = { { kind = core.LinkKind.BLOCKS, id = "y", board = "ci" } },
+        },
+    })
+    local rank = epics.tier_of(backend, 2, warnings_of({}))
+
+    -- Check next ranks each with the rest and fails on none
+    eq(rank({ id = gone, labels = {} }), CHAIN_REST)
+    eq(rank({ id = missing, labels = {} }), CHAIN_REST)
+    eq(rank({ id = plain, labels = {} }), CHAIN_REST)
+end)
+
+test("an unreadable branch leaves a card that is read free to rank", function()
+    -- Seed a head whose first links lead to a gone board, an unknown board and a missing card
+    local head, child = tier_id(31), tier_id(32)
+    local backend = roadmap_fake({
+        roadmap = { cards = { roadmap_epic(1) } },
+        links = {
+            [head] = {
+                { kind = core.LinkKind.BLOCKS, id = "x", board = "gone" },
+                { kind = core.LinkKind.BLOCKS, id = "y", board = "nowhere" },
+                { kind = core.LinkKind.BLOCKS, id = "z", board = "ci" },
+                { kind = core.LinkKind.BLOCKS, id = child },
+            },
+        },
+        cards_by_id = { [child] = { id = child, labels = {}, parent = tier_id(1) } },
+    })
+
+    -- Check the last link still ranks the head
+    eq(epics.tier_of(backend, 2, warnings_of({}))({ id = head, labels = {} }), CHAIN_RANKED)
+end)
+
+test("a child that has started or an epic that has not gives no rank", function()
+    -- Seed a ranked epic and an epic of the board with no child started
+    local head, idle = tier_id(31), tier_id(32)
+    local function ranked_by(parts, links)
+        parts.roadmap = { cards = { roadmap_epic(1) } }
+        parts.links = { [head] = links }
+        local backend = roadmap_fake(parts)
+        return epics.tier_of(backend, 2, warnings_of({}))({ id = head, labels = {} })
+    end
+    local near = { { kind = core.LinkKind.BLOCKS, id = "child" } }
+    local far = { { kind = core.LinkKind.BLOCKS, id = "child", board = "ci" } }
+    local function child_of(column)
+        return { id = "child", name = "child", labels = {}, parent = tier_id(1), column = column }
+    end
+
+    -- Check a child in progress on this board and one on the board "ci" give no rank
+    eq(ranked_by({ cards_by_id = { child = child_of(COLUMN.PROGRESS) } }, near), CHAIN_REST)
+    eq(ranked_by({ far_cards = { child = child_of(FAR.PROGRESS) } }, far), CHAIN_REST)
+
+    -- Check a child in Ready ranks on either board
+    eq(ranked_by({ cards_by_id = { child = child_of(COLUMN.READY) } }, near), CHAIN_RANKED)
+    eq(ranked_by({ far_cards = { child = child_of(COLUMN.READY) } }, far), CHAIN_RANKED)
+
+    -- Check a child of an epic of this board that has not started gives no rank
+    local parts = {
+        cards = { { id = idle, kind = core.Kind.EPIC, labels = {} } },
+        family = { [idle] = { epic = true, children = { done = 0, total = 1, items = {} } } },
+        cards_by_id = { child = { id = "child", labels = {}, parent = idle } },
+    }
+    eq(ranked_by(parts, near), CHAIN_REST)
+end)
+
+test("a card that holds up two epics takes the better rank", function()
+    -- Seed a head that blocks a child of the second ranked epic, then one of the first
+    local head, first, second = tier_id(31), tier_id(32), tier_id(33)
+    local backend = roadmap_fake({
+        roadmap = { cards = { roadmap_epic(1), roadmap_epic(2) } },
+        links = {
+            [head] = {
+                { kind = core.LinkKind.BLOCKS, id = second },
+                { kind = core.LinkKind.BLOCKS, id = first },
+            },
+        },
+        cards_by_id = {
+            [first] = { id = first, labels = {}, parent = tier_id(1) },
+            [second] = { id = second, labels = {}, parent = tier_id(2) },
+        },
+    })
+
+    -- Check the head takes the first epic's rank
+    eq(epics.tier_of(backend, 2, warnings_of({}))({ id = head, labels = {} }), CHAIN_RANKED)
+
+    -- Seed a started epic of the board whose waiting child the head is blocked by as well
+    local started = tier_id(21)
+    local waiting = {
+        epic = true,
+        children = {
+            done = 0,
+            total = 2,
+            items = {
+                { id = "x", name = "x", column = COLUMN.PROGRESS },
+                { id = "kid", name = "kid", column = COLUMN.READY },
+            },
+        },
+    }
+    local mixed = roadmap_fake({
+        roadmap = { cards = { roadmap_epic(1) } },
+        cards = { { id = started, kind = core.Kind.EPIC, labels = {} } },
+        family = { [started] = waiting },
+        links = {
+            kid = { { kind = core.LinkKind.BLOCKED_BY, id = head } },
+            [head] = { { kind = core.LinkKind.BLOCKS, id = first } },
+        },
+        cards_by_id = { [first] = { id = first, labels = {}, parent = tier_id(1) } },
+    })
+
+    -- Check the walk's better rank beats the board epic's rank that blockers_of gives
+    eq(epics.tier_of(mixed, 2, warnings_of({}))({ id = head, labels = {} }), CHAIN_RANKED)
+end)
+
+test("next reads no card twice in one call", function()
+    -- Seed two Ready cards that reach one card through two paths, which blocks a ranked child
+    local one, two, left, right, join =
+        tier_id(31), tier_id(32), tier_id(33), tier_id(34), tier_id(35)
+    local reads = { cards = {}, links = {} }
+    local backend = roadmap_fake({
+        reads = reads,
+        roadmap = { cards = { roadmap_epic(1) } },
+        links = {
+            [one] = {
+                { kind = core.LinkKind.BLOCKS, id = left },
+                { kind = core.LinkKind.BLOCKS, id = right },
+            },
+            [two] = { { kind = core.LinkKind.BLOCKS, id = left } },
+            [left] = { { kind = core.LinkKind.BLOCKS, id = join } },
+            [right] = { { kind = core.LinkKind.BLOCKS, id = join } },
+            [join] = { { kind = core.LinkKind.BLOCKS, id = tier_id(36) } },
+        },
+        cards_by_id = {
+            [left] = { id = left, labels = {} },
+            [right] = { id = right, labels = {} },
+            [join] = { id = join, labels = {} },
+            [tier_id(36)] = { id = tier_id(36), labels = {}, parent = tier_id(1) },
+        },
+    })
+    local rank = epics.tier_of(backend, 2, warnings_of({}))
+
+    -- Check both cards rank, and no card and no list of links was read a second time
+    eq(rank({ id = one, labels = {} }), CHAIN_RANKED)
+    eq(rank({ id = two, labels = {} }), CHAIN_RANKED)
+    for key, count in pairs(reads.cards) do
+        eq(count, 1, `card {key}`)
+    end
+    for key, count in pairs(reads.links) do
+        eq(count, 1, `links {key}`)
+    end
+    eq(reads.cards[join], 1)
 end)
 
 test("pomb next offers a started epic child from a later lane before a plain card", function()

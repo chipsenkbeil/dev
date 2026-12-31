@@ -3012,6 +3012,10 @@ prints the first card of the lowest tier:
   first on the board comes first, and an epic on another board comes after
   every epic of this one. A child of an epic on the roadmap board (below)
   is tier 2 too, started or not, and comes before every other epic.
+  A card that holds up such work through `blocks` links takes the rank of the
+  epic, up to 4 links away and across boards. The walk ends at a done card, a
+  card it has met and a card it cannot read, and a child that has started
+  gives no rank.
 - Tier 3 is every other card.
 
 A tier outranks a lane: inside a tier the lane order and then the board
@@ -3023,7 +3027,8 @@ Waiting or Blocked never starts it. Nothing is flagged: `next` reads the
 columns of the children each time. On Pomb it reads each open epic once, the
 links of each child of a started epic that has not started, the family of a
 card's epic when that epic is not one of the board's open epics, and the cards
-that each remaining Ready card blocks.
+that each remaining Ready card blocks, then the cards those block, each card
+and each list of links once.
 
 The `[board.epics]` table caps the started epics of the board. The key
 max_started defaults to 2 when neither the project nor the user config sets

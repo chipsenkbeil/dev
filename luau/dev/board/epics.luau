@@ -1,5 +1,6 @@
 --!strict
 local config = require("@dev/config")
+local chain = require("@dev/board/chain")
 local core = require("@dev/board/core")
 
 ---Which epics of a board are started, and the tier each Ready card gets from them.
@@ -378,42 +379,38 @@ function M.tier_of(
         return started, nil
     end
 
-    -- Report whether a card holds up an open child of a started epic that sits outside the board
-    local function holds_up_outside(card: core.Card, survey: Survey): (boolean?, string?)
-        local links, why = backend:links(card.id)
-        if not links then
-            return nil, why
+    -- Give the rank of the epic a card met on a walk is an open, unstarted child of
+    local function rank_of_child(
+        current: Read,
+        foreign: number,
+        board: string?,
+        met: core.Card
+    ): number?
+        local parent = met.parent
+        if not parent then
+            return nil
         end
-        for _, link in ipairs(links) do
-            if link.kind ~= core.LinkKind.BLOCKS then
-                continue
-            end
-            local home: core.Backend? = backend
-            if link.board then
-                home, why = backend:other_board(link.board)
-                if not home then
-                    return nil, why
-                end
-            end
-            local child
-            child, why = (home :: core.Backend):card(link.id)
-            if not child then
-                return nil, why
-            end
-            local parent = child.parent
-            if parent and not child.done and not survey.by_id[parent] then
-                local started
-                started, why = outside_started(parent)
-                if started == nil then
-                    return nil, why
-                end
-                if started then
-                    return true, nil
-                end
-            end
+        local child: core.Child = {
+            id = met.id,
+            name = met.name,
+            board = board,
+            column = met.column,
+            done = met.done == true,
+        }
+        if child_started(backend, child, kept) ~= false then
+            return nil
         end
-        return false, nil
+        local ranked = if current.roadmap then current.roadmap.ranks[parent] else nil
+        if ranked then
+            return ranked
+        end
+        local epic = current.survey.by_id[parent]
+        if epic then
+            return if epic.started then epic.rank else nil
+        end
+        return if outside_started(parent) then foreign else nil
     end
+    local reader = chain.reader(backend)
     return function(card: core.Card): (core.Rank?, string?)
         if core.labelled(card, core.TRUNK_BLOCKER) then
             return { tier = core.TIER_TRUNK_BLOCKER, epic = 0 }, nil
@@ -453,16 +450,21 @@ function M.tier_of(
                 return outside_rank, nil
             end
         end
+
+        -- A card that holds up epic work up to 4 links away takes the best rank of that work
+        local held = chain.reaches(
+            reader,
+            card.id,
+            function(board: string?, met: core.Card): number?
+                return rank_of_child(current, outside_rank.epic, board, met)
+            end
+        )
         local blocking = current.blockers[card.id]
+        if held and (blocking == nil or held < blocking) then
+            blocking = held
+        end
         if blocking then
             return { tier = core.TIER_STARTED_EPIC, epic = blocking }, nil
-        end
-        local holds, why = holds_up_outside(card, survey)
-        if holds == nil then
-            return nil, why
-        end
-        if holds then
-            return outside_rank, nil
         end
         if epic and survey.started >= max_started then
             return nil, nil
