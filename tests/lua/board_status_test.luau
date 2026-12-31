@@ -542,6 +542,17 @@ local function flag(argv, name)
     return argv[table.find(argv, name) + 1]
 end
 
+---Read every value that follows a repeated flag in the arguments of `board add`.
+local function flags(argv, name)
+    local values = {}
+    for i, word in ipairs(argv) do
+        if word == name then
+            values[#values + 1] = argv[i + 1]
+        end
+    end
+    return values
+end
+
 ---Make a board that lists the cards and records what the verdict does to it.
 ---
 ---A card with a `landed` commit has a land note, and `links` holds each card's links by id.
@@ -996,6 +1007,35 @@ test("trunk report files one Ready card with the run, the range and the cards", 
         { "aaaaaaaa-1", core.LinkKind.BLOCKED_BY, "card-1" },
         { "cccccccc-3", core.LinkKind.BLOCKED_BY, "card-1" },
     })
+end)
+
+test("trunk report files outcomes that its own checks rows prove", function()
+    -- Fail the newest run and file the card through the fake board
+    local root = board_sandbox_support.sandbox()
+    runs_file(root, "trunk", {
+        { run = "r2", commit = RED, status = "failed" },
+        { run = "r1", commit = GREEN, status = "passed" },
+    })
+    local board = fake_board({})
+    trunk_report(root, board.open, board.add, held_by_range)
+    local argv = board.added[1]
+    local outcomes = flags(argv, "--done-when")
+    local rows = flags(argv, "--checks")
+
+    -- Expect the cause note, lint and the suite, on the two bare rows
+    eq(outcomes, {
+        `The cause of run r2 is named in a note {core.JUDGEMENT}`,
+        `Lint passes on the fix {core.CHECK_OPEN}dev --remote lint)`,
+        `The suite passes on the fix {core.CHECK_OPEN}dev --remote test)`,
+    })
+    eq(rows, { "dev --remote lint", "dev --remote test" })
+
+    -- Expect every outcome to name a row or the judgement, at most one judgement and no warning
+    eq(core.unnamed_checks(outcomes, rows), {})
+    ok(#core.judgement_outcomes(outcomes) <= 1, "at most one judgement")
+    for _, outcome in ipairs(outcomes) do
+        eq(core.outcome_warning(outcome), nil)
+    end
 end)
 
 test("trunk report counts a card waiting in the gate column of a Pomb board", function()

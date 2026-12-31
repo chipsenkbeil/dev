@@ -2884,6 +2884,14 @@ no credential for them.
   one, and lists the cards landed in it. With no green run among the 50, it
   says the range is unknown. When the failed commit is not in the local repo,
   it says so and links no card.
+- The card holds three outcomes and two checks rows. The outcomes are the
+  cause of the run named in a note (reviewer judgement),
+  `Lint passes on the fix` (check: `dev --remote lint`) and
+  `The suite passes on the fix` (check: `dev --remote test`). The rows are
+  `dev --remote lint` and `dev --remote test`. Each outcome can be ticked
+  before the land. The run after the land is left to the next trunk verdict,
+  which files a new card when that run fails, a failed job that neither row
+  runs included.
 - Each landed card in the range gets a `blocked_by` link to the red card. A card
   is in the range when its landed commit is in the failed commit's history and
   not in the green commit's, and only Release cards and Done cards that
