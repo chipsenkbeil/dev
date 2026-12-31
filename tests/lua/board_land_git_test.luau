@@ -13,6 +13,8 @@ local board = require("@dev/board")
 local cmd_board = require("@dev/cmd/board")
 local board_support = require("./board_support")
 local support = require("./support")
+local core = require("@dev/board/core")
+local trunk = require("@dev/board/trunk")
 local wiring = require("@dev/board/wiring")
 local vcs = require("@dev/vcs")
 
@@ -1500,6 +1502,82 @@ test("trunk-config-ref-refusal names the remote without a trunk branch", functio
         )
     end)
 end)
+
+local FREEZE_ON = "[board.trunk]\nfreeze_on_red = true\n"
+
+---Make a repo that sets the freeze and whose origin holds no trunk branch to read.
+local function freeze_without_trunk()
+    local root = repo({ [".dev/config.toml"] = FREEZE_ON })
+    local bare = assert(fs.realpath(support.tempdir()))
+    assert(os.run({ "git", "init", "-q", "--bare", bare }, { stdout = "null" }) == 0)
+    git(root, "remote", "add", "origin", bare)
+    return root
+end
+
+test("the freeze refuses naming the cause when trunk's config cannot be read", function()
+    landing_env(function()
+        local root = freeze_without_trunk()
+
+        -- Expect the refusal to name the cause and the label that lands past it
+        local problem = trunk.freeze_problem(root, "mine", {} :: any, nil)
+        eq(
+            problem,
+            "The freeze could not be checked and `freeze_on_red` is set: Trunk cannot be read. "
+                .. "The remote origin has no master or main branch. Land waits until it can be. "
+                .. "Only a card labelled `trunk-blocker` lands past the freeze, and dev or a "
+                .. "lead with a reason sets that label."
+        )
+    end)
+end)
+
+test("a trunk-blocker card meets no freeze when trunk's config cannot be read", function()
+    landing_env(function()
+        local root = freeze_without_trunk()
+        eq(trunk.freeze_problem(root, "mine", {} :: any, { core.TRUNK_BLOCKER }), nil)
+    end)
+end)
+
+---Make a repo whose trunk sets the freeze and whose origin is gone, so the fetch fails.
+local function freeze_without_origin()
+    local root = with_origin({ [".dev/config.toml"] = FREEZE_ON })
+    local origin = os.capture({ "git", "-C", root, "remote", "get-url", "origin" }):gsub("\n$", "")
+    assert(os.run({ "rm", "-rf", origin }) == 0, "rm failed")
+    return root
+end
+
+test("the freeze refuses naming the cause when trunk cannot be fetched", function()
+    landing_env(function()
+        local root = freeze_without_origin()
+        eq(
+            trunk.freeze_problem(root, "mine", {} :: any, nil),
+            "The freeze could not be checked and `freeze_on_red` is set: Trunk could not be "
+                .. "fetched or read. Land waits until it can be. Only a card labelled "
+                .. "`trunk-blocker` lands past the freeze, and dev or a lead with a reason sets "
+                .. "that label."
+        )
+    end)
+end)
+
+test("a trunk-blocker card meets no freeze when trunk cannot be fetched", function()
+    landing_env(function()
+        local root = freeze_without_origin()
+        eq(trunk.freeze_problem(root, "mine", {} :: any, { core.TRUNK_BLOCKER }), nil)
+    end)
+end)
+
+test(
+    "the freeze stays off when trunk has no config file, whatever the working copy sets",
+    function()
+        landing_env(function()
+            -- Push a trunk with no config file, then set the freeze in the working copy alone
+            local root = with_origin({})
+            write(root, ".dev/config.toml", FREEZE_ON)
+
+            -- Expect no refusal, since the landing change cannot set the freeze
+            eq(trunk.freeze_problem(root, "mine", {} :: any, nil), nil)
+        end)
+    end
+)
 
 test("review_waiver reads the exempt row from trunk and never from the change", function()
     landing_env(function()

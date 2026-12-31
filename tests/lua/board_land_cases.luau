@@ -3117,105 +3117,140 @@ if has_jj then
         end)
     end)
 
+    ---Label a new card `trunk-blocker` as a lead does, verify it and approve it.
+    local function blocker_card(project)
+        local id = new_card(project)
+        must(dev(project, {
+            "board",
+            "label",
+            id,
+            "+" .. board.TRUNK_BLOCKER,
+            "--reason",
+            "trunk is red",
+        }, { DEV_AGENT = LEAD }))
+        to_verify(project, id)
+        approve(project, id)
+        return id
+    end
+
+    local UNCHECKED = "The freeze could not be checked and `freeze_on_red` is set: "
+    local BLOCKER_HINT = "Only a card labelled `trunk-blocker` lands past the freeze"
+    local FETCH_CAUSE = "Trunk could not be fetched or read."
+    local CI_CAUSE = "Trigger runs could not be read from ci."
+    local CONFIG_CAUSE = "The `jj` command could not list .dev/config.toml at trunk."
+
     test("with freeze_on_red, land lands a trunk-blocker card past a red run", function()
         with_trigger_ci(nil, function(stubs: string)
             local project = jj_project(FREEZE_SETTING)
             set_runs(stubs, project, "failed")
-            local id = new_card(project)
-            must(dev(project, {
-                "board",
-                "label",
-                id,
-                "+trunk-blocker",
-                "--reason",
-                "trunk is red",
-            }, { DEV_AGENT = LEAD }))
-            to_verify(project, id)
-            approve(project, id)
+            local id = blocker_card(project)
             local out, code = dev(
                 project,
                 { "board", "land", id },
                 { LAND_TRUNK = LAND_TRUNK_KEEP }
             )
             eq(code, 0, out)
-        end)
-    end)
-
-    test("with freeze_on_red, land lands when ci cannot list the pipelines", function()
-        with_trigger_ci(nil, function(stubs: string)
-            local project = jj_project(FREEZE_SETTING)
-            set_runs(stubs, project, "failed")
-            local id = verified_card(project)
-            assert(fs.write(stubs .. "/down", ""), "write failed")
-            local out, code = dev(
-                project,
-                { "board", "land", id },
-                { LAND_TRUNK = LAND_TRUNK_KEEP }
-            )
-            eq(code, 0, out)
-            ok(
-                out:find(
-                    "The freeze was not checked: Trigger runs could not be read from ci.",
-                    1,
-                    true
-                ),
-                out
-            )
-        end)
-    end)
-
-    test("with freeze_on_red, land lands and says so when trunk cannot be fetched", function()
-        with_trigger_ci(nil, function(stubs: string)
-            -- Refuse the freeze's own fetch twice, after the first ci read
-            local project = jj_project(FREEZE_SETTING)
-            set_runs(stubs, project, "failed")
-            local id = verified_card(project)
-            local out, code = dev(project, { "board", "land", id }, {
-                LAND_TRUNK = LAND_TRUNK_KEEP,
-                FETCH_REFUSALS = "2",
-                FETCH_COUNT = support.tempdir() .. "/count.log",
-                FETCH_ARMED = stubs .. "/listed",
-            })
-
-            -- Expect the land to go on past the red run and the output to say why
-            eq(code, 0, out)
-            ok(
-                out:find("The freeze was not checked: Trunk could not be fetched or read.", 1, true),
-                out
-            )
         end)
     end)
 
     test(
-        "with freeze_on_red, land refuses and says so when trunk's config cannot be read",
+        "with freeze_on_red, land refuses naming the cause when ci cannot list pipelines",
+        function()
+            with_trigger_ci(nil, function(stubs: string)
+                -- Take ci down under a red run
+                local project = jj_project(FREEZE_SETTING)
+                set_runs(stubs, project, "failed")
+                local id = verified_card(project)
+                assert(fs.write(stubs .. "/down", ""), "write failed")
+
+                -- Refuse naming the ci cause and the label that lands past it
+                refused(project, id, { UNCHECKED .. CI_CAUSE, BLOCKER_HINT }, {
+                    LAND_TRUNK = LAND_TRUNK_KEEP,
+                })
+            end)
+        end
+    )
+
+    test(
+        "with freeze_on_red, land lands a trunk-blocker card when ci cannot list pipelines",
+        function()
+            with_trigger_ci(nil, function(stubs: string)
+                local project = jj_project(FREEZE_SETTING)
+                set_runs(stubs, project, "failed")
+                local id = blocker_card(project)
+                assert(fs.write(stubs .. "/down", ""), "write failed")
+                local out, code = dev(
+                    project,
+                    { "board", "land", id },
+                    { LAND_TRUNK = LAND_TRUNK_KEEP }
+                )
+                eq(code, 0, out)
+            end)
+        end
+    )
+
+    ---Refuse the freeze's own fetch twice, once ci has listed its pipelines.
+    local function fetch_env(stubs)
+        return {
+            LAND_TRUNK = LAND_TRUNK_KEEP,
+            FETCH_REFUSALS = "2",
+            FETCH_COUNT = support.tempdir() .. "/count.log",
+            FETCH_ARMED = stubs .. "/listed",
+        }
+    end
+
+    test(
+        "with freeze_on_red, land refuses naming the cause when trunk cannot be fetched",
+        function()
+            with_trigger_ci(nil, function(stubs: string)
+                local project = jj_project(FREEZE_SETTING)
+                set_runs(stubs, project, "failed")
+                local id = verified_card(project)
+
+                -- Refuse naming the fetch cause and the label that lands past it
+                refused(project, id, { UNCHECKED .. FETCH_CAUSE, BLOCKER_HINT }, fetch_env(stubs))
+            end)
+        end
+    )
+
+    test(
+        "with freeze_on_red, land refuses naming the cause when trunk's config is unreadable",
         function()
             with_trigger_ci(nil, function(stubs: string)
                 -- Fail every jj call that names the config file
                 local project = jj_project(FREEZE_SETTING)
                 set_runs(stubs, project, "failed")
                 local id = verified_card(project)
-                local out, code = dev(
-                    project,
-                    { "board", "land", id },
-                    { LAND_TRUNK = LAND_TRUNK_KEEP, LOG_FAIL_AT = TRUNK_CONFIG_FILESET }
-                )
 
-                -- Expect the land to refuse and the output to carry the reason
-                eq(code, 1, out)
-                ok(
-                    out:find(
-                        "The freeze was not checked: The `jj` command could not list "
-                            .. ".dev/config.toml at trunk.",
-                        1,
-                        true
-                    ),
-                    out
-                )
+                -- Refuse naming the config cause and the label that lands past it
+                refused(project, id, { UNCHECKED .. CONFIG_CAUSE, BLOCKER_HINT }, {
+                    LAND_TRUNK = LAND_TRUNK_KEEP,
+                    LOG_FAIL_AT = TRUNK_CONFIG_FILESET,
+                })
             end)
         end
     )
 
-    test("with freeze_on_red, land says so when the working copy lacks trunk's tip", function()
+    test(
+        "with freeze_on_red, a trunk-blocker card meets no freeze when the config is unreadable",
+        function()
+            with_trigger_ci(nil, function(stubs: string)
+                -- Fail every jj call that names the config file
+                local project = jj_project(FREEZE_SETTING)
+                set_runs(stubs, project, "failed")
+                local id = blocker_card(project)
+
+                -- Expect only the land's own trunk-read refusal, with no freeze sentence
+                local out = refused(project, id, { CONFIG_CAUSE }, {
+                    LAND_TRUNK = LAND_TRUNK_KEEP,
+                    LOG_FAIL_AT = TRUNK_CONFIG_FILESET,
+                })
+                eq(out:find("could not be checked", 1, true), nil, out)
+            end)
+        end
+    )
+
+    test("with freeze_on_red, land goes on when the working copy lacks trunk's tip", function()
         with_trigger_ci(nil, function(stubs: string)
             -- Verify a card and fail the run at the trunk commit the working copy holds
             local project = jj_project(FREEZE_SETTING)
@@ -3231,24 +3266,16 @@ if has_jj then
                 )
             )
             support.git(side, "commit", "-q", "--allow-empty", "-m", "ahead")
-            local tip = dev_os.capture({ "git", "-C", side, "rev-parse", "HEAD" }):sub(1, 8)
-            local base = jj(project.root, "log", "-r", "@-", "--no-graph", "-T", "commit_id")
             local out = dev(project, { "board", "land", id }, {
                 LAND_TRUNK = LAND_TRUNK_KEEP,
                 FETCH_ARMED = stubs .. "/listed",
                 FETCH_ADVANCE = side,
             })
 
-            -- Expect the line naming both commits, printed by the pass that saw the stale copy
-            ok(
-                out:find(
-                    `The freeze was not checked: The working copy, on {base:sub(1, 8)}, `
-                        .. `does not hold trunk at {tip}.`,
-                    1,
-                    true
-                ),
-                out
-            )
+            -- Expect no unchecked refusal and no line from the pass that saw the stale copy
+            eq(out:find("could not be checked", 1, true), nil, out)
+            eq(out:find("was not checked", 1, true), nil, out)
+            eq(out:find("does not hold trunk", 1, true), nil, out)
 
             -- Expect the pass after the rebase, which holds the tip, to refuse for the red run
             ok(out:find("Trunk is red and `freeze_on_red` is set", 1, true), out)
@@ -3271,7 +3298,7 @@ if has_jj then
             -- Expect the trunk-read refusal and no freeze line
             eq(code, 1, out)
             ok(out:find("could not list .dev/config.toml at trunk", 1, true), out)
-            eq(out:find("The freeze was not checked", 1, true), nil, out)
+            eq(out:find("could not be checked", 1, true), nil, out)
         end)
     end)
 
@@ -3549,7 +3576,7 @@ if has_jj then
 
             -- Expect the land to go on with no freeze line
             eq(code, 0, out)
-            eq(out:find("The freeze was not checked", 1, true), nil, out)
+            eq(out:find("could not be checked", 1, true), nil, out)
         end)
     end)
 

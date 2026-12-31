@@ -21,7 +21,6 @@ local RANGE: { KNOWN: "known", NO_GREEN: "no_green", UNREAD: "unread" } =
 local UNKNOWN_LINE = "trunk: verdict unknown, ci could not be read"
 local UNREADABLE_BOARD = "the board could not be read"
 local FREEZE_KEY = "board.trunk.freeze_on_red"
-local NOT_CHECKED = "The freeze was not checked:"
 local VERDICT_PREFIX = "dev-trunk:"
 local CULPRIT_MARK = "The ci bisect"
 local LATE_PREFIX = "Late answer from ci."
@@ -136,6 +135,15 @@ function M.card_for(cards: { core.Card }, reading: trigger.Reading): string?
     return nil
 end
 
+---Build the refusal for a freeze that cannot be checked while the project asks for it.
+---@param cause the sentence that says what could not be read
+---@return problem the refusal, which names the cause and the label that lands past it
+local function unchecked(cause: string): string
+    return `The freeze could not be checked and \`freeze_on_red\` is set: {cause} Land waits until `
+        .. `it can be. Only a card labelled \`{core.TRUNK_BLOCKER}\` lands past the freeze, and `
+        .. "dev or a lead with a reason sets that label."
+end
+
 ---Name why a red trigger run stops every landing, when the project asks for the freeze.
 ---
 ---Only `[board.trunk] freeze_on_red = true` as trunk holds it turns it on, so the landing change
@@ -144,10 +152,12 @@ end
 ---run still queued or running neither sets nor lifts it. A card with the `trunk-blocker` label,
 ---the red card that fixes or reverts the run, may land. A run skipped for failing at placement is
 ---named on standard error and reads as no run. A trunk config, a fetch or a ci that cannot be
----read gives no problem and prints one line on standard error, saying the freeze was not checked
----and why. Ci lists the pipelines of the `.ci` files trunk holds, so a working copy behind trunk
----still sees a new pipeline. Where trunk holds none, ci lists the working copy's, and a working
----copy that does not hold trunk's tip gives the same line, as its list may lack one trunk has.
+---read is a problem that names the cause, when the setting is on. A trunk with no config file
+---leaves the freeze off, and a config file that does not parse ends the process. Ci lists the
+---pipelines of the `.ci` files trunk holds, so a working copy behind trunk still sees a new
+---pipeline. Where trunk holds none, ci lists the working copy's, and a working copy that does
+---not hold trunk's tip gives no problem and no line, as the landing rebases onto the tip and the
+---pass after it reads the freeze again.
 ---@param root the project root
 ---@param repo the repo name ci knows the runs by
 ---@param backend the board, to find the card filed for the red run
@@ -165,9 +175,9 @@ function M.freeze_problem(
     end
     local text, why = land.trunk_config(root)
     if not text then
-        -- Trunk's file cannot say, so the working copy's and the user's setting decide the line
+        -- Trunk's file cannot say, so the working copy's and the user's setting decide the refusal
         if config.get(root, FREEZE_KEY) == true then
-            command.note(`{NOT_CHECKED} {why or "Trunk's config could not be read."}`)
+            return unchecked(why or "Trunk's config could not be read.")
         end
         return nil
     end
@@ -178,25 +188,17 @@ function M.freeze_problem(
     -- Fetch trunk's tip
     local tip = land.fetched_commit(root, land.TRUNK_REVSET)
     if not tip then
-        command.note(`{NOT_CHECKED} Trunk could not be fetched or read.`)
-        return nil
+        return unchecked("Trunk could not be fetched or read.")
     end
 
     -- Read each trigger pipeline's newest finished run at or before trunk, and find a red one
     local readings, readable, skipped, from_trunk = trigger.newest_at(root, repo, tip, true, true)
     if not readable then
-        command.note(`{NOT_CHECKED} Trigger runs could not be read from ci.`)
-        return nil
+        return unchecked("Trigger runs could not be read from ci.")
     end
 
-    -- Stop when the pipelines came from a working copy that is behind the tip, so they are stale
+    -- Pass a working copy behind the tip, whose pipelines are stale, to the pass after the rebase
     if not from_trunk and not land.holds(root, tip, "@") then
-        local base = land.base_commit(root)
-        local behind = if base then base:sub(1, SHORT_COMMIT_CHARS) else "an unreadable commit"
-        command.note(
-            `{NOT_CHECKED} The working copy, on {behind}, does not hold trunk at `
-                .. `{tip:sub(1, SHORT_COMMIT_CHARS)}.`
-        )
         return nil
     end
     for _, skip in ipairs(skipped) do

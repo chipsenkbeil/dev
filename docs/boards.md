@@ -5231,7 +5231,8 @@ lists each one that fails. A refusal can leave the change rebased onto trunk.
   trunk verdict filed for it, and a newer finished run that passes lifts it, as
   does a same-commit rerun of its failed jobs when they all failed at setup.
   The red card itself, which carries the `trunk-blocker` label, lands past the
-  freeze, so its fix or revert can.
+  freeze, so its fix or revert can. A freeze that cannot be checked refuses
+  too, naming the cause, and that card lands past it as well.
 - A commit that changes a synced Lua or Luau template file calls only the dev
   modules and functions that the baked list lists as baked. A type annotation
   such as `lintset.TestCtx` counts as a call, so the list names the type too.
@@ -5710,17 +5711,23 @@ The settings:
   only some of the failed jobs leaves the stop, which still names the red run.
   Without the key a red trunk is fixed forward and lands go on. A card labelled
   `trunk-blocker` is no refusal. `land` reads the key as trunk holds it, then
-  from the user config, so the landing change cannot set it. A trunk, a fetch
-  or a ci it cannot read leaves the landing open and prints one line on
-  standard error, `The freeze was not checked:` and the reason. When trunk's
-  config is the unreadable part, the line prints only if the working copy or
-  the user config sets the key. The pipelines come from the `.ci` files trunk
-  holds, as the trunk verdict reads them, so a working copy behind trunk
-  still stops for a pipeline it lacks. Where trunk holds no `.ci` file, ci
-  lists the working copy's, and the line also prints when the working copy
-  does not hold trunk's tip, naming both commits. A run skipped for
-  failing at placement (see the trunk verdict) is named on standard error and
-  counts as no run. This repo leaves it unset.
+  from the user config, so the landing change cannot set it. A freeze that
+  cannot be checked fails closed: with the key set, a trunk config, a trunk
+  fetch or a ci that `land` cannot read refuses with exit 1 and the sentence
+  ``The freeze could not be checked and `freeze_on_red` is set:`` plus the
+  cause, and a card labelled `trunk-blocker` still lands. Only dev sets that
+  label, or a lead with a reason. When trunk's config is the unreadable part,
+  the key counts as set only if the working copy or the user config sets it.
+  A trunk with no config file leaves the freeze off, and a config file that
+  does not parse ends the process with its own error. A machine with no ci
+  never refuses. The pipelines come from the `.ci` files trunk holds, as the
+  trunk verdict reads them, so a working copy behind trunk still stops for a
+  pipeline it lacks. Where trunk holds no `.ci` file, ci lists the working
+  copy's, and a working copy that does not hold trunk's tip is no refusal and
+  prints no line: the land rebases onto the tip, and the pass after it reads
+  the freeze again. A run skipped for failing at placement (see the trunk
+  verdict) is named on standard error and counts as no run. This repo leaves it
+  unset.
 - `board.land.command` names the repo's own land command, as the words to type.
   When it is a non-empty string, `dev board land` and `dev vcs land`
   refuse before any turn, push or move and print that command, to keep a
