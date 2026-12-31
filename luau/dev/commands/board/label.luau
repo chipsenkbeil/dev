@@ -12,6 +12,7 @@ return command({
             help = "A label to take off the card",
             list = true,
         },
+        { name = "reason", kind = "string", help = "Why a lead sets the trunk-blocker label" },
     },
     args = {
         { name = "card", help = "The card", complete = "board-card" },

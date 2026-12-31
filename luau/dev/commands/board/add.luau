@@ -44,6 +44,7 @@ return command({
         { name = "source", kind = "string", help = "The Source section" },
         { name = "size", kind = "string", help = "The size" },
         { name = "label", kind = "string", help = "A label", list = true },
+        { name = "reason", kind = "string", help = "Why a lead sets the trunk-blocker label" },
         { name = "checks", kind = "string", help = "A checks row", repeatable = true },
         { name = "done-when", kind = "string", help = "An outcome", repeatable = true },
     },

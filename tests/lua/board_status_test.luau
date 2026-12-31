@@ -2048,11 +2048,10 @@ test("trunk report files the card of a failed run through the local board", func
     assert(backend:note(waiting.id, `Landed commit {IN_RANGE} (change x) on trunk, run by n.`))
 
     -- Report the run with the real board command filing the card
+    local board = require("@dev/cmd/board")
     local line = trunk_report(root, function()
         return backend
-    end, function(on: core.Backend, argv: { string })
-        return require("@dev/cmd/board").run("add", argv, on)
-    end, held_by_range)
+    end, board.file_by_dev, held_by_range)
 
     -- Expect the card filed, then the board to hold the link in both directions
     local filed = assert(line:match("card (%x+)$"), line)
@@ -2063,6 +2062,44 @@ test("trunk report files the card of a failed run through the local board", func
     local back = assert(backend:links(links[1].id))
     eq(back[1].kind, core.LinkKind.BLOCKS)
     eq(back[1].id, waiting.id)
+end)
+
+test("a red trunk run files its card under a name that is not a lead", function()
+    -- Open a real local board and fail a run
+    local root, home = board_sandbox_support.local_sandbox()
+    runs_file(root, "trunk", {
+        { run = "r2", commit = RED, status = "failed" },
+        { run = "r1", commit = GREEN, status = "passed" },
+    })
+    local backend = require("@dev/board/localboard").new({
+        name = "mine",
+        path = support.board_file(home, "mine"),
+        private = true,
+    })
+
+    -- Report the run as an implementer, then try the same words by hand
+    local board = require("@dev/cmd/board")
+    local line, by_hand
+    board_support.as_agent("dev/implementer/55bfb17f", function()
+        line = trunk_report(root, function()
+            return backend
+        end, board.file_by_dev, held_by_range)
+        by_hand = board.run("add", { "By hand", "--label", core.TRUNK_BLOCKER }, backend)
+    end)
+
+    -- Expect the run's card filed with the label and no note, and the hand-made one refused
+    local filed = assert(line:match("card (%x+)$"), line)
+    local found = {}
+    for _, card in ipairs(assert(backend:cards())) do
+        if card.name == "By hand" or card.id:sub(1, #filed) == filed then
+            found[#found + 1] = card
+        end
+    end
+    eq(#found, 1)
+    eq(found[1].id:sub(1, #filed), filed)
+    eq(found[1].labels, { core.TRUNK_BLOCKER })
+    eq(#assert(backend:comments(found[1].id)), 0)
+    eq(by_hand.code, 1)
 end)
 
 ---Read what the trunk verdict reads from a board: the land commit and the comment count of a card

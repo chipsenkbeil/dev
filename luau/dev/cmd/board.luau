@@ -153,6 +153,24 @@ local function dispatch(sub: string, argv: { string }, backend: core.Backend): R
     return M.run(sub, argv, backend)
 end
 
+---File a card the way dev does for a red trunk run, which may carry the trunk-blocker label.
+---
+---Only Luau code reaches this: no command line, flag or env var selects it.
+---@param backend the board
+---@param argv the words after `add`
+---@return result the id of the new card, or the refusal
+function M.file_by_dev(backend: core.Backend, argv: { string }): Result
+    if not backend.loaded then
+        local finished = backend:done_columns() or {}
+        core.retarget(backend, backend.column_map, backend.root, finished)
+    end
+    local parsed, failed = parse("add", argv)
+    if not parsed then
+        return assert(failed)
+    end
+    return write.add_by_dev(backend, parsed.opts, parsed.args)
+end
+
 commands.ls = read.ls
 commands.next = read.next
 commands.notes = read.notes
@@ -495,14 +513,7 @@ function M.say_trunk(
     found: open.Settings,
     board_opener: () -> (core.Backend?, string?)
 )
-    local line = trunk.report(
-        ctx.root,
-        found.name,
-        board_opener,
-        function(on: core.Backend, argv: { string })
-            return M.run("add", argv, on)
-        end
-    )
+    local line = trunk.report(ctx.root, found.name, board_opener, M.file_by_dev)
     if line then
         command.say(line)
     end

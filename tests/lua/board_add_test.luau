@@ -765,14 +765,13 @@ test("add-column-ready-is-refused-for-a-runner names the role and Backlog", func
     end
 end)
 
-test("add-column-ready-passes-for-a-runner when the card is a trunk-blocker", function()
+test("add-column-ready-passes-for-a-runner when dev files a trunk-blocker card", function()
     local backend = fake(sample())
     local result
     support.with_env("DEV_AGENT", "dotfiles/implementer/aa26ddd3", function()
-        result = board.run(
-            "add",
-            ready_args({ "--column", support.Column.READY, "--label", core.TRUNK_BLOCKER }),
-            backend
+        result = board.file_by_dev(
+            backend,
+            ready_args({ "--column", support.Column.READY, "--label", core.TRUNK_BLOCKER })
         )
     end)
     eq(result.output, "added cccccccc Ready")

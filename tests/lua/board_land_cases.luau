@@ -27,6 +27,7 @@ local ws = require("@dev/cmd/ws")
 local has_jj = dev_os.which("jj") ~= nil
 local walked_cases = {}
 local IDENT = { JJ_USER = "t", JJ_EMAIL = "t@example.com" }
+local LEAD = "dev/lead/1"
 local LAND_STUB = table.concat({
     "#!/bin/sh",
     'for word in "$@"; do',
@@ -3121,7 +3122,14 @@ if has_jj then
             local project = jj_project(FREEZE_SETTING)
             set_runs(stubs, project, "failed")
             local id = new_card(project)
-            must(dev(project, { "board", "label", id, "+trunk-blocker" }))
+            must(dev(project, {
+                "board",
+                "label",
+                id,
+                "+trunk-blocker",
+                "--reason",
+                "trunk is red",
+            }, { DEV_AGENT = LEAD }))
             to_verify(project, id)
             approve(project, id)
             local out, code = dev(
@@ -5729,7 +5737,13 @@ if has_jj then
             local id = verified_card(project)
 
             -- Give it the label that excuses that
-            must(dev(project, { "board", "label", id, "+" .. label }, { DEV_AGENT = "" }))
+            local words = { "board", "label", id, "+" .. label }
+            local agent = ""
+            if label == board.TRUNK_BLOCKER then
+                table.move({ "--reason", "no change to land" }, 1, 2, #words + 1, words)
+                agent = LEAD
+            end
+            must(dev(project, words, { DEV_AGENT = agent }))
 
             -- Move it to Done by hand and see it through
             local out, code = dev(project, { "board", "move", id, support.COLUMN_NAME.DONE })

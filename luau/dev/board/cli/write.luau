@@ -285,17 +285,47 @@ function M.shared_files(backend: core.Backend, word: string, paths: { string }):
     return lines
 end
 
+---Check that the caller may set the trunk-blocker label by hand, and read the reason it gives.
+---@param opts the parsed flags, `reason`
+---@return refusal the refusal, nil when the caller is a lead who gave a reason
+---@return reason the reason to post, nil on a refusal
+local function trunk_blocker_reason(opts: command.Opts): (Result?, string?)
+    if not guards.is_lead(os.getenv("DEV_AGENT") or "") then
+        return failure(
+            `Dev sets the {core.TRUNK_BLOCKER} label on a red trunk run, `
+                .. "and a lead may set it by hand with --reason TEXT."
+        ),
+            nil
+    end
+    local reason = shape.text(opts.reason)
+    if reason == nil or reason:find("^%s*$") then
+        return usage(`Needs --reason TEXT, why the card is a {core.TRUNK_BLOCKER}.`), nil
+    end
+    return nil, reason
+end
+
+---Word the decision note that records why a lead set the trunk-blocker label.
+---@param reason the reason the lead gave
+---@return note the note text
+local function trunk_blocker_note(reason: string): string
+    local agent = os.getenv("DEV_AGENT") or ""
+    local who = if agent:find("/", 1, true) then agent else "the owner"
+    return `{who} sets the {core.TRUNK_BLOCKER} label on this card, reason: {reason}`
+end
+
 ---Add a card, and record in `held` whether the parsed flags hold the --id-only switch.
 ---@param backend the board to add the card to
 ---@param opts the parsed flags of `add`
 ---@param args the parsed arguments of `add`
 ---@param held where the --id-only switch is recorded
+---@param by_dev whether dev files the card itself, which skips the trunk-blocker refusal
 ---@return result the outcome of the add
 local function add_card(
     backend: core.Backend,
     opts: command.Opts,
     args: command.Args,
-    held: AddHeld
+    held: AddHeld,
+    by_dev: boolean
 ): Result
     local name = shape.text(args.name)
     if not name or not name:find("%S") then
@@ -348,6 +378,18 @@ local function add_card(
         if not index_of(kept, label) then
             kept[#kept + 1] = label
         end
+    end
+
+    -- Refuse the trunk-blocker label from a name that is not a lead, and read a lead's reason
+    local blocker_reason: string? = nil
+    if index_of(labels or {}, core.TRUNK_BLOCKER) and not by_dev then
+        local refusal, given = trunk_blocker_reason(opts)
+        if refusal then
+            return refusal
+        end
+        blocker_reason = given
+    elseif shape.text(opts.reason) ~= nil then
+        return usage(`The --reason flag goes only with --label {core.TRUNK_BLOCKER}.`)
     end
     local checks: { string } = {}
     for _, run in ipairs(listed(opts.checks) or {}) do
@@ -583,6 +625,22 @@ local function add_card(
         return failure(message)
     end
     local card_prefix = card.id:sub(1, core.MIN_PREFIX)
+    if blocker_reason then
+        local ok, why = backend:note(
+            card.id,
+            trunk_blocker_note(blocker_reason),
+            nil,
+            { kind = core.NoteKind.DECISION }
+        )
+        if not ok then
+            return {
+                message = `{card_prefix} was added to {card.column} with the `
+                    .. `{core.TRUNK_BLOCKER} label but its reason note was not posted: {why}`,
+                code = guards.FAILURE,
+                unqueued = true,
+            }
+        end
+    end
     local refused = link_blockers(backend, card, blockers)
     if refused then
         return refused
@@ -631,18 +689,42 @@ local function add_card(
     return { output = output, warnings = warnings }
 end
 
+---Add a card to the board, on behalf of the caller or of dev itself.
+---@param backend the board
+---@param opts the parsed flags
+---@param args the parsed arguments
+---@param by_dev whether dev files the card itself
+---@return result the id of the new card, or the refusal
+local function add_as(
+    backend: core.Backend,
+    opts: command.Opts,
+    args: command.Args,
+    by_dev: boolean
+): Result
+    local held: AddHeld = {}
+    local result = add_card(backend, opts, args, held, by_dev)
+    if held.id_only and result.message then
+        return unqueued(result)
+    end
+    return result
+end
+
 ---Add a card to the board.
 ---@param backend the board
 ---@param opts the parsed flags
 ---@param args the parsed arguments
 ---@return result the id of the new card, or the refusal
 function M.add(backend: core.Backend, opts: command.Opts, args: command.Args): Result
-    local held: AddHeld = {}
-    local result = add_card(backend, opts, args, held)
-    if held.id_only and result.message then
-        return unqueued(result)
-    end
-    return result
+    return add_as(backend, opts, args, false)
+end
+
+---Add a card the way dev files one itself, which may carry the trunk-blocker label with no reason.
+---@param backend the board
+---@param opts the parsed flags
+---@param args the parsed arguments
+---@return result the id of the new card, or the refusal
+function M.add_by_dev(backend: core.Backend, opts: command.Opts, args: command.Args): Result
+    return add_as(backend, opts, args, true)
 end
 
 ---Find the comment of a card that a word names.
@@ -923,6 +1005,7 @@ function M.label(backend: core.Backend, opts: command.Opts, args: command.Args):
     end
     local card_prefix = card.id:sub(1, core.MIN_PREFIX)
     local labels: { string } = table.clone(card.labels)
+    local blocker_reason: string? = nil
     for _, change in ipairs(edits) do
         if change.add and change.word == core.NEEDS_HUMAN then
             return failure(
@@ -930,6 +1013,13 @@ function M.label(backend: core.Backend, opts: command.Opts, args: command.Args):
                     .. " Run `dev board ask CARD --question TEXT --choice COLUMN=LABEL...` instead,"
                     .. " which posts the question and sets the label in one write."
             )
+        end
+        if change.add and change.word == core.TRUNK_BLOCKER then
+            local refusal, given = trunk_blocker_reason(opts)
+            if refusal then
+                return refusal
+            end
+            blocker_reason = given
         end
         local denied = require("@dev/standalone").label_problem(change.word)
         if change.add and denied then
@@ -942,11 +1032,34 @@ function M.label(backend: core.Backend, opts: command.Opts, args: command.Args):
             table.remove(labels, at)
         end
     end
+    if blocker_reason == nil and shape.text(opts.reason) ~= nil then
+        return usage(`The --reason flag goes only with a {core.TRUNK_BLOCKER} label to add.`)
+    end
     if table.concat(labels, "\0") ~= table.concat(card.labels, "\0") then
         local held = claims.read(card.id)
-        local ok, message = backend:set_labels(card.id, labels, held and held.fence)
+        local fence = held and held.fence
+        local ok, message = backend:set_labels(card.id, labels, fence)
         if not ok then
             return failure(message)
+        end
+
+        -- Post the reason, and take the label off again when the note fails
+        if blocker_reason then
+            local noted, why = backend:note(
+                card.id,
+                trunk_blocker_note(blocker_reason),
+                fence,
+                { kind = core.NoteKind.DECISION }
+            )
+            if not noted then
+                local restored, restore_why = backend:set_labels(card.id, card.labels, fence)
+                local left = if restored
+                    then ""
+                    else ` The {core.TRUNK_BLOCKER} label stays on it. {restore_why}`
+                return guards.unqueued(
+                    failure(`The reason note of {card_prefix} was not posted. {why}{left}`)
+                )
+            end
         end
     end
     local shown = if #labels > 0 then table.concat(labels, ",") else "-"

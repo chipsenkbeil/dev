@@ -3222,7 +3222,7 @@ the move through and reports a warning.
 `dev board add NAME [--board B] [--blocked-by CARD]... [--from CARD]
 [--id-only] [--top | --before CARD | --after CARD] [--column C] [--lane L]
 [--description TEXT] [--problem TEXT] [--change TEXT]... [--out-of-scope TEXT]
-[--source TEXT] [--size S] [--label L]... [--checks CMD]...
+[--source TEXT] [--size S] [--label L]... [--reason TEXT] [--checks CMD]...
 [--done-when TEXT]...` creates the card.
 
 - The card goes in Backlog by default.
@@ -3240,6 +3240,12 @@ the move through and reports a warning.
 - `--size` gives the card the colour of the size, as `size` does.
 - Each `--label L` (a list, so `--label a,b` equals two uses, duplicates
   dropped) gives it a label.
+- `--label trunk-blocker` is refused (exit 1) from a name `guards.is_lead` does
+  not read as a lead. Dev sets that label itself on a red trunk run, and a
+  lead may set it by hand with `--reason TEXT`, which dev posts as a decision
+  note on the new card. `--reason` without the label is a usage error (exit 2).
+  The card dev files for a red trunk run takes the label with no reason. The
+  code that files it passes dev's own add call, which no flag reaches.
 - Unless the column is Icebox, the description is given the three card format
   v4 headings (`## Problem`, `## Change`, `## Out of scope`). The text comes
   from one of two sources:
@@ -3312,8 +3318,8 @@ Ready and the card format:
   whose role is anything else, or under no role and no terminal, is a usage
   error (exit 2) that names the role and says to add the card to Backlog. The
   owner at a terminal is not refused, a card labelled `trunk-blocker` is not
-  refused (`status` and `next` file it as any role), and `move` into Ready is
-  unchanged.
+  refused (only a lead or dev, as `status` and `next` file it for any role, can
+  add that label), and `move` into Ready is unchanged.
 - `--column ready` without a `--size` of `1`, `2` or `3` is a usage error
   (exit 2), by the same rule as `move`.
 - So is any other column but Icebox (Backlog by default) for a card with no
@@ -3384,7 +3390,8 @@ Close titles:
 
 ### label
 
-`dev board label CARD [+]L... [--remove L]...` adds and removes labels.
+`dev board label CARD [+]L... [--remove L]... [--reason TEXT]` adds and removes
+labels.
 
 - It adds labels (`L` or `+L`) and removes them (`--remove L`, a list flag
   declared in the row's flags, so no `--` is needed and `a,b` equals two uses).
@@ -3400,6 +3407,12 @@ Close titles:
 - A word starting with `-` reaches the command only through `--` or a queue
   file written by an older dev, and still removes that label. A queued old-form
   command therefore replays.
+- Adding `trunk-blocker` is refused (exit 1) from a name that `guards.is_lead`
+  does not read as a lead. Dev sets that label itself on a red trunk run, and a
+  lead may set it by hand with `--reason TEXT`, which dev posts as a decision
+  note on the card, as `allow` does. `--reason` without that label is a usage
+  error (exit 2), and a lead who gives none gets one too. Removing the label
+  with `--remove trunk-blocker` stays open to every name.
 - `needs:lead` and `needs:human` are ordinary labels, with one exception.
   Adding `needs:human` to a card outside Blocked and Icebox is refused with
   `Card <id prefix> is in <column>, and needs:human lives only in Blocked or

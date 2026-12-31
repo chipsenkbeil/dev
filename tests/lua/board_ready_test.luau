@@ -973,7 +973,10 @@ test("add into ready refuses two judgement outcomes unless a label exempts the c
         local labelled = table.clone(args)
         labelled[#labelled + 1] = "--label"
         labelled[#labelled + 1] = label
-        eq(add_as_planner(labelled, fake(sample())).code, nil)
+        local result = if label == core.TRUNK_BLOCKER
+            then cmd_board.file_by_dev(fake(sample()), labelled)
+            else add_as_planner(labelled, fake(sample()))
+        eq(result.code, nil)
     end
 end)
 

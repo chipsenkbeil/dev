@@ -31,6 +31,7 @@ dev board add [flags] [name]
 - `--source <string>`: The Source section
 - `--size <string>`: The size
 - `--label <string>`: A label (list)
+- `--reason <string>`: Why a lead sets the trunk-blocker label
 - `--checks <string>`: A checks row (repeatable)
 - `--done-when <string>`: An outcome (repeatable)
 
@@ -455,6 +456,7 @@ dev board label [flags] [card] [rest...]
 **Flags**
 
 - `--remove <string>`: A label to take off the card (list)
+- `--reason <string>`: Why a lead sets the trunk-blocker label
 
 **Arguments**
 

@@ -202,7 +202,7 @@ local function fake(cards, times, finished): any
     end
     function backend:note(id, text, _, opts)
         calls[#calls + 1] = { "note", id, text, opts }
-        return true
+        return backend.note_refusal == nil, backend.note_refusal
     end
     function backend:log_time(id, minutes, role, note)
         calls[#calls + 1] = { "log_time", id, minutes, role, note }
