@@ -1185,6 +1185,15 @@ local function convert_outcomes(backend: core.Backend, card: core.Card, opts: Co
         if not refused then
             refused, ticker = guards.tick_refused(card, opts.flag)
         end
+        if not refused and ticker then
+            for number, item in ipairs(items) do
+                if item.done then
+                    refused =
+                        guards.tick_credential_refused(backend, card, ticker, tostring(number))
+                    break
+                end
+            end
+        end
     end
     if refused then
         return refused
@@ -1416,6 +1425,9 @@ function M.outcome(backend: core.Backend, opts: command.Opts, args: command.Args
             return refused
         end
         refused, ticker = guards.tick_refused(card, ticker_flag)
+        if not refused and ticker then
+            refused = guards.tick_credential_refused(backend, card, ticker, word)
+        end
         if refused then
             return refused
         end

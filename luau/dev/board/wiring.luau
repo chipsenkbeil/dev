@@ -76,8 +76,6 @@ local HOLD_USAGE = "The --hold flag takes neither --expect-fail nor --run."
 local MIN_RUN_COMMIT = 7
 local REQUIRE_CHANGE_RUN = "board.land.require_change_run"
 local REQUIRE_RECHECK = land.REQUIRE_RECHECK_KEY
-local REVIEWER_TOKEN_SETTING = "board.pomb.reviewer_token"
-local VERIFIER_TOKEN_SETTING = "board.pomb.verifier_token"
 local RECORD_TRIES = 3
 local RECORD_PAUSE_SECONDS = 2
 
@@ -1662,24 +1660,14 @@ end
 ---@param state the commit that would land
 ---@return problems one line per review or tick
 local function credential_problems(comments: { core.Comment }, state: check.State): { string }
-    if
-        config.user(REVIEWER_TOKEN_SETTING) == nil
-        and config.user(VERIFIER_TOKEN_SETTING) == nil
-    then
+    if not land.credential_rule_set() then
         return {}
     end
     local problems: { string } = {}
     for _, shared in ipairs(land.shared_credentials(comments, state)) do
         if shared.kind == land.TICK_KIND then
-            problems[#problems + 1] = string.format(
-                "The tick of outcome %s by %s was recorded on the credential of %s, which "
-                    .. "claimed the card. Tick the outcome again from a verifier credential, "
-                    .. "which a verifier holds only when its agent name has the form "
-                    .. "PROJECT/verifier/CARD.",
-                shared.outcome,
-                shared.by,
-                shared.claimant
-            )
+            problems[#problems + 1] =
+                land.shared_tick_text(shared.outcome or "?", shared.by, shared.claimant, true)
             continue
         end
         problems[#problems + 1] = string.format(

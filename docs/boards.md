@@ -1716,6 +1716,18 @@ On a claimed card the ticker must be a name other than the claimant's. No name
 is exit 2 and the claimant's own name is exit 1, with nothing written. The name
 is self-declared, so dev checks only that it differs from the claimant.
 
+On a Pomb board where `[board.pomb] reviewer_token` or `verifier_token` is set
+on the machine, a named tick is also refused at tick time when the token that
+would post it wrote a claim comment, with the sentence land prints for a
+recorded tick (see `land`). The refusal is exit 1 with nothing written. It names
+the outcome, the ticker and the claimant, and the agent name form
+`PROJECT/verifier/CARD` that a verifier credential needs.
+
+Every claim comment counts, a lapsed one and an older one too, and with no claim
+comment nothing is refused. The token is compared by name, read from `whoami`.
+A local board, a board with neither token set, and a `whoami` or comment read
+that fails are never refused, and land still judges the recorded tick.
+
 An unclaimed card needs no name, and a `DEV_AGENT` that is not one word is
 ignored there. A tick by `DEV_AGENT` alone on an unclaimed card writes the same
 `dev-tick` record as a tick with `--as`. `--untick` takes no name and stays open
@@ -5333,7 +5345,8 @@ lists each one that fails. A refusal can leave the change rebased onto trunk.
   outcome was deleted later stays on the list. The check catches the
   claimant's own credential, which is the fleet's shared worker token. Closing
   the rest needs a credential the runner cannot read, which is the owner's
-  call.
+  call. `dev board outcome CARD --tick N` makes the same comparison when it
+  is run, so the verifier hears of a shared token before land (see `outcome`).
 - On a Pomb board every seat must be approved at the landing commit. Land reads
   the seats with the seat read. A seat refuses and is named when it asks for
   changes and has no clean recheck of its kind, has not answered, or approved

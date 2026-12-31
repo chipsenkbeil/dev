@@ -712,7 +712,7 @@ dev board outcome [flags] [card] [text] [rest...]
 **Flags**
 
 - `--rename <string>`: Reword outcome N, with TEXT and --reason
-- `--tick <string>`: Tick outcome N
+- `--tick <string>`: Tick outcome N, refused on the token that claimed the card
 - `--untick <string>`: Untick outcome N
 - `--delete <string>`: Delete outcome N, with --reason
 - `--reason <string>`: Why it is reworded, deleted or ticked

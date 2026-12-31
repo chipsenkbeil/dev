@@ -592,6 +592,37 @@ local function tick_refused(card: core.Card, flag: string?): (Result?, string?)
     return nil, ticker
 end
 
+---Refuse a tick whose credential claimed the card, as land would when it reads the record.
+---
+---Nothing is refused on a board with no credential to read, with neither standing token set, when
+---the credential or the comments cannot be read, or when no claim comment shares the credential.
+---@param backend the board
+---@param card the card
+---@param ticker the ticker name the tick will record
+---@param outcome the number of the outcome to tick, as typed
+---@return err the refusal, nil when the tick may go on
+local function tick_credential_refused(
+    backend: core.Backend,
+    card: core.Card,
+    ticker: string,
+    outcome: string
+): Result?
+    if not land.credential_rule_set() or not backend.whoami then
+        return nil
+    end
+    local who = backend:whoami()
+    local comments = backend:comments(card.id)
+    if not who or not comments or who.name == "?" then
+        return nil
+    end
+    local posted: core.Comment = { id = "", who = who.name, at = "", body = "" }
+    local claimant = land.claimant_sharing(comments, posted)
+    if not claimant then
+        return nil
+    end
+    return failure(land.shared_tick_text(outcome, ticker, claimant, false))
+end
+
 ---Refuse a tick by a named agent on a card only a human can act on.
 ---@param card the card
 ---@param flag the ticker name given with the flag
@@ -949,6 +980,7 @@ M.no_change_check_refusal = no_change_check_refusal
 M.skipped_refusal = skipped_refusal
 M.proof_refusal = proof_refusal
 M.tick_refused = tick_refused
+M.tick_credential_refused = tick_credential_refused
 M.human_tick_refused = human_tick_refused
 M.claimant_refused = claimant_refused
 M.is_lead = is_lead

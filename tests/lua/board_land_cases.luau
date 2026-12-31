@@ -6,6 +6,7 @@ local test, eq, ok, raises =
     board_land_slice.gate(testing.test), testing.eq, testing.ok, testing.raises
 
 local board = require("@dev/board")
+local board_support = require("./board_support")
 local check = require("@dev/board/check")
 local cmd_board = require("@dev/cmd/board")
 local dev_os = require("@dev/os")
@@ -24,6 +25,7 @@ local vcs = require("@dev/vcs")
 local wiring = require("@dev/board/wiring")
 local ws = require("@dev/cmd/ws")
 
+local with_standing_token = board_support.with_standing_token
 local has_jj = dev_os.which("jj") ~= nil
 local walked_cases = {}
 local IDENT = { JJ_USER = "t", JJ_EMAIL = "t@example.com" }
@@ -762,18 +764,6 @@ end
 
 local function claimed_by(who, name)
     return { who = who, body = "dev-claim: by=" .. name }
-end
-
-local function with_standing_token(key, set, run)
-    local home = support.tempdir()
-    assert(fs.mkdir(home .. "/.config/dev", { parents = true }), "mkdir failed")
-    local text = set and table.concat({ "[board.pomb]", key .. ' = "t"', "" }, "\n") or ""
-    assert(fs.write(home .. "/.config/dev/config.toml", text), "write failed")
-    local previous = dev_os.getenv("HOME")
-    dev_os.setenv("HOME", home)
-    local passed, err = pcall(run)
-    dev_os.setenv("HOME", previous)
-    assert(passed, err)
 end
 
 local function with_reviewer_token(set, run)

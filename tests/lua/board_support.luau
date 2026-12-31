@@ -891,7 +891,24 @@ local function add_as_planner(args, backend)
     return result
 end
 
+---Run a function with a user config that sets one `[board.pomb]` token setting, or none.
+---@param key the setting's key, such as `verifier_token`
+---@param set whether the config sets it
+---@param run the function to run
+local function with_standing_token(key: string, set: boolean, run: () -> ())
+    local home = support.tempdir()
+    assert(fs.mkdir(home .. "/.config/dev", { parents = true }), "mkdir failed")
+    local text = set and table.concat({ "[board.pomb]", key .. ' = "t"', "" }, "\n") or ""
+    assert(fs.write(home .. "/.config/dev/config.toml", text), "write failed")
+    local previous = dev_os.getenv("HOME")
+    dev_os.setenv("HOME", home)
+    local passed, err = pcall(run)
+    dev_os.setenv("HOME", previous)
+    assert(passed, err)
+end
+
 return {
+    with_standing_token = with_standing_token,
     add_as_planner = add_as_planner,
     POMB_ID_A = POMB_ID_A,
     POMB_ID_B = POMB_ID_B,

@@ -915,12 +915,22 @@ local function shared_ticks(
     return shared
 end
 
----List the newest review of each kind and the newest tick of each outcome, whoever recorded them,
----that sit on a claimant's credential.
+---Say whether this machine sets a standing reviewer or verifier token, which turns the credential
+---rule on.
+---@return whether a comment on the claimant's credential is refused
+function M.credential_rule_set(): boolean
+    local reviewer_token = "board.pomb.reviewer_token"
+    local verifier_token = "board.pomb.verifier_token"
+    return config.user(reviewer_token) ~= nil or config.user(verifier_token) ~= nil
+end
+
+---Build the lookup from a comment to the claimant whose credential posted it.
+---
+---Every claim comment counts, a lapsed one and an older one too, and the newest claim comment
+---of the same token names the claimant.
 ---@param comments the card's comments, oldest first
----@param state the commit that would land
----@return one per newest review and tick, reviews first, each in comment order
-function M.shared_credentials(comments: { core.Comment }, state: check.State): { SharedReview }
+---@return a function giving the claimant a comment's token claimed under, nil for none
+local function claimant_lookup(comments: { core.Comment }): (core.Comment) -> string?
     local claims: { { comment: core.Comment, claimant: string } } = {}
     for _, comment in ipairs(comments) do
         local claimant = core.last_claimant({ comment })
@@ -928,7 +938,7 @@ function M.shared_credentials(comments: { core.Comment }, state: check.State): {
             claims[#claims + 1] = { comment = comment, claimant = claimant }
         end
     end
-    local function claimant_of(posted: core.Comment): string?
+    return function(posted: core.Comment): string?
         if not posted.who then
             return nil
         end
@@ -939,6 +949,47 @@ function M.shared_credentials(comments: { core.Comment }, state: check.State): {
         end
         return nil
     end
+end
+
+---Name the claimant whose credential posted a comment.
+---@param comments the card's comments, oldest first
+---@param posted the comment, or the one a credential would post
+---@return the claimant, nil when no claim comment shares the credential
+function M.claimant_sharing(comments: { core.Comment }, posted: core.Comment): string?
+    return claimant_lookup(comments)(posted)
+end
+
+---Word the refusal of a tick that sits on the credential that claimed the card.
+---@param outcome the outcome's number
+---@param by the ticker's name
+---@param claimant the claimant's name
+---@param recorded true when land reads a tick already recorded, false when the tick is refused
+---@return the sentence
+function M.shared_tick_text(
+    outcome: string,
+    by: string,
+    claimant: string,
+    recorded: boolean
+): string
+    return string.format(
+        "The tick of outcome %s by %s %s the credential of %s, which claimed the card. "
+            .. "Tick the outcome %sfrom a verifier credential, which a verifier holds only "
+            .. "when its agent name has the form PROJECT/verifier/CARD.",
+        outcome,
+        by,
+        if recorded then "was recorded on" else "would be recorded on",
+        claimant,
+        if recorded then "again " else ""
+    )
+end
+
+---List the newest review of each kind and the newest tick of each outcome, whoever recorded them,
+---that sit on a claimant's credential.
+---@param comments the card's comments, oldest first
+---@param state the commit that would land
+---@return one per newest review and tick, reviews first, each in comment order
+function M.shared_credentials(comments: { core.Comment }, state: check.State): { SharedReview }
+    local claimant_of = claimant_lookup(comments)
     local newest: { [string]: number } = {}
     for index, comment in ipairs(comments) do
         local record: review.Record? = review.parse(comment.body)

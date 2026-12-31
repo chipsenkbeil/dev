@@ -1070,3 +1070,143 @@ test("outcome --rename names the old text and the reason when the note fails", f
         cmd_board.run("outcome", { "cccccccc", "--rename", "1", "New", "--reason", " " }, backend)
     eq(result.code, 2)
 end)
+
+local function claimed_card(listed, name)
+    local card = colored("green")
+    card.column = support.COLUMN_NAME.REVIEW
+    card.outcomes = outcomes(2, 0)
+    card.claimant = "dotfiles/implementer/c1"
+    local backend = fake({ card })
+    backend.listed = listed
+    if name then
+        function backend:whoami()
+            return { name = name }
+        end
+    end
+    return backend
+end
+
+local function tick_as_verifier(backend)
+    return cmd_board.run(
+        "outcome",
+        { "cccccccc", "--tick", "1", "--as", "dotfiles/verifier/c1" },
+        backend
+    )
+end
+
+local function sets_outcome(backend)
+    for _, call in ipairs(backend.calls) do
+        if call[1] == "set_outcome" then
+            return true
+        end
+    end
+    return false
+end
+
+local RUNNER_CLAIM = { who = "runner-token", body = "dev-claim: by=dotfiles/implementer/c1" }
+
+test("a tick on the claimant token is refused at tick time with land's message", function()
+    board_support.with_standing_token("verifier_token", true, function()
+        -- Tick from the token that wrote the claim comment
+        local backend = claimed_card({ RUNNER_CLAIM }, "runner-token")
+        local result = tick_as_verifier(backend)
+
+        -- Refuse it with the text land prints, naming the verifier agent form, and write nothing
+        eq(result.code, 1)
+        ok(
+            result.message:find("The tick of outcome 1 by dotfiles/verifier/c1", 1, true),
+            result.message
+        )
+        ok(result.message:find("credential of dotfiles/implementer/c1", 1, true), result.message)
+        ok(result.message:find("PROJECT/verifier/CARD", 1, true), result.message)
+        eq(sets_outcome(backend), false)
+    end)
+
+    -- Refuse the same tick with only a reviewer token set
+    board_support.with_standing_token("reviewer_token", true, function()
+        eq(tick_as_verifier(claimed_card({ RUNNER_CLAIM }, "runner-token")).code, 1)
+    end)
+end)
+
+test("a tick on another token or a local board is not refused", function()
+    -- Build each backend that holds no shared credential, or none that can be read
+    local function failing_whoami()
+        local backend = claimed_card({ RUNNER_CLAIM }, "runner-token")
+        function backend:whoami()
+            return nil, "Board unavailable."
+        end
+        return backend
+    end
+    local function failing_comments()
+        local backend = claimed_card({ RUNNER_CLAIM }, "runner-token")
+        backend.listed_error = "Board unavailable."
+        return backend
+    end
+    local cases = {
+        { name = "another token", backend = claimed_card({ RUNNER_CLAIM }, "verifier-token") },
+        { name = "no claim comment", backend = claimed_card({}, "runner-token") },
+        { name = "a local board", backend = claimed_card({ RUNNER_CLAIM }, nil) },
+        { name = "a nameless credential", backend = claimed_card({ RUNNER_CLAIM }, "?") },
+        { name = "a failed whoami read", backend = failing_whoami() },
+        { name = "a failed comment read", backend = failing_comments() },
+    }
+
+    -- Tick on each backend with a standing token set and expect the tick to go through
+    board_support.with_standing_token("verifier_token", true, function()
+        for _, case in ipairs(cases) do
+            eq(tick_as_verifier(case.backend).code, nil, case.name)
+            eq(sets_outcome(case.backend), true, case.name)
+        end
+    end)
+
+    -- Tick on the claimant token when neither standing token is set
+    board_support.with_standing_token("verifier_token", false, function()
+        local backend = claimed_card({ RUNNER_CLAIM }, "runner-token")
+        eq(tick_as_verifier(backend).code, nil)
+        eq(sets_outcome(backend), true)
+    end)
+end)
+
+test("outcome --convert refuses a ticked item on the claimant token and writes nothing", function()
+    -- Give a card a ticked description and the claimant's token as the caller
+    local function ticked_card(name)
+        local card = colored("green")
+        card.description = V1:gsub("%[ %]", "[x]")
+        card.outcomes = {}
+        local backend = fake({ card })
+        backend.listed = { RUNNER_CLAIM }
+        local add = backend.add_outcome
+        function backend:add_outcome(id, text, fence)
+            card.outcomes[#card.outcomes + 1] = { id = "s" .. (#card.outcomes + 1), name = text }
+            return add(self, id, text, fence)
+        end
+        function backend:whoami()
+            return { name = name }
+        end
+        return backend
+    end
+    local function convert(backend)
+        return cmd_board.run(
+            "outcome",
+            { "cccccccc", "--convert", "--as", "dotfiles/verifier/c1" },
+            backend
+        )
+    end
+
+    -- Refuse the conversion on the claimant token and expect no outcome added
+    board_support.with_standing_token("verifier_token", true, function()
+        local backend = ticked_card("runner-token")
+        local result = convert(backend)
+        eq(result.code, 1)
+        ok(
+            result.message:find("The tick of outcome 1 by dotfiles/verifier/c1", 1, true),
+            result.message
+        )
+        for _, call in ipairs(backend.calls) do
+            ok(call[1] ~= "add_outcome" and call[1] ~= "note", call[1])
+        end
+
+        -- Convert on another token
+        eq(convert(ticked_card("verifier-token")).code, nil)
+    end)
+end)
