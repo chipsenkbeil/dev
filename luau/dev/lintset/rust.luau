@@ -31,6 +31,11 @@ A word that names no check and no category, or a selection that leaves no check,
 that is left out needs no tool. Every failed check is named at the end, and the exit code is
 non-zero when any failed.
 
+`--list` prints one row per selected check with its word, its category and its weight, light or
+heavy, in run order. `--explain WORD` prints the description, the tools and the fix command of one
+check, or the checks of one category. Neither flag runs a check, and both run on this machine, never
+on ci. A project check may leave its description out, and `--explain` then prints no description.
+
 A check that runs a tool is named for it: `fmt`, `stylua`, `luau-analyze`, `sort` and `deny`, and
 the category `tools` holds those five. The categories `clippy` and `ast-grep` hold the checks of
 those tools.
@@ -1323,6 +1328,7 @@ local function project_checks(module: lintset.LintModule?): { lintset.Check<Stat
             {
                 word = HOOK_WORD,
                 category = HOOK_CATEGORY,
+                description = "Run the function that .dev/project/lint.luau returns",
                 heavy = true,
                 run = function(state: State)
                     run_project(state, HOOK_NAME, run)
@@ -1337,6 +1343,8 @@ local function project_checks(module: lintset.LintModule?): { lintset.Check<Stat
         checks[#checks + 1] = {
             word = entry.word,
             category = entry.category,
+            description = entry.description,
+            fix = entry.fix,
             needs = entry.needs,
             heavy = entry.heavy,
             here = entry.here,
@@ -1376,14 +1384,25 @@ local NEED_RG: lintset.Need = { binary = "rg", hint = "Install rg and put it on 
 ---The yq tool, which the manifests and unsafe checks start.
 local NEED_YQ: lintset.Need = { binary = "yq", hint = "Install yq and put it on PATH." }
 
+local FIX_FMT = "dev fmt"
+
 ---The checks of the Rust set in the order they run, each with its word and its category.
 ---
 ---Only clippy is heavy, since it builds the crate, and a check without `needs` starts no tool.
 local CHECKS: { lintset.Check<State> } = {
-    { word = "fmt", category = "tools", run = check_fmt, needs = { NEED_CARGO } },
+    {
+        word = "fmt",
+        category = "tools",
+        description = "Check the Rust sources against the pinned nightly rustfmt",
+        fix = FIX_FMT,
+        run = check_fmt,
+        needs = { NEED_CARGO },
+    },
     {
         word = "stylua",
         category = "tools",
+        description = "Check the Lua and Luau under .dev and .ci against the pinned stylua",
+        fix = FIX_FMT,
         run = check_stylua,
         applies = has_dev_lua,
         needs = { NEED_STYLUA },
@@ -1391,6 +1410,7 @@ local CHECKS: { lintset.Check<State> } = {
     {
         word = "luau-analyze",
         category = "tools",
+        description = "Type check the Luau under .dev and the ci pipelines with luau-analyze",
         run = check_luau_analyze,
         applies = has_dev_luau,
         needs = { NEED_ANALYZE },
@@ -1398,6 +1418,7 @@ local CHECKS: { lintset.Check<State> } = {
     {
         word = "cargo-clippy",
         category = "clippy",
+        description = "Fail on a clippy warning in the workspace with every feature on",
         run = check_clippy,
         needs = { NEED_CARGO },
         heavy = true,
@@ -1405,6 +1426,8 @@ local CHECKS: { lintset.Check<State> } = {
     {
         word = "cargo-clippy-release",
         category = "clippy",
+        description = "Fail on a clippy warning in the release build "
+            .. "when a source tests debug assertions",
         run = check_clippy_release,
         needs = { NEED_CARGO },
         heavy = true,
@@ -1412,56 +1435,223 @@ local CHECKS: { lintset.Check<State> } = {
     {
         word = "ast-grep-scan",
         category = "ast-grep",
+        description = "Fail on a source that breaks a rule of the ast-grep config",
         run = check_ast_grep_scan,
         needs = { NEED_AST_GREP },
     },
     {
         word = "ast-grep-test",
         category = "ast-grep",
+        description = "Run the tests of every ast-grep rule",
         run = check_ast_grep_test,
         needs = { NEED_AST_GREP },
     },
-    { word = "ast-grep-rule-ids", category = "ast-grep", run = check_rule_test_ids },
-    { word = "sort", category = "tools", run = check_sort, needs = { NEED_CARGO, NEED_SORT } },
-    { word = "deny", category = "tools", run = check_deny, needs = { NEED_CARGO, NEED_DENY } },
-    { word = "manifests", category = "rust", run = check_manifests, needs = { NEED_YQ } },
-    { word = "derive-order", category = "rust", run = check_derive_order, needs = { NEED_RG } },
-    { word = "module-docs", category = "rust", run = check_module_docs_all },
-    { word = "cfg-imports", category = "rust", run = check_cfg_imports_all },
-    { word = "comment-periods", category = "comments", run = check_comment_periods },
-    { word = "comment-runs", category = "comments", run = check_comment_runs },
-    { word = "getters", category = "rust", run = check_getters, needs = { NEED_RG } },
-    { word = "doc-headings", category = "rust", run = check_doc_headings, needs = { NEED_RG } },
-    { word = "comment-spacing", category = "comments", run = check_comment_spacing },
-    { word = "unsafe", category = "rust", run = check_unsafe, needs = { NEED_RG, NEED_YQ } },
-    { word = "stanza-headers", category = "comments", run = check_stanza_headers },
-    { word = "strict-directive", category = "lua", run = check_strict },
-    { word = "luau-param-docs", category = "lua", run = check_luau_param_docs },
-    { word = "luau-field-docs", category = "lua", run = check_luau_field_docs },
-    { word = "luau-opts", category = "lua", run = check_luau_opts },
-    { word = "luau-callback-types", category = "lua", run = check_luau_callback_types },
-    { word = "luau-summary", category = "lua", run = check_luau_summary },
-    { word = "luau-summaries", category = "lua", run = check_luau_summaries },
-    { word = "require-names", category = "lua", run = check_require_names },
+    {
+        word = "ast-grep-rule-ids",
+        category = "ast-grep",
+        description = "Fail on an ast-grep rule test whose rule id no rules file defines",
+        run = check_rule_test_ids,
+    },
+    {
+        word = "sort",
+        category = "tools",
+        description = "Check that the Cargo manifests of the workspace are sorted",
+        run = check_sort,
+        needs = { NEED_CARGO, NEED_SORT },
+    },
+    {
+        word = "deny",
+        category = "tools",
+        description = "Refuse a dependency that the cargo deny config bans",
+        run = check_deny,
+        needs = { NEED_CARGO, NEED_DENY },
+    },
+    {
+        word = "manifests",
+        category = "rust",
+        description = "Check each manifest for edition 2024, "
+            .. "a rust-version on a published crate only, exact versions on path dependencies, "
+            .. "and no banned or library thiserror dependency",
+        run = check_manifests,
+        needs = { NEED_YQ },
+    },
+    {
+        word = "derive-order",
+        category = "rust",
+        description = "Require each derive list to name its traits in the style order",
+        run = check_derive_order,
+        needs = { NEED_RG },
+    },
+    {
+        word = "module-docs",
+        category = "rust",
+        description = "Require a //! block of four lines or more "
+            .. "in a module bar lib.rs and main.rs",
+        run = check_module_docs_all,
+    },
+    {
+        word = "cfg-imports",
+        category = "rust",
+        description = "Refuse a #[cfg] use at the top level of a Rust file",
+        run = check_cfg_imports_all,
+    },
+    {
+        word = "comment-periods",
+        category = "comments",
+        description = "Refuse a period at the end of a one-line // comment",
+        fix = FIX_FMT,
+        run = check_comment_periods,
+    },
+    {
+        word = "comment-runs",
+        category = "comments",
+        description = "Refuse a run of three // comment lines or more unless it is a numbered list",
+        run = check_comment_runs,
+    },
+    {
+        word = "getters",
+        category = "rust",
+        description = "Refuse a public function named get_ and a noun",
+        run = check_getters,
+        needs = { NEED_RG },
+    },
+    {
+        word = "doc-headings",
+        category = "rust",
+        description = "Refuse a heading below h1 in a doc comment",
+        run = check_doc_headings,
+        needs = { NEED_RG },
+    },
+    {
+        word = "comment-spacing",
+        category = "comments",
+        description = "Require a blank line above a full-line comment that follows code",
+        run = check_comment_spacing,
+    },
+    {
+        word = "unsafe",
+        category = "rust",
+        description = "Refuse unsafe_code in a crate that allow-unsafe in Cargo.toml lacks",
+        run = check_unsafe,
+        needs = { NEED_RG, NEED_YQ },
+    },
+    {
+        word = "stanza-headers",
+        category = "comments",
+        description = "Require an intent comment above each block of a Lua function "
+            .. "with three or more, "
+            .. "and refuse a table.concat entry that ends in a newline in a test",
+        run = check_stanza_headers,
+    },
+    {
+        word = "strict-directive",
+        category = "lua",
+        description = "Require --!strict, or --!nonstrict with a reason, "
+            .. "in the .luau under .dev and .ci, "
+            .. "and refuse --!nocheck",
+        run = check_strict,
+    },
+    {
+        word = "luau-param-docs",
+        category = "lua",
+        description = "Require a lowercase start, no final period and no type word in a ---@param "
+            .. "or ---@return description",
+        run = check_luau_param_docs,
+    },
+    {
+        word = "luau-field-docs",
+        category = "lua",
+        description = "Require a doc line above each field of a Luau type",
+        run = check_luau_field_docs,
+    },
+    {
+        word = "luau-opts",
+        category = "lua",
+        description = "Refuse a Luau parameter named o, which an options table calls opts",
+        run = check_luau_opts,
+    },
+    {
+        word = "luau-callback-types",
+        category = "lua",
+        description = "Require a type on each parameter of an anonymous Luau function",
+        run = check_luau_callback_types,
+    },
+    {
+        word = "luau-summary",
+        category = "lua",
+        description = "Refuse a period at the end of a command spec summary",
+        run = check_luau_summary,
+    },
+    {
+        word = "luau-summaries",
+        category = "lua",
+        description = "Require a period at the end of a Luau doc summary",
+        fix = FIX_FMT,
+        run = check_luau_summaries,
+    },
+    {
+        word = "require-names",
+        category = "lua",
+        description = "Bind a Luau require to the first free name, let no local hide it, "
+            .. "and pick test, eq, ok and raises from testing on one line",
+        run = check_require_names,
+    },
     {
         word = "luau-annotations",
         category = "lua",
+        description = "Refuse a ---@ type line in a Luau file, where a type alias goes",
         run = check_luau_annotations,
         needs = { NEED_RG },
     },
-    { word = "prose", category = "docs", run = check_prose },
-    { word = "standalone-shell", category = "shell", run = check_standalone },
+    {
+        word = "prose",
+        category = "docs",
+        description = "Run the mechanical prose rules over the README, docs and help pages",
+        run = check_prose,
+    },
+    {
+        word = "standalone-shell",
+        category = "shell",
+        description = "Refuse shell outside .dev/standalone, .dev/commands and .dev/helpers, "
+            .. "and a bad standalone header",
+        run = check_standalone,
+    },
 }
 
 local function run_lint(
     checks: { lintset.Check<State> },
-    opts: { only: { string }?, skip: { string }? },
+    opts: {
+        only: { string }?,
+        skip: { string }?,
+        list: boolean?,
+        explain: string?,
+    },
     ctx: command.Ctx
 ): number
+    -- Describe the check or category that `--explain` names and run none
+    if opts.explain then
+        local lines, reason = lintset.explain_lines(checks, opts.explain)
+        if not lines then
+            return command.usage_error(ctx, reason or "The word names nothing.")
+        end
+        for _, line in ipairs(lines) do
+            command.say(line)
+        end
+        return 0
+    end
+
     -- Pick the checks the words select, or refuse the words
     local picked, why = lintset.select_checks(checks, opts.only or {}, opts.skip or {})
     if not picked then
         return command.usage_error(ctx, why or "The selection is empty.")
+    end
+
+    -- Print the picked checks in place of a run
+    if opts.list then
+        for _, line in ipairs(lintset.list_lines(picked)) do
+            command.say(line)
+        end
+        return 0
     end
     if #picked < #checks then
         command.note(`Lint runs {#picked} of {#checks} checks on request.`)
@@ -1940,9 +2130,27 @@ function M.lint(overrides: Overrides?): command.Spec
                 choices = words,
                 help = "leave out the checks of this word, even one that --only names",
             },
+            {
+                name = "list",
+                kind = "boolean",
+                remote = false,
+                help = "print the selected checks with category and weight, and run none",
+            },
+            {
+                name = "explain",
+                kind = "string",
+                choices = words,
+                remote = false,
+                help = "print what one check or category is, needs and fixes with, and run none",
+            },
         },
         run = function(
-            opts: { only: { string }?, skip: { string }? },
+            opts: {
+                only: { string }?,
+                skip: { string }?,
+                list: boolean?,
+                explain: string?,
+            },
             _: unknown,
             ctx: command.Ctx
         ): number

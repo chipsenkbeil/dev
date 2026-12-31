@@ -281,6 +281,165 @@ test("a selection with no check exits 2", function()
     ok(not out:find("These checks failed", 1, true), out)
 end)
 
+local function rows_of(out: string): { string }
+    local rows = {}
+    for line in out:gmatch("[^\n]+") do
+        if line:find("%s+light$") or line:find("%s+heavy$") then
+            rows[#rows + 1] = line
+        end
+    end
+    return rows
+end
+
+test("--list prints one row per check and runs none", function()
+    local out, code = lint_with({ "--list" })
+
+    -- Expect a clean exit though the project fails every check, and one row per check
+    eq(code, 0)
+    local rows = rows_of(out)
+    eq(#rows, #rust.checks())
+    ok(rows[1]:find("^fmt%s+tools%s+light$"), rows[1])
+    ok(rows[4]:find("^cargo%-clippy%s+clippy%s+heavy$"), rows[4])
+    ok(rows[#rows]:find("^standalone%-shell%s+shell%s+light$"), rows[#rows])
+    ok(not out:find("These checks failed", 1, true), out)
+    ok(not out:find("derive list out of order", 1, true), out)
+end)
+
+test("--list beside a selection prints the selected checks", function()
+    local out, code = lint_with({ "--list", "--only", "rust", "--skip", "unsafe" })
+
+    -- Expect the rust checks bar unsafe, in run order, and no other check
+    eq(code, 0)
+    local words = {}
+    for _, row in ipairs(rows_of(out)) do
+        words[#words + 1] = row:match("^(%S+)")
+    end
+    eq(words, {
+        "manifests",
+        "derive-order",
+        "module-docs",
+        "cfg-imports",
+        "getters",
+        "doc-headings",
+    })
+    ok(not out:find("fmt", 1, true), out)
+end)
+
+test("--explain prints the description and the tools of a check", function()
+    local fixed, fixed_code = lint_with({ "--explain", "luau-summaries" })
+    eq(fixed_code, 0)
+    contains(fixed, "luau-summaries\n")
+    contains(fixed, "category: lua")
+    contains(fixed, "description: Require a period at the end of a Luau doc summary")
+    contains(fixed, "tools: none")
+    contains(fixed, "fix: dev fmt")
+
+    -- Expect every tool of a check, and no fix line for a check that declares none
+    local deny, deny_code = lint_with({ "--explain", "deny" })
+    eq(deny_code, 0)
+    contains(deny, "tools: cargo, cargo-deny")
+    ok(not deny:find("fix:", 1, true), deny)
+end)
+
+test("--explain lists the checks of a category", function()
+    local out, code = lint_with({ "--explain", "ast-grep" })
+
+    eq(code, 0)
+    contains(out, "ast-grep: 3 checks")
+    for _, word in ipairs({ "ast-grep-scan", "ast-grep-test", "ast-grep-rule-ids" }) do
+        contains(out, word)
+    end
+    ok(not out:find("derive-order", 1, true), out)
+end)
+
+test("--explain with an unknown word exits 2 and names the words", function()
+    local out, code = lint_with({ "--explain", "nosuchword" })
+
+    eq(code, 2)
+    contains(out, "nosuchword")
+    contains(out, "luau-summaries")
+end)
+
+test("--explain prints no description for a project check that declares none", function()
+    -- Give the project one check with no description
+    local module = lines(
+        "--!strict",
+        "return {",
+        '    { word = "mine-one", category = "mine", run = function(lint: any, ctx: any) end },',
+        "}",
+        ""
+    )
+    local out, code = lint_with(
+        { "--explain", "mine-one" },
+        { [".dev/project/lint.luau"] = module }
+    )
+
+    -- Expect the category and the words for a missing description
+    eq(code, 0)
+    contains(out, "category: mine")
+    contains(out, "description: no description")
+
+    -- Expect the hook of a function module to describe itself
+    local hook = lines("--!strict", "return function(lint: any, ctx: any)", "end", "")
+    local hooked, hooked_code = lint_with(
+        { "--explain", "hook" },
+        { [".dev/project/lint.luau"] = hook }
+    )
+    eq(hooked_code, 0)
+    contains(hooked, "category: project")
+    ok(not hooked:find("no description", 1, true), hooked)
+end)
+
+test("--explain prints the description and the fix a project check declares", function()
+    -- Give the project one check with a description and a fix
+    local module = lines(
+        "--!strict",
+        "return {",
+        "    {",
+        '        word = "mine-one",',
+        '        category = "mine",',
+        '        description = "Check what is mine",',
+        '        fix = "dev mine",',
+        "        run = function(lint: any, ctx: any) end,",
+        "    },",
+        "}",
+        ""
+    )
+    local out, code = lint_with(
+        { "--explain", "mine-one" },
+        { [".dev/project/lint.luau"] = module }
+    )
+
+    -- Expect both lines to reach the output
+    eq(code, 0)
+    contains(out, "description: Check what is mine")
+    contains(out, "fix: dev mine")
+end)
+
+test("list and explain run here under an agent name", function()
+    -- Expect each flag to print its answer on this machine with an agent name set
+    for _, words in ipairs({ { "--list" }, { "--explain", "fmt" } }) do
+        local root = failing_root()
+        local args = { "lint" }
+        for _, word in ipairs(words) do
+            args[#args + 1] = word
+        end
+        local out, code = support.dev(root, args, { env = { DEV_AGENT = "dev/implementer/x" } })
+        fs.remove(root, { recursive = true })
+        eq(code, 0)
+        contains(out, "fmt")
+        ok(not out:find("ci run", 1, true), out)
+    end
+end)
+
+test("every check of the rust set declares a description", function()
+    for _, check in ipairs(rust.checks()) do
+        eq(type(check.description), "string")
+        ok(check.description ~= "", `{check.word} has an empty description`)
+    end
+    eq(rust.project_checks(function() end)[1].description ~= nil, true)
+end)
+
 test("the skip words are the words of the table and no second list exists", function()
     -- A project that still sets [lint] skip and reads ctx.skip gets no second vocabulary
     local hook = lines(

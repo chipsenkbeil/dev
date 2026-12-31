@@ -2025,10 +2025,22 @@ end)
 local function table_of_checks()
     local function nothing(_: any) end
     return {
-        { word = "fmt", category = "tools", run = nothing },
-        { word = "stylua", category = "tools", run = nothing },
-        { word = "derive-order", category = "rust", run = nothing },
-        { word = "manifests", category = "rust", run = nothing },
+        {
+            word = "fmt",
+            category = "tools",
+            description = "Formats.",
+            fix = "dev fmt",
+            run = nothing,
+        },
+        { word = "stylua", category = "tools", description = "Styles.", run = nothing },
+        { word = "derive-order", category = "rust", description = "Orders.", run = nothing },
+        {
+            word = "manifests",
+            category = "rust",
+            description = "Manifests.",
+            needs = { { binary = "yq", hint = "Install yq." } },
+            run = nothing,
+        },
     }
 end
 
@@ -2162,6 +2174,77 @@ test("join_checks puts the checks of a project after the table", function()
         { word = "yours", category = "rust", run = nothing },
     })
     eq(words_of(joined), { "fmt", "stylua", "derive-order", "manifests", "mine", "yours" })
+end)
+
+test("a check without a description does not load, unless a project added it", function()
+    -- Build a check that does nothing
+    local function nothing(_: any) end
+
+    -- Expect a table with an empty or a missing description to raise naming its word
+    local empty = table_of_checks()
+    empty[2].description = ""
+    raises(function()
+        lintset.join_checks(empty, {})
+    end, "^The check stylua declares no description%.$")
+    local missing = table_of_checks()
+    missing[2].description = nil
+    raises(function()
+        lintset.join_checks(missing, {})
+    end, "^The check stylua declares no description%.$")
+
+    -- Expect an added check with no description to join
+    local joined = lintset.join_checks(table_of_checks(), {
+        { word = "mine", category = "project", run = nothing },
+    })
+    eq(joined[5].description, nil)
+end)
+
+test("explain_lines describes a check, a category and refuses an unknown word", function()
+    -- Add a project check with no description to the table
+    local checks = table_of_checks()
+    table.insert(checks, { word = "mine", category = "project", run = function(_: any) end })
+
+    -- Expect the fix line only for a check that declares one, and the tools of each
+    eq(lintset.explain_lines(checks, "fmt"), {
+        "fmt",
+        "category: tools",
+        "description: Formats.",
+        "tools: none",
+        "fix: dev fmt",
+    })
+    eq(lintset.explain_lines(checks, "manifests"), {
+        "manifests",
+        "category: rust",
+        "description: Manifests.",
+        "tools: yq",
+    })
+
+    -- Expect a check with no description to say so, and a category to list its checks
+    eq(lintset.explain_lines(checks, "mine")[3], "description: no description")
+    local category = lintset.explain_lines(checks, "rust")
+    eq(category[1], "rust: 2 checks")
+    ok(category[2]:find("^derive%-order%s+rust%s+light%s+Orders%.$"), category[2])
+    ok(category[3]:find("^manifests%s+rust%s+light%s+Manifests%.$"), category[3])
+
+    -- Expect an unknown word to name the words
+    local lines, why = lintset.explain_lines(checks, "nope")
+    eq(lines, nil)
+    eq(
+        why,
+        "The word nope names no check and no category. The words are "
+            .. "tools, rust, project, fmt, stylua, derive-order, manifests, mine."
+    )
+end)
+
+test("list_lines writes one aligned row per check with its weight", function()
+    local checks = table_of_checks()
+    checks[1].heavy = true
+    eq(lintset.list_lines(checks), {
+        "fmt           tools  heavy",
+        "stylua        tools  light",
+        "derive-order  rust   light",
+        "manifests     rust   light",
+    })
 end)
 
 test(
@@ -2362,6 +2445,11 @@ test("lint_module refuses a needs, heavy or here of the wrong shape", function()
         "^Check 1 of %.dev/project/lint%.luau must give heavy as true or false%.$"
     )
     fails("here = 1", "^Check 1 of %.dev/project/lint%.luau must give here as true or false%.$")
+    fails(
+        "description = 1",
+        "^Check 1 of %.dev/project/lint%.luau must give description as text%.$"
+    )
+    fails("fix = {}", "^Check 1 of %.dev/project/lint%.luau must give fix as text%.$")
     local shape = "^Check 1 of %.dev/project/lint%.luau must give needs as a list of tables "
         .. "with a binary and a hint%.$"
     fails('needs = "rg"', shape)

@@ -78,6 +78,15 @@ words `fmt`, `stylua`, `luau-analyze`, `sort` and `deny`, with `clippy` and
 still works. The `[lint] skip` setting and `ctx.skip` are gone, so a project
 hook that skips on its own reads no word from the command line.
 
+A check of the table also declares a one-line `description`, and a table check
+with none keeps `dev lint` from loading. It may declare a `fix`, the command
+that mends its findings. `dev lint --list` prints one row per selected check
+with its word, its category and its weight, in run order.
+`dev lint --explain WORD` prints the description, the tools and the fix of one
+check, or the checks of one category. Neither flag runs a check, and both run
+on this machine, never on ci. A project check may omit its description, and
+`--explain` then prints no description.
+
 A check may also declare three more fields. `heavy = true` marks a check too
 costly to run where the caller is, and every other check is light: the mark is
 set by hand and no tool list derives it. Only clippy sets it in the Rust set. A

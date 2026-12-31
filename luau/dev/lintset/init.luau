@@ -100,6 +100,10 @@ export type Check<S> = {
     word: string,
     ---the word that names every check of one kind
     category: string,
+    ---the line that says what the check judges, which `--explain` prints, nil for a project check
+    description: string?,
+    ---the command that fixes what the check finds, nil when none does
+    fix: string?,
     ---runs the check on the state of the lint run
     run: (state: S) -> (),
     ---says whether the check has anything to run on, nil for a check that always does
@@ -144,6 +148,10 @@ export type ProjectCheck = {
     word: string,
     ---the word that names every check of one kind
     category: string,
+    ---the line that says what the check judges, which `--explain` prints, nil to print none
+    description: string?,
+    ---the command that fixes what the check finds, nil when none does
+    fix: string?,
     ---runs the check, and a raise from it fails the check
     run: LintProject,
     ---the tools the check starts, nil for a check that needs no tool check
@@ -1073,6 +1081,14 @@ local function project_check(index: number, entry: unknown): ProjectCheck
         end
     end
 
+    -- Refuse a description or a fix that is no text
+    for _, field in ipairs({ "description", "fix" }) do
+        local value = fields[field]
+        if value ~= nil and type(value) ~= "string" then
+            error(`Check {index} of {LINT_MODULE_FILE} must give {field} as text.`, 0)
+        end
+    end
+
     -- Refuse a weight mark, a caller mark or a tool list of the wrong shape
     for _, mark in ipairs({ "heavy", "here" }) do
         local value = fields[mark]
@@ -1133,10 +1149,19 @@ function M.lint_module(root: string): LintModule?
 end
 
 ---Add the checks of a project to a table, and refuse a word that the result gives twice.
+---
+---Every check of the table needs a description, and a check added after it may omit one.
 ---@param base the table the checks join, in the order its checks run
 ---@param extra the checks to add after the table
----@return the joined table, which raises naming the word when one word is given twice
+---@return the joined table, which raises naming the word that lacks a description or repeats
 function M.join_checks<S>(base: { Check<S> }, extra: { Check<S> }): { Check<S> }
+    -- Refuse a check of the table that declares no description
+    for _, check in ipairs(base) do
+        if type(check.description) ~= "string" or check.description == "" then
+            error(`The check {check.word} declares no description.`, 0)
+        end
+    end
+
     -- Put the added checks after the table
     local joined = table.clone(base)
     for _, check in ipairs(extra) do
@@ -1179,6 +1204,71 @@ function M.check_words<S>(checks: { Check<S> }): { string }
         end
     end
     return words
+end
+
+---Describe each check of a table as one row, in run order.
+---@param checks the checks to list, in the order they run
+---@return the rows, each holding the word, the category and the weight of one check
+function M.list_lines<S>(checks: { Check<S> }): { string }
+    -- Pad the word and the category to the widest of each
+    local word_width, category_width = 0, 0
+    for _, check in ipairs(checks) do
+        word_width = math.max(word_width, #check.word)
+        category_width = math.max(category_width, #check.category)
+    end
+
+    -- Write one row per check
+    local lines: { string } = {}
+    for _, check in ipairs(checks) do
+        local weight = if M.is_heavy(check) then "heavy" else "light"
+        lines[#lines + 1] = `{check.word}{string.rep(" ", word_width - #check.word)}  `
+            .. `{check.category}{string.rep(" ", category_width - #check.category)}  {weight}`
+    end
+    return lines
+end
+
+---Describe one check, or the checks of one category, of a table.
+---@param checks the whole table, in the order its checks run
+---@param word the check or the category to describe
+---@return the lines, nil with the reason when the word names no check and no category
+function M.explain_lines<S>(checks: { Check<S> }, word: string): ({ string }?, string?)
+    -- Describe the check that the word names
+    for _, check in ipairs(checks) do
+        if check.word == word then
+            local tools: { string } = {}
+            for _, need in ipairs(check.needs or {}) do
+                tools[#tools + 1] = need.binary
+            end
+            local lines = {
+                check.word,
+                `category: {check.category}`,
+                `description: {check.description or "no description"}`,
+                `tools: {if #tools > 0 then table.concat(tools, ", ") else "none"}`,
+            }
+            if check.fix then
+                lines[#lines + 1] = `fix: {check.fix}`
+            end
+            return lines, nil
+        end
+    end
+
+    -- Describe each check of the category that the word names
+    local members: { Check<S> } = {}
+    for _, check in ipairs(checks) do
+        if check.category == word then
+            members[#members + 1] = check
+        end
+    end
+    if #members == 0 then
+        local listed = table.concat(M.check_words(checks), ", ")
+        return nil, `The word {word} names no check and no category. The words are {listed}.`
+    end
+    local lines = { `{word}: {#members} checks` }
+    local rows = M.list_lines(members)
+    for index, check in ipairs(members) do
+        lines[#lines + 1] = `{rows[index]}  {check.description or "no description"}`
+    end
+    return lines, nil
 end
 
 ---Say whether this run is a ci run, which the `CI` variable marks.

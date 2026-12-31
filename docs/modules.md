@@ -1224,13 +1224,17 @@ git had not recorded, the op log and the other workspaces.
   file, the entry or the word when the value is neither, an entry lacks a
   field, or a word holds anything but lowercase letters, digits and hyphens.
   `LintModule` types the two forms. `join_checks(checks, extra)` puts the
-  checks of a project after the table and raises naming the word when two
-  checks, or a check and a category, share one. `@dev/lintset/rust` reads the
+  checks of a project after the table and raises naming the word when a check
+  of the table has no description, or when two checks, or a check and a
+  category, share one. `@dev/lintset/rust` reads the
   module once when it builds the command: a list adds its checks to the table,
   and a function becomes one check with the word `hook` in the category
   `project`.
   `Check<S>` types one check of a table: its `word`, its `category` and its
-  `run(state)` function, with three optional fields. `needs` is a list of
+  `run(state)` function, with a `description` line that `--explain` prints and
+  a `fix` command, the one the check names to mend its findings, and three
+  more optional fields. Every check of a table needs a description, and a
+  project check may omit it. `needs` is a list of
   `Need` tables, each a `binary` and the `hint` that says how to get it, and a
   check without it gets no tool check. `heavy = true` marks a check too costly
   to run where the caller is, and a check is light unless it says so, whatever
@@ -1238,7 +1242,7 @@ git had not recorded, the op log and the other workspaces.
   set also gives a check an `applies(state)` function, which says whether it
   has anything to run on: a check with none is left out with no tool check, as
   stylua is for a repo with no `.dev` Lua. A
-  `ProjectCheck` takes the three fields above, and `lint_module` fails naming
+  `ProjectCheck` takes the same fields, and `lint_module` fails naming
   the check when one has the wrong shape. `is_heavy(check)` and
   `is_here(check)` read the two marks. `missing_need(check)` gives the first
   tool of a check that is not on the path. `tool_gap(check, ci)` gives `run`
@@ -1250,7 +1254,10 @@ git had not recorded, the op log and the other workspaces.
   function as one heavy check.
   `check_words(checks)` lists the categories and then
   the check words of a table, each once, which are the words `--only` and
-  `--skip` accept. `select_checks(checks, only, skip)` returns the checks the
+  `--skip` accept. `list_lines(checks)` writes one row per check with its word,
+  its category and its weight, and `explain_lines(checks, word)` describes one
+  check or the checks of one category, or returns nil and a sentence for a word
+  that names neither. `select_checks(checks, only, skip)` returns the checks the
   words select in table order, every check when `only` is empty and none that
   `skip` names by word or category. It returns nil and a sentence that names
   the table's words for an unknown word, and nil and a sentence for a
@@ -1479,11 +1486,11 @@ fails when a listed module or function goes away.
 - `@dev/json`: `decode`, `encode`.
 - `@dev/link`: `link`, `plan`, `unlink`.
 - `@dev/lintset`: `COMMENT_COLUMNS`, `analyze_findings`, `check_words`,
-  `dev_alias`, `fix_comment_periods`, `fix_periods`, `fix_summaries`,
-  `fix_summary_periods`, `is_heavy`, `is_here`, `join_checks`, `lint_module`,
-  `missing_need`, `new`, `on_ci`, `periods`, `place`, `project_module`, `runs`,
-  `select_checks`, `spacing`, `split_lua`, `summaries`, `test_filters`,
-  `tool_gap`, `unheaded`, `width`, `with_files`.
+  `dev_alias`, `explain_lines`, `fix_comment_periods`, `fix_periods`,
+  `fix_summaries`, `fix_summary_periods`, `is_heavy`, `is_here`, `join_checks`,
+  `lint_module`, `list_lines`, `missing_need`, `new`, `on_ci`, `periods`,
+  `place`, `project_module`, `runs`, `select_checks`, `spacing`, `split_lua`,
+  `summaries`, `test_filters`, `tool_gap`, `unheaded`, `width`, `with_files`.
 - `@dev/lintset/rust`: `checks`, `fmt`, `lint`, `project_checks`, `test`.
 - `@dev/os`: `capture`, `capture_input`, `capture_timed`, `command`, `exec`,
   `getenv`, `getpid`, `getuid`, `isatty`, `name`, `nap`, `on_exit`, `quote`,
