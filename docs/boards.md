@@ -1970,6 +1970,15 @@ These sections follow, each listed apart from the stale cards:
   stays in Backlog until every child is Done, so `stale` lists the ones whose
   child has started. A started card whose epic `stale` cannot read becomes a
   `Could not read the epic` line and the rest still prints.
+- `started epic with no child in flight:`: an epic that is not Done and is
+  started, with no child in In Progress, Review or Verify on the child's own
+  board, with its days in column and its head blocker as `board:id` beside its
+  name. The head blocker comes from the first open child in board order: `stale`
+  follows its open `blocked_by` links, across boards, to the card that has no
+  open blocker or sits in flight, and names the child itself when nothing blocks
+  it. A blocker that is Done or in Release is no longer open. A board or card
+  `stale` cannot read becomes a `Could not read` line and the rest still
+  prints.
 - `epic with every child Done, ready to close:`: an epic that is not Done and
   has every child Done, with its days in column beside its name.
 - `for the owner (needs:human):`: every card with the `needs:human` label in

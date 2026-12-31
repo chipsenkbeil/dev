@@ -1,5 +1,6 @@
 --!strict
 local core = require("@dev/board/core")
+local epics = require("@dev/board/epics")
 local wait = require("@dev/board/wait")
 local clock = require("@dev/board/clock")
 local box = require("@dev/cmd/box")
@@ -294,6 +295,194 @@ local function started_rows(
                     }
                 end
             end
+        end
+    end
+    return found, warnings
+end
+
+---Read the board a card sits on, opened once.
+---@param backend the board the epic sits on
+---@param opened the boards opened so far, by name
+---@param name the board's name, nil for the epic's own board
+---@return the board with its stages, nil when it cannot be read
+---@return why it cannot be read
+local function open_board(
+    backend: core.Backend,
+    opened: { [string]: Other },
+    name: string?
+): (core.Backend?, string?)
+    if not name then
+        return backend, nil
+    end
+    local kept = opened[name]
+    if kept == nil then
+        local home, why = backend:other_board(name)
+        if home then
+            local found
+            found, why = home:find()
+            if found == false then
+                home, why = nil, `the token cannot open the board {name}`
+            elseif found == nil then
+                home = nil
+            end
+        end
+        kept =
+            { backend = home, failed = if home then nil else why or "the board answered nothing" }
+        opened[name] = kept
+    end
+    return kept.backend, kept.failed
+end
+
+---Name the stages of a board.
+---@param home the board
+---@return the stages of its columns
+local function stages_of(home: core.Backend): core.Stages
+    return home.stages
+        or core.stages(home.column_map, home:done_columns() or {}, nil, core.gate_of(home))
+end
+
+---Report whether a card sits in the progress, review or verify column of its board.
+---@param home the card's board
+---@param card the card
+---@return whether it is in flight
+local function in_flight(home: core.Backend, card: { read column: string? }): boolean
+    local stages = stages_of(home)
+    local column = card.column
+    return column ~= nil
+        and (column == stages.progress or column == stages.review or column == stages.verify)
+end
+
+---List the started epics that have no child in flight, with the card that holds them up.
+---
+---The head blocker is found from the first open child in board order. Its open `blocked_by` cards
+---are followed, the first one each time, until a card has none or sits in flight. A child that is
+---blocked by nothing open is the head itself.
+---@param backend the board
+---@param cards every card of the board
+---@param entered the time each card entered its column
+---@param now the time in seconds since the epoch
+---@return the epics, one row each
+---@return the warning lines
+local function stalled_rows(
+    backend: core.Backend,
+    cards: { core.Card },
+    entered: { [string]: string },
+    now: number
+): ({ Row }, { string })
+    -- Read the open epics, and leave when the board cannot say which are started
+    local warnings: { string } = {}
+    local found: { Row } = {}
+    local survey, why = epics.survey(backend, function(reason: string)
+        warnings[#warnings + 1] = warning("could not read the open epics: " .. reason)
+    end, 0)
+    if not survey then
+        warnings[#warnings + 1] = warning("could not read the open epics: " .. tostring(why))
+        return found, warnings
+    end
+    if survey.degraded then
+        return found, warnings
+    end
+    local own = backend:describe():match("(%S+)$") or ""
+    local opened: { [string]: Other } = {}
+
+    -- Follow the blocked_by links of a child to the card that holds it up
+    local function head_of(child: core.Child): (string?, string?)
+        local board, id = child.board, child.id
+        local seen: { [string]: boolean } = {}
+        while true do
+            seen[`{board or ""}:{id}`] = true
+            local home, reason = open_board(backend, opened, board)
+            if not home then
+                return nil, reason
+            end
+            local links
+            links, reason = home:links(id)
+            if not links then
+                return nil, reason
+            end
+            local nextcard: core.Card?
+            local nextboard: string?
+            for _, link in ipairs(links) do
+                if link.kind ~= core.LinkKind.BLOCKED_BY then
+                    continue
+                end
+                local target = link.board or board
+                if seen[`{target or ""}:{link.id}`] then
+                    continue
+                end
+                local place
+                place, reason = open_board(backend, opened, target)
+                if not place then
+                    return nil, reason
+                end
+                local blocker
+                blocker, reason = place:card(link.id)
+                if not blocker then
+                    return nil, reason
+                end
+                if not (blocker.done or blocker.column == stages_of(place).release) then
+                    nextcard, nextboard = blocker, target
+                    break
+                end
+            end
+            if not nextcard then
+                break
+            end
+            board, id = nextboard, nextcard.id
+            if in_flight(assert(open_board(backend, opened, board)), nextcard) then
+                break
+            end
+        end
+        return `{board or own}:{id:sub(1, core.MIN_PREFIX)}`, nil
+    end
+
+    -- List each started epic that has no child in flight
+    for _, card in ipairs(cards) do
+        local epic = if card.kind == core.Kind.EPIC and not card.done
+            then survey.by_id[card.id]
+            else nil
+        if not epic or not epic.started then
+            continue
+        end
+        local head: core.Child?
+        local flying = false
+        local reason: string?
+        for _, child in ipairs(epic.children) do
+            if child.done then
+                continue
+            end
+            head = head or child
+            local home
+            home, reason = open_board(backend, opened, child.board)
+            if not home then
+                break
+            end
+            if in_flight(home, child) then
+                flying = true
+                break
+            end
+        end
+        if reason then
+            warnings[#warnings + 1] =
+                warning(`could not read the board of a child of {card.id} {card.name}: {reason}`)
+        elseif head and not flying then
+            local blocker
+            blocker, reason = head_of(head)
+            if not blocker then
+                warnings[#warnings + 1] = warning(
+                    `could not read the head blocker of {card.id} {card.name}: {tostring(reason)}`
+                )
+                continue
+            end
+            local at = entered[card.id] and box.parse_time(entered[card.id]) or now
+            found[#found + 1] = {
+                id = card.id,
+                column = card.column,
+                size = card.size,
+                name = `{card.name} (head blocker {blocker})`,
+                days = math.floor((now - at) / box.SECONDS_PER_DAY),
+                at = at,
+            }
         end
     end
     return found, warnings
@@ -654,6 +843,17 @@ function M.stale(backend: core.Backend, opts: command.Opts, since: number?): clo
     if #umbrella_warnings > 0 then
         lines[#lines + 1] = ""
         append(lines, umbrella_warnings)
+    end
+    local stalled, stalled_warnings = stalled_rows(backend, cards, entered, now)
+    table.sort(stalled, older)
+    if #stalled > 0 then
+        lines[#lines + 1] = ""
+        lines[#lines + 1] = "started epic with no child in flight:"
+        append(lines, stale_rows(stalled))
+    end
+    if #stalled_warnings > 0 then
+        lines[#lines + 1] = ""
+        append(lines, stalled_warnings)
     end
     local closable: { Row } = {}
     for _, card in ipairs(cards) do
