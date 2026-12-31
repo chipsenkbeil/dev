@@ -6027,8 +6027,8 @@ The revision:
   included, reads that commit and never the checkout, which may move to
   another revision or hold changes while the rows run.
 - Each command gets `DEV_SHIP_REV` set to that commit's full id.
-  `dev release tag` tags it when it is given no revision, so the tag lands on
-  the shipped commit.
+  `dev release tag --expect` tags it when it is given no revision, so the tag
+  lands on the shipped commit.
 - A workspace that holds changes after the rows is left in place, and `ship`
   names it in its output.
 - When the workspace cannot be made, `ship` runs nothing and moves no card.
@@ -6055,29 +6055,37 @@ The trigger check:
 The release pipeline:
 
 - The `pipeline` key under `[board.release]` names a ci pipeline. With the key
-  set and no command after `--`, `ship` runs it once every row has passed, so
-  the rows cut the tag first.
+  set and no command after `--`, `ship` runs it once every row has passed,
+  and pushes the tag only after the run passed and its artifacts were pulled.
 - The tag is the last line a row printed that reads `vMAJOR.MINOR.PATCH`,
-  which `dev release tag` prints. When no row printed one, `ship` exits 1,
-  publishes nothing and moves no card.
+  which `dev release tag --next` prints without pushing anything. When no row
+  printed one, `ship` exits 1, publishes nothing and moves no card.
 - `ci` has no tag event, so `ship` starts the pipeline by name with
   `ci -C WORKSPACE run NAME --local --follow --priority -- TAG`, where
-  WORKSPACE is the pinned workspace at the tagged commit. The run uploads that
-  workspace's tree, never the project root's. The pipeline reads the tag from
+  WORKSPACE is the pinned workspace at the shipped commit. The run uploads that
+  workspace's tree, never the project root's, and needs no pushed tag. The
+  pipeline reads the tag from
   `ci.args`, builds the release binary on each platform with it, tests it and
   saves each binary as the artifact `dev-TAG-TRIPLE`. The run is bounded by
   the row limit, `board.check.seconds`. The run's `DEV_AGENT` label
   is the caller's, else `BOARD/release`.
 - When every job passed, `ship` reads the run's artifacts with
   `ci ps RUN --json`, pulls each `dev-TAG-TRIPLE` one into a temporary folder
-  with `ci cp RUN:PATH DIR`, and runs `dev release publish TAG --dir DIR` from
-  the pinned workspace, with the `gh` login of the machine `ship` runs on.
-  So the published binaries are the ones the pipeline tested, and no ci job
-  publishes or holds a secret.
+  with `ci cp RUN:PATH DIR`, pushes the tag with
+  `dev release tag --expect TAG` from the pinned workspace with
+  `DEV_SHIP_REV` set to the pinned commit, and runs
+  `dev release publish TAG --dir DIR` there, with the `gh` login of the
+  machine `ship` runs on. So the tag names the commit the pipeline built, the
+  published binaries are the ones it tested, and no ci job publishes or holds
+  a secret.
+- `--expect TAG` pushes only while TAG is still the next patch tag. When it is
+  not, or the push is refused, `ship` exits 1, publishes nothing and moves no
+  card.
 - When the run fails, times out or saves no artifact, `ship` exits 1, names the
-  run and the tag, publishes nothing and moves no card. The tag stays pushed,
-  and a published release is never deleted or overwritten, so the fix goes out
-  with the next tag.
+  run and the tag, publishes nothing and moves no card. No tag was pushed, so
+  the next ship reuses the same one. Only a `gh` failure after the push leaves
+  a tag with no release. A published release is never deleted or
+  overwritten, and that fix goes out with the next tag.
 - After a publish, `ship` prints the tag and the run id, and each moved card's
   `done` note adds `Released TAG from ci run RUN.`.
 - A key that is not a non-empty string makes `ship` exit 1 before any row runs.

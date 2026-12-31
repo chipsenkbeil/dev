@@ -15,5 +15,5 @@ recheck = ["dev --remote lint", "dev --remote test"]
 compile = ["dev --remote lint", "dev --remote test"]
 
 [board.release]
-checks = ["dev --remote lint", "dev --remote test", "dev release tag"]
+checks = ["dev --remote lint", "dev --remote test", "dev release tag --next"]
 pipeline = "platforms"

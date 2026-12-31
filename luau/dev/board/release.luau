@@ -13,6 +13,8 @@ local TAG_LINE = "^v%d+%.%d+%.%d+[%w.%-]*$"
 local READ_SECONDS = 60
 local PULL_SECONDS = 600
 local PUBLISH_SECONDS = 600
+local TAG_SECONDS = 120
+local REV_ENV = "DEV_SHIP_REV"
 local NOTHING = "Nothing was published and no card moved."
 
 ---Find the release tag the rows of a ship printed.
@@ -109,8 +111,10 @@ export type Released = {
 export type PublishOpts = {
     ---the project root ci runs in
     root: string,
-    ---the workspace at the shipped commit, where `dev release publish` runs
+    ---the workspace at the shipped commit, where `dev release tag` and `dev release publish` run
     workspace: string,
+    ---the full id of the shipped commit, which the tag names
+    commit: string,
     ---the pipeline the project names
     pipeline: string,
     ---the finished rows, one of which printed the release tag
@@ -119,7 +123,7 @@ export type PublishOpts = {
     seconds: number,
 }
 
----Run the release pipeline at the tag the rows cut, pull its artifacts and publish them.
+---Run the release pipeline at the tag the rows name, pull its artifacts, push the tag and publish.
 ---@param opts the project, the pipeline, the rows and the limit
 ---@return released the tag, the run id and what the publish printed, nil when nothing was published
 ---@return refusal the sentences that say why nothing was published
@@ -131,7 +135,7 @@ function M.publish(opts: PublishOpts): (Released?, string?)
             `The release pipeline {opts.pipeline} needs a tag, and no row printed one. {NOTHING}`
     end
 
-    -- Run the pipeline by name on the tagged tree, the one run that builds and tests the release
+    -- Run the pipeline by name at the tag, the one run that builds and tests the release
     local remote = require("@dev/remote")
     local env: { [string]: string | number } = {}
     local label = remote.run_label(opts.root, {
@@ -184,6 +188,16 @@ function M.publish(opts: PublishOpts): (Released?, string?)
     local failure = pull(opts.root, id, paths, dir)
     if failure then
         return nil, failure
+    end
+
+    -- Push the tag at the pinned commit, once the run passed and its artifacts are in hand
+    local tagged, tag_code = os.capture_timed(
+        { runtime.exe, "-C", opts.workspace, "release", "tag", "--expect", tag },
+        TAG_SECONDS,
+        { merge = true, env = { [REV_ENV] = opts.commit } }
+    )
+    if tag_code ~= 0 then
+        return nil, `The tag {tag} was not pushed after ci run {id} passed. {NOTHING}\n{tagged}`
     end
 
     -- Publish them where the ship runs

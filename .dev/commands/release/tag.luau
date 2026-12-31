@@ -56,10 +56,13 @@ local function step(ctx, argv, failure, undo)
     return out
 end
 
-local function execute(_, args, ctx)
+local function execute(opts, args, ctx)
     local backend, err = vcs.require(ctx.root)
     if not backend then
         command.die(err)
+    end
+    if opts.next and opts.expect then
+        command.die("The flags `--next` and `--expect` cannot be used together.")
     end
     local rev = args.rev
         or os.getenv("DEV_SHIP_REV")
@@ -75,6 +78,13 @@ local function execute(_, args, ctx)
         )
     end
     local tag = `v{best[1]}.{best[2]}.{best[3] + 1}`
+    if opts.next then
+        command.say(tag)
+        return 0
+    end
+    if opts.expect and opts.expect ~= tag then
+        command.die(`The next patch tag is {tag}, not {opts.expect}. Nothing was pushed.`)
+    end
 
     local base = vcs.base(ctx.root, backend, { quiet = true })
     local set = if backend == vcs.JJ
@@ -108,13 +118,24 @@ return command({
         "- A minor or major bump is a tag set by hand, and the next run counts from it.",
         "- It prints the new tag. With no release tag it exits 1 and names the first ",
         "tag to set by hand.",
-        "- `dev board ship` runs it as the last `[board.release]` checks row, so a ",
-        "green ship cuts the tag and a red ship tags nothing.",
+        "- `--next` prints the next patch tag and sets and pushes nothing. `dev board ",
+        "ship` runs it as the last `[board.release]` checks row, so the rows only name ",
+        "the tag.",
+        "- `--expect TAG` sets and pushes only while TAG is still the next patch tag, ",
+        "else it exits 1 naming both and pushes nothing. `dev board ship` runs it ",
+        "after the release pipeline passed and its artifacts were pulled, so a red ",
+        "ship pushes no tag.",
         "",
         "```",
         "dev release tag",
+        "dev release tag --next",
+        "dev release tag --expect v0.1.96",
         "```",
     }, "\n"),
     args = { { name = "rev", help = "The revision to tag" } },
+    flags = {
+        { name = "next", kind = "boolean", help = "Print the next patch tag and push nothing" },
+        { name = "expect", kind = "string", help = "Push only while TAG is still the next patch" },
+    },
     run = execute,
 })

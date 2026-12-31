@@ -2232,12 +2232,14 @@ if os.which("jj") then
         '{"path":"linux.1.linux-rust/notes.txt","bytes":1}]}',
     }, "")
 
-    ---Make a project whose ship cuts v1.2.3 and releases it through a fake ci and a stub publish.
+    ---Make a project whose ship names v1.2.3 and releases it through a fake ci and a stub publish.
     ---
     ---The fake ci appends its arguments to `ci` and its `DEV_AGENT` to `agent` under `logs`.
-    ---A `fail`, `failcp` or `failpublish` file there makes the run, a pull or the publish fail,
-    ---and the stub publish writes the tag and the folder's names to `publish`. The fakes read
-    ---`logs` from `LOGS`.
+    ---A `fail`, `failcp`, `failtag` or `failpublish` file there makes the run, a pull, the tag push
+    ---or the publish fail. The stub publish writes the tag and the folder's names to `publish`.
+    ---The stub tag appends a line of the expected tag and `DEV_SHIP_REV` per call to `tag`, and
+    ---copies the ci log as it stood to `tagci`.
+    ---The fakes read `logs` from `LOGS`.
     ---@param config the `[board.release]` table
     ---@param artifacts the document the fake `ci ps` prints
     ---@return root the project root
@@ -2269,7 +2271,37 @@ if os.which("jj") then
             "})",
             "",
         }, "\n")
-        local root, home = project(config, { [".dev/commands/release/publish.luau"] = publish })
+        local tagging = table.concat({
+            'local command = require("@dev/command")',
+            'local fs = require("@dev/fs")',
+            'local os = require("@dev/os")',
+            "return command({",
+            '    summary = "A stub tag",',
+            '    group = "Release",',
+            "    remote = false,",
+            '    args = { { name = "rev" } },',
+            "    flags = {",
+            '        { name = "next", kind = "boolean" },',
+            '        { name = "expect", kind = "string" },',
+            "    },",
+            "    run = function(opts)",
+            '        local logs = assert(os.getenv("LOGS"))',
+            '        if fs.exists(logs .. "/failtag") then',
+            '            command.die("The remote refused the tag.")',
+            "        end",
+            '        local calls = fs.read(logs .. "/tag") or ""',
+            '        local seen = opts.expect .. " " .. os.getenv("DEV_SHIP_REV") .. "\\n"',
+            '        assert(fs.write(logs .. "/tag", calls .. seen))',
+            '        assert(fs.write(logs .. "/tagci", fs.read(logs .. "/ci") or ""))',
+            "        return 0",
+            "    end,",
+            "})",
+            "",
+        }, "\n")
+        local root, home = project(config, {
+            [".dev/commands/release/publish.luau"] = publish,
+            [".dev/commands/release/tag.luau"] = tagging,
+        })
         must(dev(root, home, { "board", "init" }))
         assert(fs.write(`{logs}/ps.json`, artifacts))
         local ci = table.concat({
@@ -2328,7 +2360,7 @@ if os.which("jj") then
     end
 
     test("ship runs the release pipeline at the tag and publishes the tested artifacts", function()
-        -- Ship a ticked card whose rows cut v1.2.3
+        -- Ship a ticked card whose rows name v1.2.3
         local root, home, logs = releasing(TAGGED_RELEASE, ARTIFACTS)
         local id = release_card(root, home, "First", { "It works" })
         tick(root, home, id)
@@ -2363,6 +2395,42 @@ if os.which("jj") then
         eq(assert(fs.read(`{logs}/agent`), "read failed"), "dotfiles/shipper\n")
     end)
 
+    test("ship pushes the tag once, after the pull, and publishes that run's artifacts", function()
+        -- Ship a ticked card whose rows name v1.2.3
+        local root, home, logs = releasing(TAGGED_RELEASE, ARTIFACTS)
+        local id = release_card(root, home, "First", { "It works" })
+        tick(root, home, id)
+        local pinned = trunk_commit(root)
+        local out, code = ship_with(root, home, logs)
+        eq(code, 0, out)
+
+        -- Expect the tag pushed at the pinned commit with the run and both pulls already logged
+        eq(assert(fs.read(`{logs}/tag`), "read failed"), `v1.2.3 {pinned}\n`)
+        local seen = assert(fs.read(`{logs}/tagci`), "read failed")
+        ok(seen:find("run platforms", 1, true), seen)
+        ok(seen:find("cp abc123:linux.1.linux-rust/dev-v1.2.3", 1, true), seen)
+        ok(seen:find("cp abc123:windows.1.windows-rust/dev-v1.2.3", 1, true), seen)
+
+        -- Expect one pipeline run in all, and its artifacts published
+        local _, runs = assert(fs.read(`{logs}/ci`), "read failed"):gsub("run platforms", "")
+        eq(runs, 1)
+        ok(assert(fs.read(`{logs}/publish`), "read failed"):find("^v1.2.3 dev%-v1.2.3"), out)
+    end)
+
+    test("ship publishes nothing and moves no card when the tag push is refused", function()
+        local root, home, logs = releasing(TAGGED_RELEASE, ARTIFACTS)
+        assert(fs.write(`{logs}/failtag`, ""), "write failed")
+        local id = release_card(root, home, "First", { "It works" })
+        tick(root, home, id)
+        local out, code = ship_with(root, home, logs)
+        eq(code, 1, out)
+        ok(out:find("The tag v1.2.3 was not pushed after ci run abc123 passed.", 1, true), out)
+        ok(out:find("The remote refused the tag.", 1, true), out)
+        ok(out:find("Nothing was published and no card moved.", 1, true), out)
+        ok(not fs.exists(`{logs}/publish`), "the release was published")
+        eq((state(home, id)), support.COLUMN_NAME.RELEASE)
+    end)
+
     test("ship labels the release run by the board when the caller names no agent", function()
         local root, home, logs = releasing(TAGGED_RELEASE, ARTIFACTS)
         local id = release_card(root, home, "First", { "It works" })
@@ -2386,6 +2454,7 @@ if os.which("jj") then
         ok(out:find(named, 1, true), out)
         ok(out:find("Nothing was published and no card moved.", 1, true), out)
         ok(not fs.exists(`{logs}/publish`), "the release was published")
+        ok(not fs.exists(`{logs}/tag`), "the tag was pushed")
         eq((state(home, id)), support.COLUMN_NAME.RELEASE)
     end)
 
@@ -2397,6 +2466,7 @@ if os.which("jj") then
         eq(code, 1, out)
         ok(out:find("The ci run abc123 saved no dev-v1.2.3-TRIPLE artifact.", 1, true), out)
         ok(not fs.exists(`{logs}/publish`), "the release was published")
+        ok(not fs.exists(`{logs}/tag`), "the tag was pushed")
         eq((state(home, id)), support.COLUMN_NAME.RELEASE)
     end)
 
@@ -2408,6 +2478,7 @@ if os.which("jj") then
         eq(code, 1, out)
         ok(out:find("The artifacts of ci run abc123 could not be read.", 1, true), out)
         ok(not fs.exists(`{logs}/publish`), "the release was published")
+        ok(not fs.exists(`{logs}/tag`), "the tag was pushed")
         eq((state(home, id)), support.COLUMN_NAME.RELEASE)
     end)
 
@@ -2420,6 +2491,7 @@ if os.which("jj") then
         eq(code, 1, out)
         ok(out:find("of ci run abc123 could not be pulled.", 1, true), out)
         ok(not fs.exists(`{logs}/publish`), "the release was published")
+        ok(not fs.exists(`{logs}/tag`), "the tag was pushed")
         eq((state(home, id)), support.COLUMN_NAME.RELEASE)
     end)
 
@@ -2431,6 +2503,7 @@ if os.which("jj") then
         local out, code = ship_with(root, home, logs)
         eq(code, 1, out)
         ok(out:find("The release v1.2.3 was not published from ci run abc123.", 1, true), out)
+        ok(fs.exists(`{logs}/tag`), "the tag was not pushed before the publish")
         eq((state(home, id)), support.COLUMN_NAME.RELEASE)
     end)
 
@@ -2475,6 +2548,7 @@ if os.which("jj") then
         eq(code, 1, out)
         ok(out:find("needs a tag, and no row printed one.", 1, true), out)
         ok(not (fs.read(`{logs}/ci`) or ""):find("run platforms", 1, true), "the pipeline ran")
+        ok(not fs.exists(`{logs}/tag`), "the tag was pushed")
         eq((state(home, id)), support.COLUMN_NAME.RELEASE)
     end)
 

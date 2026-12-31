@@ -353,22 +353,24 @@ nightly triggers start it, and a red run files a red card. A card that changes
 Windows-only Rust code adds the row `ci run trunk --local --job windows-lint`
 and the `platform-only` label.
 
-A green `dev board ship` cuts the next patch tag. `dev release tag` is the
-last row of `checks` under `[board.release]` in `.dev/config.toml`, so a ship
-whose earlier row fails tags nothing. It reads the newest
-`vMAJOR.MINOR.PATCH` tag, skips a pre-release tag such as `v0.1.12-pre.1`,
-sets the next patch version on REV (default `trunk()`) and pushes it with
-`dev push --tag`. It exits 1 and names the first tag to set by hand when no
-release tag exists. A minor or major bump is a tag set by hand, and the next
-run counts from it.
+A green `dev board ship` cuts the next patch tag, and only after the release
+pipeline passed. `dev release tag --next` is the last row of `checks` under
+`[board.release]` in `.dev/config.toml`: it prints the tag and pushes nothing.
+`dev release tag` reads the newest `vMAJOR.MINOR.PATCH` tag, skips a
+pre-release tag such as `v0.1.12-pre.1`, sets the next patch version on REV
+(default `trunk()`) and pushes it with `dev push --tag`. `--expect TAG` does
+that only while TAG is still the next patch and else exits 1 naming both. It
+exits 1 and names the first tag to set by hand when no release tag exists. A
+minor or major bump is a tag set by hand, and the next run counts from it.
 
 `dev board ship` builds, tests and publishes the release on ci. The `pipeline`
 key under `[board.release]` in `.dev/config.toml` names the pipeline,
-`platforms`. After the rows cut the tag, ship runs it on its workspace's tree,
-which sits at that tag, pulls the tested `dev-vX.Y.Z-TRIPLE` artifacts and
-publishes them with `dev release publish` where ship runs. When a job fails,
-ship publishes nothing and the tag stays pushed, so fix forward with the next
-tag. `dev help boards` holds the flow under ship, The release pipeline.
+`platforms`. After the rows name the tag, ship runs it on its workspace's tree,
+which needs no pushed tag, and pulls the tested `dev-vX.Y.Z-TRIPLE` artifacts.
+Then it pushes the tag on the shipped commit with `dev release tag --expect`
+and publishes the artifacts with `dev release publish` where ship runs. When a
+job fails, ship publishes nothing and pushes no tag, so the next ship reuses
+it. `dev help boards` holds the flow under ship, The release pipeline.
 
 Before the release is announced, check the binary on every fleet platform with
 the command below. Its matrix in `.ci/verify.lua` holds Linux x86_64, FreeBSD

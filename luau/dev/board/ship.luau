@@ -173,10 +173,11 @@ local function ship_ran(
         return nil, nil
     end
 
-    -- Build, test and publish the tag the rows cut, where the ship runs
+    -- Build and test at the tag the rows name, then push it and publish, where the ship runs
     local released, refusal = release.publish({
         root = root,
         workspace = pin.root,
+        commit = pin.commit,
         pipeline = pipeline,
         rows = rows,
         seconds = check.row_seconds(root),
