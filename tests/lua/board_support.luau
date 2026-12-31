@@ -3,6 +3,7 @@
 local testing = require("@dev/testing")
 local ok = testing.ok
 local board = require("@dev/board")
+local cmd_board = require("@dev/cmd/board")
 local box = require("@dev/cmd/box")
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
@@ -878,7 +879,20 @@ local function calls(root)
     return table.concat(lines)
 end
 
+---Run `board add` in process as a planner, the role that may file into Ready.
+---@param args the add arguments
+---@param backend the board
+---@return the result
+local function add_as_planner(args, backend)
+    local result
+    support.with_env("DEV_AGENT", "dotfiles/planner", function()
+        result = cmd_board.run("add", args, backend)
+    end)
+    return result
+end
+
 return {
+    add_as_planner = add_as_planner,
     POMB_ID_A = POMB_ID_A,
     POMB_ID_B = POMB_ID_B,
     YELLOW_ID = YELLOW_ID,

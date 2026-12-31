@@ -14,6 +14,7 @@ local V1 = board_support.V1
 local SCAFFOLD = board_support.SCAFFOLD
 local COMPOSED = board_support.COMPOSED
 local V2 = board_support.V2
+local add_as_planner = board_support.add_as_planner
 local fake = board_support.fake
 local sample = board_support.sample
 local planned = board_support.planned
@@ -133,8 +134,7 @@ end)
 test("add to Ready refuses a description without the headings or a Done when item", function()
     -- Refuse a Ready description without the headings
     local backend = fake(sample())
-    local result = cmd_board.run(
-        "add",
+    local result = add_as_planner(
         { "X", "--column", support.Column.READY, "--size", "1", "--description", "why" },
         backend
     )
@@ -142,14 +142,14 @@ test("add to Ready refuses a description without the headings or a Done when ite
     ok(result.message:find("3 to 7 Done when outcomes", 1, true), result.message)
 
     -- Refuse a Ready card with no description and send nothing
-    result = cmd_board.run("add", { "X", "--column", support.Column.READY, "--size", "1" }, backend)
+    result = add_as_planner({ "X", "--column", support.Column.READY, "--size", "1" }, backend)
     eq(result.code, 2)
     eq(#backend.calls, 0)
 end)
 
 test("add places a bare epic in Ready", function()
     local backend = fake(sample())
-    local result = cmd_board.run("add", {
+    local result = add_as_planner({
         "Big",
         "--epic",
         "--column",
@@ -213,14 +213,14 @@ test("add to Ready without a checks row names the missing row, or the missing fi
     end
 
     -- Name the missing row
-    local result = cmd_board.run("add", args, backend)
+    local result = add_as_planner(args, backend)
     eq(result.code, 2)
     ok(result.message:find("checks row", 1, true), result.message)
     ok(result.message:find("--checks", 1, true), result.message)
 
     -- Name the missing field on a board without one
     backend.nofield = true
-    result = cmd_board.run("add", args, backend)
+    result = add_as_planner(args, backend)
     eq(result.code, 2)
     ok(result.message:find("no checks field", 1, true), result.message)
     ok(result.message:find("dev board init", 1, true), result.message)
@@ -963,7 +963,7 @@ test("add into ready refuses two judgement outcomes unless a label exempts the c
         args[#args + 1] = name .. " " .. board.JUDGEMENT
     end
     local backend = fake(sample())
-    local result = cmd_board.run("add", args, backend)
+    local result = add_as_planner(args, backend)
     eq(result.code, 2)
     ok(result.message:find("3 outcomes that end in " .. board.JUDGEMENT, 1, true), result.message)
     eq(#backend.calls, 0)
@@ -973,7 +973,7 @@ test("add into ready refuses two judgement outcomes unless a label exempts the c
         local labelled = table.clone(args)
         labelled[#labelled + 1] = "--label"
         labelled[#labelled + 1] = label
-        eq(cmd_board.run("add", labelled, fake(sample())).code, nil)
+        eq(add_as_planner(labelled, fake(sample())).code, nil)
     end
 end)
 
@@ -1024,17 +1024,17 @@ test("add --done-when hands the outcomes to the backend and checks them", functi
         "--done-when",
         "b " .. board.JUDGEMENT,
     }
-    result = cmd_board.run("add", ready, backend)
+    result = add_as_planner(ready, backend)
     eq(result.code, 2)
     ok(result.message:find("3 to 7 Done when outcomes", 1, true), result.message)
     ready[#ready + 1] = "--done-when"
     ready[#ready + 1] = "c"
-    result = cmd_board.run("add", ready, backend)
+    result = add_as_planner(ready, backend)
     eq(result.code, 2)
     ok(result.message:find("These outcomes lack one: c", 1, true), result.message)
     ready[#ready] = "c " .. board.CHECK_OPEN .. "dev test)"
     ready[table.find(ready, "a " .. board.JUDGEMENT)] = "a " .. board.CHECK_OPEN .. "dev test)"
-    eq(cmd_board.run("add", ready, backend).code, nil)
+    eq(add_as_planner(ready, backend).code, nil)
 
     -- Warn about a path in an outcome and still write
     result = cmd_board.run("add", {

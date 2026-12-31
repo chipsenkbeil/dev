@@ -389,6 +389,23 @@ local function add_card(
         end
         column = named
     end
+    if shape.text(opts.from) and column ~= stages.backlog and column ~= stages.icebox then
+        return usage(
+            `A card filed with --from enters {stages.backlog}, `
+                .. `so drop --column or name {stages.backlog} or {stages.icebox}.`
+        )
+    end
+    if column == stages.ready and not index_of(labels or {}, core.TRUNK_BLOCKER) then
+        local agent = os.getenv("DEV_AGENT") or ""
+        if not (guards.is_lead(agent) or guards.edits_without_building(agent)) then
+            local role = guards.role_of(agent)
+            local named_role = if role then `the role {role}` else "a caller with no role"
+            return usage(
+                `Only a planner or lead may file into {stages.ready}, `
+                    .. `and {named_role} is not one. Add the card to {stages.backlog}.`
+            )
+        end
+    end
     local lane: string? = nil
     local lane_word = shape.text(opts.lane)
     if lane_word then

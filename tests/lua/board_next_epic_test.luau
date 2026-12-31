@@ -441,7 +441,7 @@ test("add posts the card to the named column", function()
         "1",
         "--checks",
         "dev test",
-    })
+    }, { agent = "dotfiles/planner" })
     eq(code, 0)
     eq(
         out,

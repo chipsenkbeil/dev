@@ -76,12 +76,13 @@ local function setup()
     ))
 
     -- Run dev in that project as one session
-    local function dev(args)
+    local function dev(args, agent)
         return support.dev(root, args, {
             env = {
                 HOME = home,
                 XDG_STATE_HOME = home .. "/state",
                 CLAUDE_SESSION_ID = "one",
+                DEV_AGENT = agent,
                 DEV_PASS_LOCK = home .. "/pass.lock",
             },
         })
@@ -116,7 +117,7 @@ local function planned_card(dev, column)
         JUDGED,
         "--checks",
         "dev test",
-    })
+    }, "dotfiles/planner")
     eq(code, 0, out)
     return assert(out:match("added (%x+)"), out)
 end

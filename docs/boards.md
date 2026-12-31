@@ -3290,6 +3290,9 @@ Links:
 - `--from CARD` links the new card as `related` to the card it came from,
   looked up the same way.
 - An unknown card is refused before anything is added.
+- A follow-up enters Backlog. `--from` with a `--column` other than Backlog or
+  Icebox is a usage error (exit 2) that names `--from` and says a follow-up
+  enters Backlog, and nothing is added.
 - If a link then fails, `add` exits 1 naming the card and the other card. The
   refusal is not queued for a later sync.
 
@@ -3304,6 +3307,12 @@ Links:
 
 Ready and the card format:
 
+- Only a planner or lead files into Ready. `--column ready` under a `DEV_AGENT`
+  whose role is anything else, or under no role and no terminal, is a usage
+  error (exit 2) that names the role and says to add the card to Backlog. The
+  owner at a terminal is not refused, a card labelled `trunk-blocker` is not
+  refused (`status` and `next` file it as any role), and `move` into Ready is
+  unchanged.
 - `--column ready` without a `--size` of `1`, `2` or `3` is a usage error
   (exit 2), by the same rule as `move`.
 - So is any other column but Icebox (Backlog by default) for a card with no

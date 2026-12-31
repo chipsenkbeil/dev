@@ -125,7 +125,7 @@ local function pomb_placed(extra)
     end
 
     -- Run it and hand back what Pomb saw
-    local out, code = dev(root, home, args)
+    local out, code = dev(root, home, args, { agent = "dotfiles/planner" })
     return out, code, requests(root)
 end
 

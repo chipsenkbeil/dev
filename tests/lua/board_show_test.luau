@@ -13,6 +13,7 @@ local ID_A = board_support.ID_A
 local ID_B = board_support.ID_B
 local ID_C = board_support.ID_C
 local V2 = board_support.V2
+local add_as_planner = board_support.add_as_planner
 local fake = board_support.fake
 local sample = board_support.sample
 local COMMENT_1 = board_support.COMMENT_1
@@ -499,7 +500,7 @@ test(
             { "X", "--column", support.Column.READY, "--size", "unsized" },
             { "X", "--column", support.Column.READY, "--size", "3+" },
         }) do
-            eq(cmd_board.run("add", args, backend).code, 2)
+            eq(add_as_planner(args, backend).code, 2)
         end
         eq(#backend.calls, 0)
 
@@ -541,7 +542,7 @@ test(
             "--checks",
             "dev test",
         }
-        eq(cmd_board.run("add", full, backend).code, nil)
+        eq(add_as_planner(full, backend).code, nil)
     end
 )
 

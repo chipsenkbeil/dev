@@ -32,7 +32,21 @@ local EXPORT = board_support.EXPORT
 local DETAIL = board_support.DETAIL
 local setup = board_support.setup
 local env_of = board_support.env_of
-local dev = board_support.dev
+local run_dev = board_support.dev
+
+---Run dev, filing a card into Ready as a planner, the role that may.
+---@param root the project root
+---@param home the home directory
+---@param args the command line after `dev`
+---@param extra variables to add to the environment
+---@return the output
+---@return the exit code
+local function dev(root, home, args, extra)
+    if args[1] == "board" and args[2] == "add" and table.find(args, Column.READY) then
+        extra = extra or { DEV_AGENT = "dotfiles/planner" }
+    end
+    return run_dev(root, home, args, extra)
+end
 local sync = board_support.sync
 local sent_bodies = board_support.sent_bodies
 local pomb = board_support.pomb

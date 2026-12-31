@@ -2,6 +2,7 @@
 -- Strict typing is adopted folder by folder.
 local testing = require("@dev/testing")
 local test, eq, ok = testing.test, testing.eq, testing.ok
+local core = require("@dev/board/core")
 local board = require("@dev/cmd/board")
 local support = require("./support")
 local board_support = require("./board_support")
@@ -690,6 +691,102 @@ test("add refuses a card outside Icebox with the flags for what it lacks", funct
     eq(result.code, 2)
     ok(not result.message:find("Pass", 1, true), result.message)
     eq(#backend.calls, 0)
+end)
+
+local function ready_args(extra)
+    local list = {
+        "X",
+        "--size",
+        "1",
+        "--problem",
+        "x",
+        "--change",
+        "x",
+        "--out-of-scope",
+        "y",
+        "--checks",
+        "dev test",
+    }
+    for _, name in ipairs({ "a", "b", "c" }) do
+        list[#list + 1] = "--done-when"
+        list[#list + 1] = name .. " (check: dev test)"
+    end
+    for _, word in ipairs(extra) do
+        list[#list + 1] = word
+    end
+    return list
+end
+
+test("add-from-files-to-backlog files a follow-up to Backlog and refuses another column", function()
+    -- File a follow-up with no column into Backlog
+    local backend = fake(sample())
+    local result = board.run("add", ready_args({ "--from", "11111111-a" }), backend)
+    eq(result.output, "added cccccccc Backlog")
+
+    -- Refuse a follow-up aimed at any other column, naming the flag and Backlog
+    for _, column in ipairs({ support.Column.READY, support.Column.PROGRESS }) do
+        backend = fake(sample())
+        result =
+            board.run("add", ready_args({ "--from", "11111111-a", "--column", column }), backend)
+        eq(result.code, 2)
+        ok(result.message:find("--from enters Backlog", 1, true), result.message)
+        eq(#backend.calls, 0)
+    end
+
+    -- Keep Backlog and Icebox open to a follow-up
+    for _, column in ipairs({ support.Column.BACKLOG, support.Column.ICEBOX }) do
+        backend = fake(sample())
+        result =
+            board.run("add", ready_args({ "--from", "11111111-a", "--column", column }), backend)
+        eq(result.code, nil, result.message)
+    end
+end)
+
+test("add-column-ready-is-refused-for-a-runner names the role and Backlog", function()
+    for _, name in ipairs({
+        "dotfiles/implementer/aa26ddd3",
+        "dotfiles/verifier",
+        "dotfiles/x",
+    }) do
+        local backend = fake(sample())
+        local result
+        support.with_env("DEV_AGENT", name, function()
+            result = board.run("add", ready_args({ "--column", support.Column.READY }), backend)
+        end)
+        eq(result.code, 2, name)
+        local role = name:match("^[^/]*/([^/]*)")
+        ok(
+            result.message:find("Only a planner or lead may file into Ready", 1, true),
+            result.message
+        )
+        ok(result.message:find("the role " .. role .. " is not one", 1, true), result.message)
+        ok(result.message:find("Add the card to Backlog", 1, true), result.message)
+        eq(#backend.calls, 0)
+    end
+end)
+
+test("add-column-ready-passes-for-a-runner when the card is a trunk-blocker", function()
+    local backend = fake(sample())
+    local result
+    support.with_env("DEV_AGENT", "dotfiles/implementer/aa26ddd3", function()
+        result = board.run(
+            "add",
+            ready_args({ "--column", support.Column.READY, "--label", core.TRUNK_BLOCKER }),
+            backend
+        )
+    end)
+    eq(result.output, "added cccccccc Ready")
+end)
+
+test("add-column-ready-passes-for-a-planner-and-a-lead files the card to Ready", function()
+    for _, name in ipairs({ "dotfiles/planner", "dotfiles/lead", "dotfiles/lead/1" }) do
+        local backend = fake(sample())
+        local result
+        support.with_env("DEV_AGENT", name, function()
+            result = board.run("add", ready_args({ "--column", support.Column.READY }), backend)
+        end)
+        eq(result.output, "added cccccccc Ready", name)
+    end
 end)
 
 test("size sets the colour of each size word and resolves the card by prefix", function()

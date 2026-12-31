@@ -499,7 +499,7 @@ test("add defaults to Backlog and keeps the name as given", function()
     eq(backend.calls[1], { "add", "A new card", support.COLUMN_NAME.BACKLOG, COMPOSED, "yellow" })
 
     -- Add a card to a named column with a ready-made description
-    result = cmd_board.run("add", {
+    result = board_support.add_as_planner({
         "X",
         "--column",
         support.Column.READY,

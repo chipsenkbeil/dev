@@ -656,7 +656,7 @@ test("a local board is uncapped", function()
             args[#args + 1] = "--checks"
             args[#args + 1] = row
         end
-        out, code = dev(box, args, "")
+        out, code = dev(box, args, "dotfiles/planner")
         eq(code, 0, out)
         local id = assert(out:match("added (%x+)"), out)
         out, code = dev(box, { "board", "move", id, Column.PROGRESS }, NEW .. "/" .. index)

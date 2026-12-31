@@ -117,7 +117,7 @@ test("add to Ready with outcomes creates in Backlog and moves after the subtasks
         "b " .. board.CHECK_OPEN .. "dev test)",
         "--done-when",
         "c " .. board.JUDGEMENT,
-    })
+    }, { agent = "dotfiles/planner" })
     eq(code, 0, out)
 
     -- Check the card was created in Backlog and moved after its subtasks
