@@ -14,7 +14,13 @@ also count after it.
   starts. It exports `VERBOSE=3`.
 - `-vvvv`: also trace calls between dev's Luau modules, and export
   `VERBOSE=4`.
-- `-q` or `--quiet`: show errors only. It never touches standard output.
+- `-q` or `--quiet`: show errors only. It never touches standard output. A
+  command that fails with no error line prints the newest 40 notes it held
+  back, after one line that counts the older ones it dropped (see the
+  `conventions` topic).
+- `-qq`, a second `-q` or `--silent`: write no byte on either stream, from dev
+  or from a child that inherits them, and keep the exit code. It also empties
+  standard output, and wins over `-v` and `VERBOSE`.
 - `--remote`: run the command on a remote runner. By default that is the job
   named like the command in the project's default pipeline (`.ci/jobs.lua`),
   run on example-box through ci. `DEV_REMOTE=1` in the environment is the

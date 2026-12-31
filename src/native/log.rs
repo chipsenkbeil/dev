@@ -1,4 +1,4 @@
-use mlua::{Lua, Table};
+use mlua::{Lua, LuaString, Table};
 
 use crate::log::{self, LogLevel};
 use crate::native_fn;
@@ -67,6 +67,21 @@ native_fn! {
 }
 
 native_fn! {
+    /// Writes `message` to stderr as it is, with no prefix, when `level` is shown.
+    ///
+    /// Under `-q` a line of the info or warn level is held back and printed when dev ends with a
+    /// failure that wrote no error line.
+    ///
+    /// # Errors
+    ///
+    /// Raises when `level` is not a level name.
+    pub fn line(_lua: &Lua, level: LogLevel, message: LuaString) -> mlua::Result<()> {
+        log::line(level, &String::from_utf8_lossy(&message.as_bytes()));
+        Ok(())
+    }
+}
+
+native_fn! {
     /// Returns whether a line of `level` is shown at the current verbosity.
     ///
     /// # Errors
@@ -124,6 +139,7 @@ pub fn register(lua: &Lua) -> mlua::Result<Table> {
     info::register(lua, NAME, &table)?;
     debug::register(lua, NAME, &table)?;
     trace::register(lua, NAME, &table)?;
+    line::register(lua, NAME, &table)?;
     enabled::register(lua, NAME, &table)?;
     verbosity::register(lua, NAME, &table)?;
     retake::register(lua, NAME, &table)?;

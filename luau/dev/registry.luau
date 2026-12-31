@@ -15,6 +15,10 @@ local BARE_FLAGS = {
     "-v",
     "--verbose",
     "-vv",
+    "-q",
+    "--quiet",
+    "-qq",
+    "--silent",
     "--remote",
     "--local",
     "--detach",
@@ -256,10 +260,10 @@ function M.verbose_count(word: string): number?
     return nil
 end
 
----Check whether a word is a global flag that takes no value, any run of `v` included.
+---Check whether a word is a global flag that takes no value, any run of `v` or `q` included.
 ---@param word the word to check
 function M.is_bare(word: string): boolean
-    return BARE_SET[word] == true or M.verbose_count(word) ~= nil
+    return BARE_SET[word] == true or M.verbose_count(word) ~= nil or word:find("^%-q+$") ~= nil
 end
 
 ---Find the folder of the user's global commands.

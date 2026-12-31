@@ -159,6 +159,8 @@ check("a step prints each detail once under v and only a failure under q", funct
         out
     )
     assert(run("details", "-q") == "", "a finished step printed under -q")
+    assert(run("failing", "--silent") == "", "a failed step printed under --silent")
+    assert(run("details", "-qq") == "", "a finished step printed under -qq")
     local failed = run("failing", "-q")
     assert(string.match(failed, "^work: failed in %ds %- boom\n  d3\n"), failed)
 end)

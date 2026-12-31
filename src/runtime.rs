@@ -433,18 +433,23 @@ pub fn run_cleanups(lua: &Lua) {
     };
     while let Ok(Some(cleanup)) = cleanups.raw_pop::<Option<Function>>() {
         if let Err(error) = cleanup.call::<()>(()) {
+            log::mark_error();
             write_err(format!("A cleanup failed: {}.\n", message(&error)).as_bytes());
         }
     }
 }
 
-/// Runs the cleanups, flushes both output streams and ends the process with `code`.
+/// Runs the cleanups, prints what `-q` held back when `code` is a failure that wrote no error
+/// line, flushes both output streams and ends the process with `code`.
 ///
 /// A closed standard output ends with [`BROKEN_PIPE_EXIT`], and any other failed flush is
 /// reported and turns a success into [`FAILURE_EXIT`].
 pub fn exit(lua: &Lua, code: i32) -> ! {
     run_cleanups(lua);
     progress::abandon();
+    if code != BROKEN_PIPE_EXIT {
+        log::replay_held(code);
+    }
     let code = match flush_out(lua) {
         Ok(()) => code,
         Err(error) => {
@@ -458,7 +463,8 @@ pub fn exit(lua: &Lua, code: i32) -> ! {
     process::exit(code)
 }
 
-/// Writes `bytes` to the buffered standard output that `print` and `dev.os.stdout` share.
+/// Writes `bytes` to the buffered standard output that `print` and `dev.os.stdout` share, and
+/// drops them when dev is silent.
 ///
 /// A closed pipe ends dev with [`BROKEN_PIPE_EXIT`] and no message, after the cleanups.
 ///
@@ -466,7 +472,7 @@ pub fn exit(lua: &Lua, code: i32) -> ! {
 ///
 /// Returns any other write failure.
 pub fn write_out(lua: &Lua, bytes: &[u8]) -> mlua::Result<()> {
-    if PIPE_CLOSED.load(Ordering::SeqCst) {
+    if PIPE_CLOSED.load(Ordering::SeqCst) || log::silent() {
         return Ok(());
     }
     progress::suspend();
@@ -500,8 +506,11 @@ fn closed_pipe_exits(lua: &Lua, result: io::Result<()>) -> mlua::Result<()> {
     }
 }
 
-/// Writes `bytes` to standard error, dropping them when it is closed.
+/// Writes `bytes` to standard error, dropping them when it is closed or dev is silent.
 pub fn write_err(bytes: &[u8]) {
+    if log::silent() {
+        return;
+    }
     progress::suspend();
     let _ = io::stderr().lock().write_all(bytes);
     progress::resume();
@@ -552,6 +561,7 @@ pub fn traceback(error: &Error) -> Option<String> {
 
 /// Writes `error` to standard error as `dev: MESSAGE` and its traceback.
 pub fn report(error: &Error) {
+    log::mark_error();
     let mut text = format!("dev: {}\n", message(error));
     if let Some(traceback) = traceback(error) {
         text.push_str(&traceback);

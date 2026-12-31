@@ -8,7 +8,7 @@ use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use mlua::{Lua, LuaString};
 
 use crate::native::term;
-use crate::{native_fn, native_struct, overlay, runtime};
+use crate::{log, native_fn, native_struct, overlay, runtime};
 
 /// How long the wait for an external pager sleeps between looks at it.
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
@@ -542,7 +542,8 @@ native_fn! {
         });
         let (rows, cols) = term::measure();
         let threshold = threshold.unwrap_or(rows);
-        let interactive = interactive.unwrap_or_else(|| io::stdout().is_terminal());
+        let interactive = !log::silent()
+            && interactive.unwrap_or_else(|| io::stdout().is_terminal());
         let fits = i64::try_from(count_lines(&bytes)).is_ok_and(|lines| lines <= threshold);
         if !interactive || fits {
             runtime::write_out(lua, &bytes)?;

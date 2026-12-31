@@ -1499,6 +1499,21 @@ test("check prints each row ci run id before the row finishes", function()
     ok(second < out:find("2 pass 1f2e3d", 1, true), out)
 end)
 
+test("a quiet board check prints no row line", function()
+    -- Give a card two passing rows that print ci run ids
+    local root, home = git_root()
+    local id = card_with(root, home, { "echo run 8cb600", "echo run 1f2e3d" })
+
+    -- Check the card under -q
+    local out, code = dev(root, home, { "-q", "board", "check", id })
+    eq(code, 0, out)
+
+    -- Find no row line and no wait line
+    eq(out:find("row 1 run", 1, true), nil, out)
+    eq(out:find("row 2 run", 1, true), nil, out)
+    eq(out:find("waiting on row", 1, true), nil, out)
+end)
+
 test("check.run hands each ci run id to on_run_id before the row ends", function()
     -- Make a directory and a list of the run ids seen
     local dir = support.tempdir()

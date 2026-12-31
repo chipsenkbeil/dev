@@ -1365,6 +1365,9 @@ test("a command that owns only -q keeps it and still counts -v", function()
     eq(dev(root, { "own", "-q", "-v" }), "own\ttrue\t1\n")
     eq(dev(root, { "own", "-v" }), "own\tfalse\t1\n")
 
+    -- Give the owned -q twice as -qq
+    eq(dev(root, { "own", "-qq" }), "own\ttrue\t0\n")
+
     -- Remove the project
     fs.remove(root, { recursive = true })
 end)

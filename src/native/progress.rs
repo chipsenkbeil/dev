@@ -483,9 +483,9 @@ impl Active {
     }
 }
 
-/// Writes `text` to standard error at once.
+/// Writes `text` to standard error at once, and nothing when dev is silent.
 fn emit(text: &str) {
-    if text.is_empty() {
+    if text.is_empty() || log::silent() {
         return;
     }
     let mut err = io::stderr().lock();

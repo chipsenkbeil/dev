@@ -23,7 +23,7 @@ local ws = require("@dev/cmd/ws")
 
 local stderr = os.stderr
 local ROOT_REFUSAL =
-    "As root, dev runs only `dev project tools install` and `dev project tools check`.\n"
+    "As root, dev runs only `dev project tools install` and `dev project tools check`."
 
 ---The global flags and the words after them, as the core reads them from the command line.
 export type Globals = {
@@ -49,10 +49,12 @@ export type Globals = {
     local_flag: boolean,
     ---whether `--priority` was given
     priority: boolean,
-    ---whether `-q` or `--quiet` was given
+    ---whether `-q` or `--quiet` was given, which `-qq` and `--silent` imply
     quiet: boolean,
     ---whether `--remote` or `DEV_REMOTE` asks for a remote run, and `--local` does not
     remote: boolean,
+    ---whether `-qq`, a second `-q` or `--silent` was given
+    silent: boolean,
     ---verbosity words taken from after the first command word, with where each one stood
     stripped: { { at: number, word: string } },
 }
@@ -146,7 +148,7 @@ local function refuse_agent_local(opts: AgentLocalOpts)
             name = opts.prefixed_name
             advice = "`" .. name .. "` runs only here."
         end
-        stderr:write("dev ", name, ": DEV_AGENT is set. ", advice, "\n")
+        command.error(`dev {name}: DEV_AGENT is set. {advice}`)
         os.exit(2)
     end
 end
@@ -224,7 +226,7 @@ local function refuse_agent_primary(
     end
     local card = agent:match("^[^/]*/[^/]*/([^/]+)")
     local folder = card and ws.path(project_root, card) or "WS"
-    stderr:write(`dev {name}: {reason} Use \`dev -C {folder} {name}\` from your own workspace.\n`)
+    command.error(`dev {name}: {reason} Use \`dev -C {folder} {name}\` from your own workspace.`)
     os.exit(2)
 end
 
@@ -233,11 +235,11 @@ local function root_gate(args: { string })
         return
     end
     if not root.allowed(args) then
-        stderr:write(ROOT_REFUSAL)
+        command.error(ROOT_REFUSAL)
         os.exit(2)
     end
     if os.name() ~= "Linux" then
-        stderr:write("As root, dev runs only on Linux.\n")
+        command.error("As root, dev runs only on Linux.")
         os.exit(2)
     end
 end
@@ -245,7 +247,7 @@ end
 local function exec_or_exit(argv: { string })
     os.defaults.show = false
     local _, message = os.exec(argv)
-    stderr:write("The command `", argv[1], "` could not run: ", message, ".\n")
+    command.error(`The command \`{argv[1]}\` could not run: {message}.`)
     os.exit(os.EXEC_FAILED)
 end
 
@@ -271,7 +273,7 @@ local function help_flag(rest: { string }, after: number): string?
 end
 
 local function parent_usage_error(reg: registry.Registry, words: { string }, message: string): never
-    stderr:write("dev ", table.concat(words, " "), ": ", message, "\n\n")
+    command.error(`dev {table.concat(words, " ")}: {message}\n`)
     help.parent(reg, words, { stderr = true })
     return os.exit(2)
 end
@@ -437,7 +439,9 @@ local function retake_verbosity(
     local entries: { { at: number, word: string } } = {}
     local indexes: { number } = {}
     for index, entry in ipairs(parsed.stripped) do
-        local own = owned[entry.word] or (entry.word:find("^%-v+$") ~= nil and owned["-v"])
+        local own = owned[entry.word]
+            or (entry.word:find("^%-v+$") ~= nil and owned["-v"])
+            or (entry.word:find("^%-q+$") ~= nil and owned["-q"])
         if resolved_spec.globals == false or own then
             entries[#entries + 1] = entry
             indexes[#indexes + 1] = index
@@ -787,7 +791,7 @@ local function run_split(split: SplitRun): number
     end
     if code ~= 0 or #plan.ci == 0 then
         local state = if #plan.ci > 0 then Job.BLOCKED else Job.NONE
-        stderr:write(summary_line(plan, { state = state }), "\n")
+        command.note(summary_line(plan, { state = state }))
         return code
     end
 
@@ -802,7 +806,7 @@ local function run_split(split: SplitRun): number
     end
     local job_code, run = remote.run_found(job_ctx, split.ctx.words, args, split.flags)
     local state = if job_code == 0 or run then Job.RAN else Job.REFUSED
-    stderr:write(summary_line(plan, { state = state, run = run }), "\n")
+    command.note(summary_line(plan, { state = state, run = run }))
     return job_code
 end
 
@@ -846,23 +850,23 @@ end
 
 local function check_flags(parsed: Globals)
     if parsed.conflict then
-        stderr:write("The flags `--local` and `--remote` cannot be used together.\n")
+        command.error("The flags `--local` and `--remote` cannot be used together.")
         os.exit(2)
     end
     if parsed.detach and not parsed.remote then
-        stderr:write("The flag `--detach` needs `--remote`.\n")
+        command.error("The flag `--detach` needs `--remote`.")
         os.exit(2)
     end
     if parsed.priority and not parsed.remote then
-        stderr:write("The flag `--priority` needs `--remote`.\n")
+        command.error("The flag `--priority` needs `--remote`.")
         os.exit(2)
     end
     if parsed.job_timeout and not parsed.remote then
-        stderr:write("The flag `--job-timeout` needs `--remote`.\n")
+        command.error("The flag `--job-timeout` needs `--remote`.")
         os.exit(2)
     end
     if parsed.job_timeout == "" then
-        stderr:write("The flag `--job-timeout` needs a duration.\n")
+        command.error("The flag `--job-timeout` needs a duration.")
         os.exit(2)
     end
 end
@@ -937,11 +941,11 @@ function M.main(parsed: Globals): number?
     if source then
         local found, reason = reg:find({ name })
         if not found then
-            stderr:write(registry.sentence(reason or ""), "\n")
+            command.error(registry.sentence(reason or ""))
             os.exit(2)
         end
         if parsed.remote then
-            stderr:write("The flag `--remote` does not take a command with a source prefix.\n")
+            command.error("The flag `--remote` does not take a command with a source prefix.")
             os.exit(2)
         end
         reg, name = reg:view(source), bare or name
@@ -962,7 +966,7 @@ function M.main(parsed: Globals): number?
     if not parsed.dashed and #rest == 0 then
         local exported, refusal = remote.exported_args(words)
         if refusal then
-            stderr:write(refusal, "\n")
+            command.error(refusal)
             os.exit(2)
         end
         for _, word in ipairs(exported or {}) do
@@ -1014,15 +1018,15 @@ function M.main(parsed: Globals): number?
     end
     local refusal, notice = stack.refresh(project_root)
     if notice then
-        stderr:write(notice, "\n")
+        command.note(notice)
     end
     if refusal then
-        stderr:write(refusal, "\n")
+        command.error(refusal)
         os.exit(1)
     end
     local failed = luautypes.refresh(project_root)
     if failed then
-        stderr:write("The declarations were not written. ", failed, "\n")
+        command.warn(`The declarations were not written. {failed}`)
     end
     if pinned and parsed.remote then
         return command.usage_error(
@@ -1123,7 +1127,7 @@ function M.main(parsed: Globals): number?
         os.defaults.show = ctx.verbose >= 1
         local code = command.run(script, ctx, row_spec)
         if plan and stays_here then
-            stderr:write(summary_line(plan, { state = Job.NONE }), "\n")
+            command.note(summary_line(plan, { state = Job.NONE }))
         end
         return code
     end

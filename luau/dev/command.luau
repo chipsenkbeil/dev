@@ -1,12 +1,12 @@
 --!strict
 local os = require("@dev/os")
 local fs = require("@dev/fs")
+local log = require("@dev/log")
 local runtime = require("@dev/runtime")
 local spec = require("@dev/spec")
 local text = require("@dev/text")
 local vcs = require("@dev/vcs")
 
-local stderr = os.stderr
 local stdout = os.stdout
 local INTERRUPTED = "interrupted!"
 
@@ -222,12 +222,14 @@ function M.usage_line(name: string, cmd_spec: Spec): string
 end
 
 ---Print `dev <name>: <msg>` and exit 2, with the context's `usage` line under it when it has one.
+---
+---Both lines are written at the error level, so `-q` shows them.
 ---@param ctx the command's context
 ---@param msg what is wrong with the arguments
 function M.usage_error(ctx: Ctx, msg: string): never
-    stderr:write("dev ", ctx.name, ": ", msg, "\n")
+    log.line("error", `dev {ctx.name}: {msg}`)
     if ctx.usage then
-        stderr:write(ctx.usage, "\n")
+        log.line("error", ctx.usage)
     end
     return os.exit(2)
 end
@@ -265,10 +267,25 @@ function M.relay(output_text: string)
     M.say((output_text:gsub("\n$", "")))
 end
 
----Write `msg` and a newline to standard error.
+---Write `msg` and a newline to standard error at the info level, which `-q` hides.
+---
+---A command that fails under `-q` having written no error line prints the newest of the hidden
+---notes as it ends, so a refusal sent through `note` is never lost.
 ---@param msg the whole message
 function M.note(msg: string)
-    stderr:write(msg, "\n")
+    log.line("info", msg)
+end
+
+---Write `msg` and a newline to standard error at the warn level, which `-q` hides like a note.
+---@param msg the whole message
+function M.warn(msg: string)
+    log.line("warn", msg)
+end
+
+---Write `msg` and a newline to standard error at the error level, which `-q` shows.
+---@param msg the whole message
+function M.error(msg: string)
+    log.line("error", msg)
 end
 
 ---Write the sentence for the error of `vcs.require`, `vcs.backend` or `forge.resolve`.
@@ -293,10 +310,10 @@ function M.load_failure(name: string, reason: unknown): string
     return "The command " .. name .. " did not load: " .. (tostring(reason):gsub("%.$", "")) .. "."
 end
 
----Print `msg` and exit 1.
+---Print `msg` at the error level and exit 1.
 ---@param msg the whole message
 function M.die(msg: string): never
-    M.note(msg)
+    M.error(msg)
     return os.exit(1)
 end
 
@@ -314,8 +331,7 @@ end
 ---@param hint the sentence that says how to get it, as the warning shows
 function M.need(binary: string, hint: string)
     if not os.which(binary) then
-        M.note("Tool " .. binary .. " not found. " .. hint)
-        os.exit(1)
+        M.die("Tool " .. binary .. " not found. " .. hint)
     end
 end
 
@@ -440,7 +456,7 @@ function M.run(path: string, ctx: Ctx, loaded: Spec?): number
         if tostring(reason):find(INTERRUPTED, 1, true) then
             return os.interrupt_code()
         end
-        M.note(M.load_failure(ctx.name, reason))
+        M.error(M.load_failure(ctx.name, reason))
         return 1
     end
     local words = ctx.argv or {}
@@ -460,14 +476,14 @@ function M.run(path: string, ctx: Ctx, loaded: Spec?): number
         if failure_text:find(INTERRUPTED, 1, true) then
             return os.interrupt_code()
         end
-        M.note(strip_position(failure_text, path))
+        M.error(strip_position(failure_text, path))
         return 1
     end
     if result == nil then
         return 0
     end
     if type(result) ~= "number" or result % 1 ~= 0 then
-        M.note("The script returned " .. tostring(result) .. ", not an exit code.")
+        M.error("The script returned " .. tostring(result) .. ", not an exit code.")
         return 1
     end
     return result % 256

@@ -42,7 +42,8 @@ pub enum FlagsKind {
     AgentKey,
     /// `-l FILE ARGS`: run a Luau file with every word after it.
     Script,
-    /// `-v` runs, `--verbose`, `-q` and `--quiet`, which also count after the first command word.
+    /// `-v` runs, `--verbose`, `-q` runs and `--quiet` and `--silent`, which also count after the
+    /// first command word.
     Verbosity,
     /// `--version` and `-V`: print dev's version and exit.
     Version,
@@ -50,8 +51,8 @@ pub enum FlagsKind {
 
 /// Every global flag by its word; a new global flag is one row here and one arm in [`parse`].
 ///
-/// The `-v` runs are matched by [`log::word_effect`] rather than listed.
-pub const GLOBALS: [(&str, FlagsKind); 14] = [
+/// The `-v` and `-q` runs are matched by [`log::word_effect`] rather than listed.
+pub const GLOBALS: [(&str, FlagsKind); 15] = [
     ("--version", FlagsKind::Version),
     ("-V", FlagsKind::Version),
     ("--remote", FlagsKind::Remote),
@@ -66,6 +67,7 @@ pub const GLOBALS: [(&str, FlagsKind); 14] = [
     ("--verbose", FlagsKind::Verbosity),
     ("-q", FlagsKind::Verbosity),
     ("--quiet", FlagsKind::Verbosity),
+    ("--silent", FlagsKind::Verbosity),
 ];
 
 /// Returns the global flag `word` names, `-v` runs included.
@@ -148,8 +150,10 @@ pub struct Flags {
     pub conflict: bool,
     /// Verbosity, from 0 to [`log::MAX_VERBOSITY`].
     pub level: u8,
-    /// Whether `-q` or `--quiet` was given.
+    /// Whether `-q` or `--quiet` was given, which silence implies.
     pub quiet: bool,
+    /// Whether `-qq`, a second `-q` or `--silent` was given.
+    pub silent: bool,
     /// Verbosity words taken from after the first command word, in order.
     pub stripped: Vec<FlagsStripped>,
     /// Verbosity words given before the first command word, in order.
@@ -291,6 +295,7 @@ pub fn parse(argv: Vec<String>, env: &FlagsEnv) -> Result<Flags, FlagsError> {
     let verbosity = log::verbosity_of(all, env.verbose.as_deref());
     flags.level = verbosity.level;
     flags.quiet = verbosity.quiet;
+    flags.silent = verbosity.silent;
     Ok(flags)
 }
 
@@ -516,6 +521,26 @@ mod tests {
         assert_eq!(parsed("-v --verbose test").level, 2);
         assert_eq!(parsed("-vvvvvv test").level, log::MAX_VERBOSITY);
         assert!(parsed("-q test").quiet);
+        assert!(!parsed("-q test").silent);
+    }
+
+    #[test]
+    fn parse_should_turn_qq_a_second_q_and_silent_into_silence_that_beats_verbosity() {
+        for line in [
+            "-qq test",
+            "-q -q test",
+            "--silent test",
+            "test -q --quiet",
+            "-vvv --silent test",
+        ] {
+            let flags = parsed(line);
+            assert!(flags.silent && flags.quiet, "{line}");
+            assert_eq!(flags.level, 0, "{line}");
+            assert_eq!(flags.args, words("test"), "{line}");
+        }
+        let flags = parsed_with("--silent test", None, Some("4"));
+        assert!(flags.silent);
+        assert_eq!(flags.level, 0);
     }
 
     #[test]
@@ -656,6 +681,7 @@ mod tests {
             assert_eq!(global(word), Some(kind));
         }
         assert_eq!(global("-vvv"), Some(FlagsKind::Verbosity));
+        assert_eq!(global("-qq"), Some(FlagsKind::Verbosity));
         assert_eq!(global("-x"), None);
     }
 }

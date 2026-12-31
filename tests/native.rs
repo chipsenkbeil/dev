@@ -212,6 +212,24 @@ fn log_should_show_each_level_from_its_verbosity_and_never_touch_stdout() {
 }
 
 #[test]
+fn silent_should_write_no_byte_from_log_or_print_and_win_over_verbose() {
+    let log = fixture("log.luau");
+    for flags in [
+        vec!["-qq"],
+        vec!["-q", "-q"],
+        vec!["--silent"],
+        vec!["-vvvv", "--silent"],
+    ] {
+        let mut args = flags.clone();
+        args.extend(["-l", &log]);
+        let output = dev(&args);
+        assert_eq!(text(&output.stderr), "", "{flags:?}");
+        assert_eq!(text(&output.stdout), "", "{flags:?}");
+        assert!(output.status.success(), "{flags:?}");
+    }
+}
+
+#[test]
 fn log_should_fall_back_to_verbose_and_let_q_override_it() {
     let log = fixture("log.luau");
     let run = |args: &[&str]| {

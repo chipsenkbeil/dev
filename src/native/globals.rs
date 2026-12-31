@@ -14,8 +14,8 @@ fn field(name: &'static str, luau_type: &str, doc: &'static str) {
 /// Creates the `dev.globals` table from the parsed global flags.
 ///
 /// Its fields are `args`, `after`, `dashed`, `remote`, `detach`, `priority`, `job_timeout`,
-/// `local_flag`, `env_local`, `conflict`, `level`, `quiet`, `agent` and `stripped`, as [`Flags`]
-/// documents them. Each `stripped` entry is a `{ at, word }` table.
+/// `local_flag`, `env_local`, `conflict`, `level`, `quiet`, `silent`, `agent` and `stripped`, as
+/// [`Flags`] documents them. Each `stripped` entry is a `{ at, word }` table.
 ///
 /// # Errors
 ///
@@ -80,7 +80,17 @@ pub fn register(lua: &Lua, flags: &Flags) -> mlua::Result<Table> {
         "Verbosity, from 0 to the highest the log allows.",
     );
     table.set("quiet", flags.quiet)?;
-    field("quiet", "boolean", "Whether `-q` or `--quiet` was given.");
+    field(
+        "quiet",
+        "boolean",
+        "Whether `-q` or `--quiet` was given, which `-qq` and `--silent` imply.",
+    );
+    table.set("silent", flags.silent)?;
+    field(
+        "silent",
+        "boolean",
+        "Whether `-qq`, a second `-q` or `--silent` was given.",
+    );
     table.set("agent", flags.agent.as_deref())?;
     field(
         "agent",

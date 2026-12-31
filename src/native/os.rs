@@ -832,6 +832,7 @@ fn prepare(lua: &Lua, spec: &Spec) -> mlua::Result<()> {
 /// Reports a command that could not run and returns the status a shell gives.
 fn could_not_run(spec: &Spec, error: &Error) -> i32 {
     let program = spec.argv[0].to_string_lossy();
+    crate::log::mark_error();
     runtime::write_err(
         format!(
             "The command `{program}` could not run: {}.\n",

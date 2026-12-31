@@ -51,7 +51,19 @@ to standard error.
 
 A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
 `detach`, `priority`, `job_timeout`, `local_flag`, `env_local`, `conflict`,
-`level`, `quiet`, `stripped` and `agent`. `dev.cli.main` receives it.
+`level`, `quiet`, `silent`, `stripped` and `agent`. `dev.cli.main` receives it.
+
+### @dev/log
+
+- `error(msg)`, `warn(msg)`, `info(msg)`, `debug(msg)` and `trace(msg)`: write
+  `msg` to standard error with the level's prefix, when the level shows.
+- `line(level, msg)`: the same with no prefix, which is how `command.note`,
+  `command.warn` and `command.error` write. Under `-q` a line of the info or
+  warn level is held, and dev prints the newest 40 when it ends non-zero with
+  no error line written.
+- `enabled(level)`, `verbosity()`, `retake(indexes)` and `xtrace()`: read the
+  level that shows, the verbosity and quiet, and whether `.sh` runs under
+  `bash -x`. Nothing shows when dev is silent.
 
 ### @dev/os
 
@@ -754,7 +766,8 @@ screen) while a step is live.
 
 - `@dev/cli`: dispatch.
 - `@dev/command`: the command spec contract (`command({...})`, the helpers
-  `usage_error`, `no_args`, `say`, `relay`, `note`, `die`, `show`, `need`).
+  `usage_error`, `no_args`, `say`, `relay`, `note`, `warn`, `error`, `die`,
+  `show`, `need`).
 - `@dev/cmd/types`: the project type's built-ins and the command lines
   `dev help <command>` prints for them.
 - `@dev/cmd/tools`: `project tools install` and `project tools check`.

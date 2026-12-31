@@ -47,6 +47,10 @@ local GLOBAL_FLAG_HELP = {
             .. "(that script only, not the scripts or tools it starts)",
     },
     { "-vvvv", "also trace calls between dev's Luau modules" },
+    { "-q", "show errors only, and print the notes held back when a command fails with none" },
+    { "--quiet", "the same as -q" },
+    { "-qq", "print nothing on either stream, whatever -v or VERBOSE say" },
+    { "--silent", "the same as -qq" },
     { "--remote", "run this command on a remote runner, see `dev help remote`" },
     {
         "--local",

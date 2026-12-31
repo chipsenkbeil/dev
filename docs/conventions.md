@@ -16,7 +16,8 @@ shared Rust style guide, which every Rust project follows.
 A dev Lua command writes its standard output through `command.say(msg)`,
 its standard error through `command.note(msg)` and a usage line through
 `command.usage_error`. It uses them in place of `print`, `io.write` and
-`io.stderr:write`. The output of a child process keeps its own path.
+`io.stderr:write`. `command.warn` and `command.error` write the same line at
+a warning and an error level. The output of a child process keeps its own path.
 
 Use the helpers:
 
@@ -31,6 +32,37 @@ Do not write to the streams directly:
 print("Dev sync pulled two changes.")
 io.stderr:write("Dev sync has nothing to pull.\n")
 ```
+
+### Each writer has a level
+
+A line a command writes has a level, and the verbosity flags choose which
+levels show. Standard output is the result: it holds the same bytes at `-q`,
+at the default and at `-v` through `-vvvv`, and only silence empties it.
+
+| Call | Stream | Level | Shown at |
+| --- | --- | --- | --- |
+| `command.say` | stdout | result | every verbosity |
+| `command.error` | stderr | error | every verbosity |
+| `command.die` | stderr | error | every verbosity |
+| `command.usage_error` | stderr | error | every verbosity |
+| `command.warn` | stderr | warn | the default and `-v` up |
+| `command.note` | stderr | info | the default and `-v` up |
+| `log.debug` | stderr | debug | `-v` and up |
+| `log.trace` | stderr | trace | `-vv` and up |
+
+`command.say` and `command.note` keep their names and their bytes. `die` and
+`usage_error` write at the error level, and `warn` and `error` are new. Under
+`-q` the warn and info rows are hidden, and silence hides every row.
+
+`-qq`, a second `-q` and `--silent` write no byte on either stream, from dev or
+from a child that inherits them, and keep the exit code. They win over `-v`
+and `VERBOSE`.
+
+Under `-q` dev holds the newest 40 hidden lines. When the command exits non-zero
+and wrote no error line, dev prints them as it ends, after one line that counts
+the older ones it dropped. A command that wrote an error line prints that line
+alone. A refusal worded through `command.note` is therefore never lost, and it
+needs no call site moved onto `command.error`.
 
 ### A require binds its module's last path segment
 

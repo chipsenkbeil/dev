@@ -7,7 +7,7 @@ use std::{env, fs, process};
 
 use dev::flags::{self, Flags, FlagsEnv, FlagsScript};
 use dev::runtime::{self, FAILURE_EXIT};
-use dev::{modules, native};
+use dev::{log, modules, native};
 use mlua::{Error, ErrorContext, Function, Lua, Table, Value, Variadic};
 
 /// Exit status of a usage error.
@@ -34,7 +34,9 @@ fn main() {
     let flags =
         flags::load(args, &FlagsEnv::from_environment()).unwrap_or_else(|error| usage(&error));
     if flags.version {
-        let _ = io::stdout().write_all(format!("dev {}\n", flags::VERSION).as_bytes());
+        if !flags.silent {
+            let _ = io::stdout().write_all(format!("dev {}\n", flags::VERSION).as_bytes());
+        }
         process::exit(0);
     }
     let lua = match start(&flags) {
@@ -53,7 +55,14 @@ fn main() {
 
 /// Writes the usage error `sentence` and ends dev with [`USAGE_EXIT`].
 fn usage(sentence: &dyn std::fmt::Display) -> ! {
-    runtime::write_err(format!("{sentence}\n").as_bytes());
+    let words: Vec<String> = env::args_os()
+        .skip(1)
+        .filter_map(|word| word.into_string().ok())
+        .take_while(|word| word != "--")
+        .collect();
+    if !log::verbosity_of(words.iter().map(String::as_str), None).silent {
+        runtime::write_err(format!("{sentence}\n").as_bytes());
+    }
     process::exit(USAGE_EXIT)
 }
 

@@ -143,6 +143,8 @@ impl Spec {
 
     /// Builds the command, with `out` as its standard output when the spec leaves it alone.
     ///
+    /// When dev is silent, a stream the spec leaves to the child's inheritance is the null device.
+    ///
     /// # Errors
     ///
     /// Returns the error of opening a file or /dev/null for a stream.
@@ -167,13 +169,16 @@ impl Spec {
             Input::Null => Stdio::null(),
             Input::Pipe => Stdio::piped(),
         });
+        let silent = log::silent();
         let stdout = match &self.stdout {
+            Sink::Inherit if silent && out.is_none() => Some(open_null()?),
             Sink::Inherit => out.map(Owned::from),
             Sink::Null => Some(open_null()?),
             Sink::Append(path) => Some(open_append(path)?),
             Sink::Merge => None,
         };
         let stderr = match &self.stderr {
+            Sink::Inherit if silent => Some(open_null()?),
             Sink::Inherit => None,
             Sink::Null => Some(open_null()?),
             Sink::Append(path) => Some(open_append(path)?),

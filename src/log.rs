@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Mutex, PoisonError};
@@ -18,6 +19,12 @@ pub const NATIVE_CALL_VERBOSITY: u8 = 3;
 /// Verbosity from which calls between Luau modules are traced, `-vvvv`.
 pub const MODULE_CALL_VERBOSITY: u8 = 4;
 
+/// How many `-q` levels ask for silence, as `-qq`, a second `-q` or `--silent` do.
+const SILENT_QUIETS: usize = 2;
+
+/// How many lines `-q` holds back for a failure, the newest ones.
+pub const HELD_LINES: usize = 40;
+
 /// Values of `VERBOSE` that turn verbosity off.
 const QUIET_VALUES: [&str; 3] = ["", "no", "false"];
 
@@ -26,6 +33,12 @@ static VERBOSITY: AtomicU8 = AtomicU8::new(0);
 
 /// Whether `-q` asked for errors only.
 static QUIET: AtomicBool = AtomicBool::new(false);
+
+/// Whether `-qq` or `--silent` asked for no byte on either stream.
+static SILENT: AtomicBool = AtomicBool::new(false);
+
+/// The lines `-q` hid, kept for a failure that wrote no error line.
+static HELD: Mutex<Held> = Mutex::new(Held::EMPTY);
 
 /// The verbosity words dev was started with, kept so a command can take some back.
 static WORDS: Mutex<LogWords> = Mutex::new(LogWords::EMPTY);
@@ -72,20 +85,106 @@ impl LogLevel {
     }
 }
 
-/// The verbosity of a run and whether only errors are shown.
+/// The verbosity of a run, whether only errors are shown and whether nothing is.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Verbosity {
-    /// From 0 to [`MAX_VERBOSITY`].
+    /// From 0 to [`MAX_VERBOSITY`], and 0 when silent.
     pub level: u8,
-    /// Whether `-q` asked for errors only.
+    /// Whether `-q` asked for errors only, which silence implies.
     pub quiet: bool,
+    /// Whether `-qq` or `--silent` asked for no byte on either stream.
+    pub silent: bool,
 }
 
 impl Verbosity {
-    /// Returns the verbosity of `level` and `quiet`.
+    /// Returns the verbosity of `level` and `quiet`, which is never silent.
     #[must_use]
     pub const fn new(level: u8, quiet: bool) -> Self {
-        Self { level, quiet }
+        Self {
+            level,
+            quiet,
+            silent: false,
+        }
+    }
+
+    /// Returns the verbosity that writes nothing.
+    #[must_use]
+    pub const fn silent() -> Self {
+        Self {
+            level: 0,
+            quiet: true,
+            silent: true,
+        }
+    }
+}
+
+/// What one verbosity word asks for.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct WordEffect {
+    /// How many levels of `-v` it adds.
+    pub verbose: usize,
+    /// How many levels of `-q` it adds, where two or more ask for silence.
+    pub quiet: usize,
+}
+
+impl WordEffect {
+    /// A word that adds `verbose` levels of `-v`.
+    #[must_use]
+    const fn verbose(verbose: usize) -> Self {
+        Self { verbose, quiet: 0 }
+    }
+
+    /// A word that adds `quiet` levels of `-q`.
+    #[must_use]
+    const fn quiet(quiet: usize) -> Self {
+        Self { verbose: 0, quiet }
+    }
+}
+
+/// The lines `-q` hid, the newest [`HELD_LINES`] of them, and whether an error line was written.
+struct Held {
+    /// The newest hidden lines, oldest first, each with its newline.
+    lines: VecDeque<String>,
+    /// How many older hidden lines fell off the front.
+    dropped: usize,
+    /// Whether an error line was written, which a failure then needs no replay for.
+    errored: bool,
+}
+
+impl Held {
+    /// Nothing held.
+    const EMPTY: Self = Self {
+        lines: VecDeque::new(),
+        dropped: 0,
+        errored: false,
+    };
+
+    /// Keeps `line`, dropping the oldest held line when [`HELD_LINES`] are held already.
+    fn hold(&mut self, line: String) {
+        if self.lines.len() == HELD_LINES {
+            self.lines.pop_front();
+            self.dropped += 1;
+        }
+        self.lines.push_back(line);
+    }
+
+    /// Empties the hold and returns what a failure that wrote no error line prints: one line
+    /// counting the dropped ones when any fell off, then the held lines.
+    fn replay(&mut self) -> Option<String> {
+        let lines = std::mem::take(&mut self.lines);
+        let dropped = std::mem::take(&mut self.dropped);
+        if self.errored || lines.is_empty() {
+            return None;
+        }
+        let mut text = String::new();
+        if dropped > 0 {
+            let noun = if dropped == 1 { "line" } else { "lines" };
+            text.push_str(&format!(
+                "Dev dropped {dropped} older {noun} that -q held back.\n"
+            ));
+        }
+        text.extend(lines);
+        Some(text)
     }
 }
 
@@ -109,33 +208,45 @@ impl LogWords {
     };
 }
 
-/// Returns the verbosity a word adds and whether it asks for quiet, or `None` for any other word.
+/// Returns what a word asks for, or `None` for any other word.
 ///
-/// `-v`, `-vv` and longer runs add one per `v`, `--verbose` adds one, and `-q` or `--quiet` asks
-/// for quiet.
+/// `-v`, `-vv` and longer runs add one level of verbosity per `v`, and `--verbose` adds one. `-q`
+/// and `--quiet` add one level of quiet, `-qq` and longer runs add one per `q`, and `--silent`
+/// adds two. Two levels of quiet are silence.
 #[must_use]
-pub fn word_effect(word: &str) -> Option<(usize, bool)> {
+pub fn word_effect(word: &str) -> Option<WordEffect> {
     match word {
-        "--verbose" => return Some((1, false)),
-        "-q" | "--quiet" => return Some((0, true)),
+        "--verbose" => return Some(WordEffect::verbose(1)),
+        "--quiet" => return Some(WordEffect::quiet(1)),
+        "--silent" => return Some(WordEffect::quiet(SILENT_QUIETS)),
         _ => {}
     }
     let letters = word.strip_prefix('-')?;
-    let all_v = !letters.is_empty() && letters.bytes().all(|byte| byte == b'v');
-    all_v.then_some((letters.len(), false))
+    let run_of = |letter: u8| !letters.is_empty() && letters.bytes().all(|byte| byte == letter);
+    if run_of(b'v') {
+        Some(WordEffect::verbose(letters.len()))
+    } else if run_of(b'q') {
+        Some(WordEffect::quiet(letters.len()))
+    } else {
+        None
+    }
 }
 
-/// Returns the verbosity and quiet that `words` ask for.
+/// Returns the verbosity, quiet and silence that `words` ask for.
 ///
 /// With no `-v` or `-q` word the verbosity is the `VERBOSE` value: a number, 1 for any other text,
-/// 0 for empty, `no` or `false`. Both are capped at [`MAX_VERBOSITY`].
+/// 0 for empty, `no` or `false`. Both are capped at [`MAX_VERBOSITY`]. Silence wins over both.
 #[must_use]
 pub fn verbosity_of<'a>(words: impl IntoIterator<Item = &'a str>, env: Option<&str>) -> Verbosity {
-    let (mut count, mut quiet) = (0_usize, false);
-    for (more, asks_quiet) in words.into_iter().filter_map(word_effect) {
-        count = count.saturating_add(more);
-        quiet |= asks_quiet;
+    let (mut count, mut quiets) = (0_usize, 0_usize);
+    for effect in words.into_iter().filter_map(word_effect) {
+        count = count.saturating_add(effect.verbose);
+        quiets = quiets.saturating_add(effect.quiet);
     }
+    if quiets >= SILENT_QUIETS {
+        return Verbosity::silent();
+    }
+    let quiet = quiets > 0;
     let level = match (count, env) {
         (0, _) if quiet => 0,
         (0, None) => 0,
@@ -181,10 +292,18 @@ fn take_effect(words: &LogWords, retaken: &[usize]) -> Verbosity {
     verbosity
 }
 
-/// Sets the verbosity, capped at [`MAX_VERBOSITY`], and whether only errors are shown.
+/// Sets the verbosity, capped at [`MAX_VERBOSITY`], whether only errors are shown and whether
+/// nothing is.
 pub fn set_verbosity(verbosity: Verbosity) {
     VERBOSITY.store(verbosity.level.min(MAX_VERBOSITY), Ordering::Relaxed);
     QUIET.store(verbosity.quiet, Ordering::Relaxed);
+    SILENT.store(verbosity.silent, Ordering::Relaxed);
+}
+
+/// Returns whether `-qq` or `--silent` asked for no byte on either stream.
+#[must_use]
+pub fn silent() -> bool {
+    SILENT.load(Ordering::Relaxed)
 }
 
 /// Returns the verbosity, from 0 to [`MAX_VERBOSITY`].
@@ -205,16 +324,55 @@ pub fn threshold() -> LogLevel {
     }
 }
 
-/// Returns whether a line of `level` is shown.
+/// Returns whether a line of `level` is shown, which nothing is when silent.
 #[must_use]
 pub fn enabled(level: LogLevel) -> bool {
-    level.rank() <= threshold().rank()
+    !silent() && level.rank() <= threshold().rank()
 }
 
 /// Writes `message` to stderr with the level's prefix when `level` is shown.
 pub fn write(level: LogLevel, message: &str) {
+    emit(level, format!("{}{message}\n", level.prefix()));
+}
+
+/// Writes `message` to stderr as it is when `level` is shown, with no prefix.
+///
+/// Under `-q` an info or warning line is held for [`replay_held`] instead of lost.
+pub fn line(level: LogLevel, message: &str) {
+    emit(level, format!("{message}\n"));
+}
+
+/// Shows `text` when `level` is shown, notes an error, and holds a line `-q` hid.
+fn emit(level: LogLevel, text: String) {
+    if silent() {
+        return;
+    }
+    let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+    if level == LogLevel::Error {
+        held.errored = true;
+    }
     if enabled(level) {
-        write_err(format!("{}{message}\n", level.prefix()).as_bytes());
+        drop(held);
+        write_err(text.as_bytes());
+    } else if QUIET.load(Ordering::Relaxed) && matches!(level, LogLevel::Info | LogLevel::Warn) {
+        held.hold(text);
+    }
+}
+
+/// Notes that an error line was written another way, so a failure needs no replay.
+pub fn mark_error() {
+    HELD.lock().unwrap_or_else(PoisonError::into_inner).errored = true;
+}
+
+/// Prints the lines `-q` held back when dev ends with a non-zero `code` and wrote no error line.
+///
+/// It prints one line first that counts the older lines dropped, when any were.
+pub fn replay_held(code: i32) {
+    let text = HELD.lock().unwrap_or_else(PoisonError::into_inner).replay();
+    if code != 0
+        && let Some(text) = text
+    {
+        write_err(text.as_bytes());
     }
 }
 
@@ -290,12 +448,15 @@ mod tests {
 
     #[test]
     fn word_effect_should_read_each_verbosity_word() {
-        assert_eq!(word_effect("-v"), Some((1, false)));
-        assert_eq!(word_effect("-vvv"), Some((3, false)));
-        assert_eq!(word_effect("--verbose"), Some((1, false)));
-        assert_eq!(word_effect("-q"), Some((0, true)));
-        assert_eq!(word_effect("--quiet"), Some((0, true)));
+        assert_eq!(word_effect("-v"), Some(WordEffect::verbose(1)));
+        assert_eq!(word_effect("-vvv"), Some(WordEffect::verbose(3)));
+        assert_eq!(word_effect("--verbose"), Some(WordEffect::verbose(1)));
+        assert_eq!(word_effect("-q"), Some(WordEffect::quiet(1)));
+        assert_eq!(word_effect("--quiet"), Some(WordEffect::quiet(1)));
+        assert_eq!(word_effect("-qq"), Some(WordEffect::quiet(2)));
+        assert_eq!(word_effect("--silent"), Some(WordEffect::quiet(2)));
         assert_eq!(word_effect("-vq"), None);
+        assert_eq!(word_effect("-qv"), None);
         assert_eq!(word_effect("-"), None);
         assert_eq!(word_effect("v"), None);
     }
@@ -309,6 +470,23 @@ mod tests {
         );
         assert_eq!(verbosity_of(["-q"], Some("2")), Verbosity::new(0, true));
         assert_eq!(verbosity_of(["-v"], Some("4")), Verbosity::new(1, false));
+        for words in [
+            vec!["-qq"],
+            vec!["-q", "-q"],
+            vec!["--silent"],
+            vec!["-q", "--quiet"],
+        ] {
+            assert_eq!(
+                verbosity_of(words.iter().copied(), None),
+                Verbosity::silent(),
+                "{words:?}"
+            );
+        }
+        assert_eq!(
+            verbosity_of(["-vvv", "--silent"], Some("4")),
+            Verbosity::silent()
+        );
+        assert_eq!(verbosity_of(["-q"], None), Verbosity::new(0, true));
         assert_eq!(verbosity_of([], Some("3")), Verbosity::new(3, false));
         assert_eq!(
             verbosity_of([], Some("99999999999999999999999")),
@@ -367,5 +545,46 @@ mod tests {
             assert!(pair[0].rank() < pair[1].rank());
         }
         assert!(LogLevel::Debug.rank() < LogLevel::Trace.rank());
+    }
+
+    #[test]
+    fn held_should_keep_the_newest_lines_and_count_the_older_ones_dropped() {
+        let mut held = Held::EMPTY;
+        for number in 1..=HELD_LINES + 5 {
+            held.hold(format!("line {number}\n"));
+        }
+        let text = held.replay().expect("a replay");
+        let mut lines = text.lines();
+        assert_eq!(
+            lines.next(),
+            Some("Dev dropped 5 older lines that -q held back.")
+        );
+        assert_eq!(lines.next(), Some("line 6"));
+        assert_eq!(lines.last(), Some("line 45"));
+        assert_eq!(text.lines().count(), HELD_LINES + 1);
+        assert!(held.replay().is_none());
+    }
+
+    #[test]
+    fn held_should_say_nothing_of_drops_when_none_fell_off_and_name_one_in_the_singular() {
+        let mut held = Held::EMPTY;
+        held.hold("a\n".to_owned());
+        assert_eq!(held.replay().as_deref(), Some("a\n"));
+        for number in 0..=HELD_LINES {
+            held.hold(format!("{number}\n"));
+        }
+        let text = held.replay().expect("a replay");
+        assert!(
+            text.starts_with("Dev dropped 1 older line that -q held back.\n1\n"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn held_should_replay_nothing_once_an_error_line_was_written() {
+        let mut held = Held::EMPTY;
+        held.hold("a\n".to_owned());
+        held.errored = true;
+        assert!(held.replay().is_none());
     }
 }

@@ -103,6 +103,153 @@ test("a word that is not a global flag before the command is a usage error", fun
     fs.remove(root, { recursive = true })
 end)
 
+local function command_file(body)
+    return table.concat({
+        'local command = require("@dev/command")',
+        'local os = require("@dev/os")',
+        'return command({ summary = "Probe", run = function(_opts, _args, ctx)',
+        body,
+        "end })",
+        "",
+    }, "\n")
+end
+
+---The commands that each speak at one level, one file apiece.
+local VOICES = {
+    ["dies.luau"] = command_file(table.concat({
+        'command.note("hidden")',
+        'command.die("fatal")',
+    }, "\n")),
+    ["misuse.luau"] = command_file(table.concat({
+        'command.note("hidden")',
+        'command.usage_error(ctx, "bad words")',
+    }, "\n")),
+    ["chatty.luau"] = command_file(table.concat({
+        'command.note("n1")',
+        'command.warn("w1")',
+        'command.say("out")',
+    }, "\n")),
+    ["refuse.luau"] = command_file(table.concat({
+        'command.note("held a")',
+        'command.warn("held b")',
+        "return 1",
+    }, "\n")),
+    ["fail.luau"] = command_file(table.concat({
+        'command.note("hidden")',
+        'command.error("boom")',
+        "return 1",
+    }, "\n")),
+    ["flood.luau"] = command_file(table.concat({
+        "for number = 1, 45 do",
+        '    command.note("n" .. number)',
+        "end",
+        "return 1",
+    }, "\n")),
+    ["child.luau"] = command_file(table.concat({
+        'command.say("out")',
+        'os.run({ "sh", "-c", "echo childout; echo childerr >&2" })',
+    }, "\n")),
+}
+
+local function voices(words, env, root)
+    local own = root or project(VOICES)
+    local out, code, err = support.dev(own, words, { split = true, env = env })
+    if not root then
+        fs.remove(own, { recursive = true })
+    end
+    return out, code, err
+end
+
+test("quiet hides every note of a command that succeeds", function()
+    -- Run a command that notes, warns and says under -q
+    local out, code, err = voices({ "-q", "chatty" })
+    eq({ out, code, err }, { "out\n", 0, "" })
+
+    -- Check the default level shows the same notes
+    out, code, err = voices({ "chatty" })
+    eq({ out, code, err }, { "out\n", 0, "n1\nw1\n" })
+end)
+
+test("quiet prints the held lines only when a failure wrote no error", function()
+    -- Fail with notes and no error line
+    local out, code, err = voices({ "-q", "refuse" })
+    eq({ out, code, err }, { "", 1, "held a\nheld b\n" })
+
+    -- Fail after an error line, which prints alone
+    out, code, err = voices({ "-q", "fail" })
+    eq({ out, code, err }, { "", 1, "boom\n" })
+
+    -- Fail after more notes than dev holds, so it counts the older ones dropped
+    out, code, err = voices({ "-q", "flood" })
+    eq(code, 1)
+    local lines = {}
+    for line in err:gmatch("[^\n]+") do
+        lines[#lines + 1] = line
+    end
+    eq(#lines, 41)
+    eq(lines[1], "Dev dropped 5 older lines that -q held back.")
+    eq(lines[2], "n6")
+    eq(lines[41], "n45")
+end)
+
+test("quiet shows the error line of die and usage_error and holds the notes", function()
+    -- Die after a note
+    local out, code, err = voices({ "-q", "dies" })
+    eq({ out, code, err }, { "", 1, "fatal\n" })
+
+    -- Misuse after a note
+    out, code, err = voices({ "-q", "misuse" })
+    eq({ out, code, err }, { "", 2, "dev misuse: bad words\nusage: dev misuse\n" })
+end)
+
+test("silent writes no byte on either stream and keeps the exit code", function()
+    -- Check the default level writes on both streams
+    local root = project(VOICES)
+    local out, _, err = voices({ "child" }, nil, root)
+    eq({ out, err }, { "out\nchildout\n", "childerr\n" })
+
+    -- Run each command under every spelling of silence, over -v and VERBOSE
+    local spellings = {
+        { "-qq" },
+        { "-q", "-q" },
+        { "--silent" },
+        { "-vvvv", "--silent" },
+        { "-qq", "-vvvv" },
+    }
+    local expected = { chatty = 0, refuse = 1, fail = 1, child = 0, help = 0 }
+    for _, words in ipairs(spellings) do
+        for name, want in pairs(expected) do
+            local argv = { table.unpack(words) }
+            argv[#argv + 1] = name
+            local seen_out, code, seen_err = voices(argv, { VERBOSE = "4" }, root)
+            eq({ name, seen_out, code, seen_err }, { name, "", want, "" })
+        end
+    end
+
+    -- Remove the project
+    fs.remove(root, { recursive = true })
+end)
+
+test("standard output holds the same bytes from q to four v", function()
+    -- Run a command that says one line at each verbosity
+    for _, words in ipairs({ { "-q" }, {}, { "-v" }, { "-vv" }, { "-vvv" }, { "-vvvv" } }) do
+        local argv = { table.unpack(words) }
+        argv[#argv + 1] = "chatty"
+        local out, code = voices(argv)
+        eq({ table.concat(words, " "), out, code }, { table.concat(words, " "), "out\n", 0 })
+    end
+end)
+
+test("the help table lists q quiet qq and silent", function()
+    -- Read the global flags table of a help page
+    local out = voices({ "help", "help" })
+
+    -- Find each flag as a row of its own
+    for _, flag in ipairs({ "-q", "--quiet", "-qq", "--silent" }) do
+        ok(out:find("\n  " .. flag:gsub("%p", "%%%0") .. " +%S"), `{flag}\n{out}`)
+    end
+end)
+
 local function escaped(flag)
     return (flag:gsub("%p", "%%%0"))
 end
