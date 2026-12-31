@@ -935,8 +935,16 @@ function M.ship(backend: core.Backend, opts: command.Opts, raw: Raw, run: move.R
         backend,
         { rev = shape.text(opts.rev), command = raw.passthrough or {}, repo = repo },
         {
-            move_card = function(home: core.Backend, words: { string }): Result
-                return move.move_card(home, words, nil)
+            move_card = function(
+                home: core.Backend,
+                words: { string },
+                uncovered: guards.Uncovered?
+            ): Result
+                return move.move_card(
+                    home,
+                    words,
+                    if uncovered then { uncovered = uncovered } else nil
+                )
             end,
             outcome = function(home: core.Backend, argv: { string }): Result
                 return run("outcome", argv, home)

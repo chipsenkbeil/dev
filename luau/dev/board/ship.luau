@@ -41,9 +41,15 @@ type Pin = {
     commit: string,
 }
 
+export type MoveCard = (
+    backend: core.Backend,
+    args: { string },
+    uncovered: guards.Uncovered?
+) -> guards.Result
+
 export type Deps = {
-    ---moves a card
-    move_card: Handler,
+    ---moves a card, against a given trunk read when one is passed
+    move_card: MoveCard,
     ---edits outcomes
     outcome: Handler,
     ---counts a noun
@@ -318,6 +324,7 @@ local function ship_batch(
     local reopened: { string } = {}
     local ok = true
     local landed_commits: { string } = {}
+    local uncovered = trigger.reader()
     for _, card in ipairs(cards) do
         local short = card.id:sub(1, core.MIN_PREFIX)
         local reason, landed, reverted = Ship.reason(backend, card, commit, name)
@@ -325,7 +332,7 @@ local function ship_batch(
             landed_commits[#landed_commits + 1] = landed
         end
         if not reason and not reverted and stages.gate and card.column == stages.gate then
-            reason = guards.gate_reason(assert(backend.root), repo, landed)
+            reason = guards.gate_reason(assert(backend.root), repo, landed, uncovered)
         end
         if reason then
             kept[#kept + 1] = "  " .. short .. " " .. card.name .. ": " .. reason
@@ -338,7 +345,7 @@ local function ship_batch(
                 reopened[#reopened + 1] = "  " .. short .. " " .. card.name
             end
         else
-            local result = deps.move_card(backend, { card.id, stages:done_column() })
+            local result = deps.move_card(backend, { card.id, stages:done_column() }, uncovered)
             local moved_ok = result ~= nil and not result.code
             local noted: boolean?, why: string? = moved_ok, nil
             if moved_ok then

@@ -371,6 +371,7 @@ if os.which("jj") then
         local body = table.concat({
             "#!/bin/sh",
             [[[ "$*" != "--json --version" ] || { echo '{"protocol":132}'; exit 0; }]],
+            'echo "$*" >> "$CI_DIR/calls"',
             '[ ! -e "$CI_DIR/down" ] || exit 1',
             'case "$*" in',
             '*"run --list"*)',
@@ -983,6 +984,117 @@ if os.which("jj") then
         eq(code, 0, out)
         eq((state(home, id)), support.COLUMN_NAME.RELEASE)
         ok(out:find("The ci runs could not be read, so its trunk runs are unknown.", 1, true), out)
+    end)
+
+    ---Count the stub ci calls whose arguments hold a text.
+    ---@param ci the variables `trigger_ci` returned
+    ---@param needle the text the call's arguments must hold
+    ---@return count the calls so far
+    local function ci_calls(ci, needle)
+        local count = 0
+        for line in (fs.read(`{ci.CI_DIR}/calls`) or ""):gmatch("[^\n]+") do
+            if line:find(needle, 1, true) then
+                count += 1
+            end
+        end
+        return count
+    end
+
+    test("ship reads the trunk runs once for the gate and moves two covered gate cards", function()
+        -- Land two ticked cards at the base and pass a run of it
+        local root, home = project(PASSING_RELEASE)
+        must(dev(root, home, { "board", "init" }))
+        support.flag_gate(support.board_file(home, BOARD), support.COLUMN_NAME.RELEASE)
+        local base = trunk_commit(root)
+        local first = release_card(root, home, "First", { "It works" })
+        tick(root, home, first)
+        local second = release_card(root, home, "Second", { "It works" })
+        tick(root, home, second)
+        local ci = trigger_ci(root, {
+            { name = "trunk", runs = { { run = "r1", commit = base, status = "passed" } } },
+        })
+
+        -- Ship the board
+        local out, code = dev(root, home, { "board", "ship" }, ci)
+
+        -- Expect both cards to move, with one pipeline listing and one run read each for the
+        -- trigger check and the gate
+        eq(code, 0, out)
+        eq((state(home, first)), support.COLUMN_NAME.DONE)
+        eq((state(home, second)), support.COLUMN_NAME.DONE)
+        eq(ci_calls(ci, " run --list"), 2)
+        eq(ci_calls(ci, " ps -a "), 2)
+    end)
+
+    test("ship tries the gate read once when ci is down and keeps two gate cards", function()
+        -- Land two ticked cards at the base and make the stub ci fail
+        local root, home = project(PASSING_RELEASE)
+        must(dev(root, home, { "board", "init" }))
+        support.flag_gate(support.board_file(home, BOARD), support.COLUMN_NAME.RELEASE)
+        local base = trunk_commit(root)
+        local first = release_card(root, home, "First", { "It works" })
+        tick(root, home, first)
+        local second = release_card(root, home, "Second", { "It works" })
+        tick(root, home, second)
+        local ci = trigger_ci(root, {
+            { name = "trunk", runs = { { run = "r1", commit = base, status = "passed" } } },
+        })
+        assert(fs.write(`{ci.CI_DIR}/down`, ""))
+
+        -- Ship the board
+        local out, code = dev(root, home, { "board", "ship" }, ci)
+
+        -- Expect both cards to stay with the ci reason, and one failed listing each for the
+        -- trigger check and the gate
+        eq(code, 0, out)
+        eq((state(home, first)), support.COLUMN_NAME.RELEASE)
+        eq((state(home, second)), support.COLUMN_NAME.RELEASE)
+        eq(select(2, out:gsub("The ci runs could not be read", "")), 2)
+        eq(ci_calls(ci, " run --list"), 2)
+        eq(ci_calls(ci, " ps -a "), 0)
+    end)
+
+    test("ship judges each gate card by its own commit against one read", function()
+        -- Land one card at the base and one later, and pass a run of the base only
+        local root, home = project(PASSING_RELEASE)
+        must(dev(root, home, { "board", "init" }))
+        support.flag_gate(support.board_file(home, BOARD), support.COLUMN_NAME.RELEASE)
+        local base = trunk_commit(root)
+        local covered = release_card(root, home, "Covered", { "It works" })
+        tick(root, home, covered)
+        push_commit(root, "later")
+        local waiting = release_card(root, home, "Waiting", { "It works" })
+        tick(root, home, waiting)
+        local ci = trigger_ci(root, {
+            { name = "trunk", runs = { { run = "r1", commit = base, status = "passed" } } },
+        })
+
+        -- Ship the board
+        local out, code = dev(root, home, { "board", "ship" }, ci)
+
+        -- Expect the covered card to move, the other to stay, and one read for the trigger check
+        -- and one for the gate
+        eq(code, 0, out)
+        eq((state(home, covered)), support.COLUMN_NAME.DONE)
+        eq((state(home, waiting)), support.COLUMN_NAME.RELEASE)
+        eq(ci_calls(ci, " run --list"), 2)
+        eq(ci_calls(ci, " ps -a "), 2)
+    end)
+
+    test("a lone move to Done reads the trunk runs itself", function()
+        -- Land a ticked gate card at the base and pass a run of it
+        local root, home, id, ci = gated_card(function(base: string)
+            return { { run = "r1", commit = base, status = "passed" } }
+        end)
+
+        -- Move the card
+        local out, code = dev(root, home, { "board", "move", id, "done" }, ci)
+
+        -- Expect the card to move after one pipeline listing and one run read
+        eq(code, 0, out)
+        eq((state(home, id)), support.COLUMN_NAME.DONE)
+        eq(ci_calls(ci, " run --list"), 1)
+        eq(ci_calls(ci, " ps -a "), 1)
     end)
 
     local function push_file(root, path, text)

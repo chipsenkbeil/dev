@@ -668,6 +668,80 @@ function M.newest_at(
     return readings, true, skipped, from_trunk
 end
 
+---The recent runs of one pipeline that runs on a trunk move.
+export type TrunkRuns = {
+    ---the pipeline's name
+    pipeline: string,
+    ---its runs, newest first
+    runs: { Run },
+}
+
+---Read the recent runs of every pipeline that runs on a trunk move.
+---
+---Only the `trunk` trigger counts, never `nightly`. A machine without the runner reads as ci that
+---cannot be reached.
+---@param root the project root
+---@param repo the repo name ci knows the runs by
+---@return pipelines each trunk pipeline with its runs, in name order
+---@return readable false when ci could not be reached or its output not read
+function M.trunk_runs(root: string, repo: string): ({ TrunkRuns }, boolean)
+    -- Stop when ci is not installed
+    if not os.which(CI_COMMAND) then
+        return {}, false
+    end
+
+    -- List the pipelines that run on a trunk move
+    local docs, readable = listed(root)
+    if not readable then
+        return {}, false
+    end
+    local names: { string } = {}
+    for _, doc in ipairs(docs) do
+        if triggers(doc, "trunk") then
+            names[#names + 1] = doc.name
+        end
+    end
+    table.sort(names)
+
+    -- Read each pipeline's runs
+    local pipelines: { TrunkRuns } = {}
+    for _, pipeline in ipairs(names) do
+        local runs, read = runs_of(root, repo, pipeline)
+        if not read then
+            return {}, false
+        end
+        pipelines[#pipelines + 1] = { pipeline = pipeline, runs = runs }
+    end
+    return pipelines, true
+end
+
+---Name each trunk pipeline whose runs hold no passed run that holds a commit.
+---
+---A run counts when it passed and its commit holds the given one, so a green run of a later trunk
+---commit covers it. A repo with no trunk pipeline has nothing to wait for.
+---@param root the project root
+---@param pipelines the runs `trunk_runs` read
+---@param commit the landed commit the runs must hold
+---@param holds reads the ancestry, `land.holds` when nil
+---@return waiting the pipelines with no green run that holds the commit, in name order
+function M.judge(root: string, pipelines: { TrunkRuns }, commit: string, holds: Holds?): { string }
+    local ancestor = holds or land.holds
+    local waiting: { string } = {}
+    for _, entry in ipairs(pipelines) do
+        local covered = false
+        for _, run in ipairs(entry.runs) do
+            if run.status == M.PASSED and ancestor(root, commit, run.commit) then
+                covered = true
+                break
+            end
+        end
+        if not covered then
+            waiting[#waiting + 1] = entry.pipeline
+        end
+    end
+    return waiting
+end
+
 ---Name each pipeline that runs on a trunk move and has no green run holding a commit.
 ---
 ---A run counts when it passed and its commit holds the given one, so a green run of a later trunk
@@ -686,44 +760,34 @@ function M.uncovered(
     commit: string,
     holds: Holds?
 ): ({ string }, boolean)
-    -- Stop when ci is not installed
-    local ancestor = holds or land.holds
-    if not os.which(CI_COMMAND) then
-        return {}, false
-    end
-
-    -- List the pipelines that run on a trunk move
-    local docs, readable = listed(root)
+    local pipelines, readable = M.trunk_runs(root, repo)
     if not readable then
         return {}, false
     end
-    local names: { string } = {}
-    for _, doc in ipairs(docs) do
-        if triggers(doc, "trunk") then
-            names[#names + 1] = doc.name
-        end
-    end
-    table.sort(names)
+    return M.judge(root, pipelines, commit, holds), true
+end
 
-    -- Keep each pipeline whose runs hold no passed run that holds the commit
-    local waiting: { string } = {}
-    for _, pipeline in ipairs(names) do
-        local runs, read = runs_of(root, repo, pipeline)
-        if not read then
+---Make a reader of the uncovered trunk pipelines that reads ci on its first call only.
+---
+---Every later call judges its commit against the first call's read, an unreadable read included.
+---@param holds reads the ancestry, `land.holds` when nil
+---@return reader a function with the shape of `uncovered` that reuses one read
+function M.reader(
+    holds: Holds?
+): (root: string, repo: string, commit: string) -> ({ string }, boolean)
+    local read: { TrunkRuns } = {}
+    local readable = false
+    local done = false
+    return function(root: string, repo: string, commit: string): ({ string }, boolean)
+        if not done then
+            read, readable = M.trunk_runs(root, repo)
+            done = true
+        end
+        if not readable then
             return {}, false
         end
-        local covered = false
-        for _, run in ipairs(runs) do
-            if run.status == M.PASSED and ancestor(root, commit, run.commit) then
-                covered = true
-                break
-            end
-        end
-        if not covered then
-            waiting[#waiting + 1] = pipeline
-        end
+        return M.judge(root, read, commit, holds), true
     end
-    return waiting, true
 end
 
 return M

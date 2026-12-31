@@ -992,6 +992,12 @@ Every card in every column is fair game for an agent unless it is labelled
   - `dev board move CARD done` and `dev board ship` both apply that rule. The
     move refuses and names the pipeline with no green run, and ship keeps the
     card in the column, on its stay lines, and moves the rest of the batch.
+  - `dev board ship` reads the trunk runs once and judges each card of the
+    flagged column, and its move to Done, against that read. A green run that
+    holds a landed commit stays green, so the reuse moves no card a second read
+    would keep. Only a second failure could differ: ci unreadable at the move,
+    or the covering run falling out of the newest runs ci lists. A lone
+    `dev board move CARD done` reads ci itself.
   - A card with no landed commit in its notes, and a ci that cannot be read,
     keep the card too. The reason names the landed commit or ci, and the card
     can still move later. dev reads the local repo, so fetch trunk first
