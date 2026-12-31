@@ -47,6 +47,7 @@ This folder is no help topic. The pages of `docs/` are what `dev help` shows.
 | `tests guard`, `prose check`, `audit`, `skills lint`, `skills claims`, `roles --check` | words of `dev lint` (see Lint and test). No `scan` group |
 | `pull` `push` `follow` `abandon` `branch` `tag` `ws` | under `dev vcs`. `ws` has no short form at the top |
 | `land` | `dev board land` for carded work, `dev vcs land` for a repository with no board. No `land` at the top |
+| `backup` (new) | `dev vcs backup new`, `ls` and `restore`, which copy every repository under the user's `[backup] roots`, whatever its source control |
 | `jj` | gone. A helper meant only for `jj` lives with the user's own dotfiles. A helper that applies to every source control becomes a `dev vcs` subcommand |
 | `ci` | gone. Use `ci` directly. Open: an agent allowed only `dev` then needs `ci logs` allowed, which is a change to the limits file and needs approval when it comes up |
 | `init` `sync` `tools` `embed` | under `dev project`, where `sync` becomes `update`. `tools` moves last, with 62 files naming it |

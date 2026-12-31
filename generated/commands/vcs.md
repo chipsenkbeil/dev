@@ -73,6 +73,104 @@ dev vcs push [flags] [remote...]
 
 - `[remote...]`: Remotes to push to (list)
 
+## dev vcs backup
+
+Copy the working repositories into dated git mirrors, list the copies and restore one
+
+### dev vcs backup ls
+
+List the finished backups, newest first
+
+**Usage**
+
+```
+dev vcs backup ls
+```
+
+Prints each finished copy as its stamp, a tab and the repositories it holds. 
+A `.partial` folder and a folder with no `manifest.json` are not finished and 
+are left out. `dev vcs backup new` makes a copy.
+
+### dev vcs backup new
+
+Copy the working repositories into one new dated backup
+
+**Usage**
+
+```
+dev vcs backup new
+```
+
+Makes a copy of every repository that sits directly under a folder of `[backup] roots` 
+in the user config. A folder with `.jj` or `.git` is a repository, and a secondary 
+jj workspace or a git worktree is skipped, and the copy of its main 
+checkout holds its store. `dir` names the folder that holds the copies, 
+`dev/backups` under the data folder by default, and `keep` is how many 
+finished copies stay, 7 by default. A 
+`[backup]` table in a project `.dev/config.toml` changes nothing.
+
+A copy holds:
+
+- A git mirror of each store, with every ref, so every commit that jj or git 
+still holds. jj keeps a `refs/jj/keep` ref for each commit, which includes the 
+working-copy commit of each workspace as jj last recorded it.
+- A `manifest.json` with the jj operation id, the working-copy commit of each 
+workspace, the remotes, and the ref counts of the store and of the mirror. For 
+git it holds the HEAD of each worktree and whether the worktree had changes.
+
+A copy leaves out:
+
+- Files that jj has not snapshotted or git has not committed, and ignored files.
+- The jj operation log, so `jj op restore OPID` on the live repository is the 
+way back to an older state, not a restore from a copy.
+- The other workspaces of a jj repository on restore.
+
+jj runs only with `--ignore-working-copy`, so a copy writes no jj operation. 
+The run fills `STAMP.partial`, checks that each mirror holds at least the refs 
+the store held and passes `git fsck --connectivity-only`, then renames the 
+folder to `STAMP` and removes the oldest finished copies beyond `keep`. A repository 
+that fails a step exits 1 and names it, removes the partial folder and prunes 
+nothing. The path of the new copy is printed.
+
+```
+dev vcs backup new
+```
+
+### dev vcs backup restore
+
+Rebuild one repository of a backup into a new folder
+
+**Usage**
+
+```
+dev vcs backup restore [flags] <repo> <dest>
+```
+
+**Flags**
+
+- `--from <string>`: Restore from this finished copy, by its stamp
+
+**Arguments**
+
+- `<repo>`: The repository's folder name (required)
+- `<dest>`: The new folder, which must not exist (required)
+
+Clones the mirror of `repo` from the newest finished copy that holds it, or from the 
+copy named by `--from`, into `dest`, and exits 1 when `dest` exists. The new 
+repository has the recorded remotes and the same bookmarks or branches. A jj 
+repository is colocated with its working copy on the recorded commit of the 
+`default` workspace, else the first workspace. A git repository has the recorded 
+HEAD checked out.
+
+A restore brings back no unsnapshotted or ignored file, no jj operation log and 
+no other workspace. To go back to an older state of a repository that still 
+exists, run `jj op restore OPID` there, with an operation id from `jj op log`. 
+`dev vcs backup ls` lists the copies.
+
+```
+dev vcs backup restore myrepo ~/restored/myrepo
+```
+
 ## dev vcs branch
 
 List, archive and prune branches by content

@@ -1120,6 +1120,43 @@ apart from its standard error, with the exit code and the standard error text.
 `vcs.first_line(text, fallback)` returns the first non-blank line of `text`, or
 of `fallback` when `text` has none, and nil when neither has one.
 
+### Backups
+
+`dev.cmd.backup` holds `vcs backup new`, `vcs backup ls` and
+`vcs backup restore REPO DEST`. The commands are machine-local, so `--remote`
+refuses them. The settings come from `config.user` alone, so a `[backup]` table
+in a project `.dev/config.toml` changes nothing: `roots` lists the folders whose
+direct subfolders holding `.jj` or `.git` are the repositories, `dir` is the
+folder that holds the copies (`dev/backups` under `dirs.data()` by default) and
+`keep` is how many finished copies stay (7 by default). A secondary jj
+workspace and a git worktree are no repository of their own: the copy of the
+main checkout holds their store. `new` with no `roots` exits 1.
+
+A copy is a folder named by the UTC stamp, in the form of the workspace trash
+stamp, `20261231T120000Z`. `new` fills `STAMP.partial`, and a folder is
+finished once `manifest.json` sits in it and the folder has lost `.partial`.
+For each repository it records, once per store:
+
+- For jj, the operation id of the head of the op log, the working-copy commit
+  of each workspace at that operation, and the remotes. jj runs only with
+  `--ignore-working-copy` or `--at-op`, so no operation is written to a source.
+- For git, HEAD and the branch of each worktree, whether it held changes, and
+  the remotes.
+
+It counts the refs of the store, runs `git clone --mirror --no-hardlinks` into
+`NAME.git`, and refuses the mirror when it holds fewer refs or fails
+`git fsck --connectivity-only`. jj keeps a `refs/jj/keep` ref for each commit,
+so the mirror holds every working-copy commit as jj last recorded it. A repo
+that fails exits 1 naming it, removes the partial folder and prunes nothing.
+A finished copy beyond `keep` is removed once every repository passed, and a
+`.partial` folder or one with no manifest stays.
+
+`restore` clones the mirror into `DEST/.git` for the recorded repository,
+replaces the mirror's origin with the recorded remotes, and then makes it a
+colocated jj repo with `jj edit` on the recorded commit of the `default`
+workspace, or a git checkout with HEAD put back. It leaves out the files jj or
+git had not recorded, the op log and the other workspaces.
+
 ### Project setup and configuration
 
 - `@dev/toml`: native, see above. `toml.set` adds a string, integer or list of

@@ -38,7 +38,14 @@ local LABEL: { [Backend]: string } = { jj = "jj", git = "Git" }
 local JJ: "jj" = "jj"
 local GIT: "git" = "git"
 
-local M = { JJ = JJ, GIT = GIT, LABEL = LABEL, Reason = Reason }
+local M = {
+    JJ = JJ,
+    GIT = GIT,
+    LABEL = LABEL,
+    Reason = Reason,
+    ---the name of the workspace `jj git init` makes
+    DEFAULT_WORKSPACE = "default",
+}
 
 local IGNORE_WORKING_COPY = "--ignore-working-copy"
 
