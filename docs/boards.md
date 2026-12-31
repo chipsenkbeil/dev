@@ -3597,6 +3597,9 @@ the lead.
 - A lead name has a role segment (the second) of `lead`, as in
   `proj/lead/CARD/1`, or holds no slash and stdin is a terminal.
   `token mint` reads the same helper.
+- A missing card or `--reason` exits 2 before any token is read, with the
+  usage line `usage: dev board delete --reason NAME <card>`. A blank `--reason`
+  still exits 2 with `Needs a card and --reason TEXT.`
 - A local board has no bin and exits 1.
 - Pomb's refusals print as they come. A `permission_denied` 403 names the
   permission and board, and `card_locked` says the card is locked.

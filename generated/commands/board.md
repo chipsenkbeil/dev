@@ -243,16 +243,16 @@ Move a card to Pomb's recycle bin with the lead token
 **Usage**
 
 ```
-dev board delete [flags] [card]
+dev board delete [flags] <card>
 ```
 
 **Flags**
 
-- `--reason <string>`: Why the card is deleted
+- `--reason <string>`: Why the card is deleted (required)
 
 **Arguments**
 
-- `[card]`: The card
+- `<card>`: The card (required)
 
 ## dev board detach
 

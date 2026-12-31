@@ -18,24 +18,47 @@ local dev = board_sandbox_support.dev
 local read = board_sandbox_support.read
 local BACKLOG_EXPORT = board_sandbox_support.BACKLOG_EXPORT
 
-test("delete needs a card and a reason", function()
+test("delete refuses a blank reason with no board call", function()
     -- Build a fake board
     local backend = fake(sample())
 
-    -- Delete with a card or a reason missing
-    for _, args in ipairs({
-        {},
-        { "cccccccc" },
-        { "cccccccc", "--reason", " " },
-        { "--reason", "x" },
-    }) do
-        local result = board.run("delete", args, backend)
-        eq(result.code, 2)
-        eq(result.message, "Needs a card and --reason TEXT.")
-    end
+    -- Delete with a blank reason, which the spec parser accepts
+    local result = board.run("delete", { "cccccccc", "--reason", " " }, backend)
+    eq(result.code, 2)
+    eq(result.message, "Needs a card and --reason TEXT.")
 
     -- Expect the board never called
     eq(backend.calls, {})
+end)
+
+test("delete with no reason or no card is a usage error before any token is read", function()
+    for _, case in ipairs({
+        {
+            args = { "board", "delete", "11111111-a" },
+            sentence = "The flag `--reason` is required.",
+        },
+        {
+            args = { "board", "delete", "--reason", "x" },
+            sentence = "The argument card is required.",
+        },
+    }) do
+        -- Delete as the lead with one of the two missing
+        local root, home = sandbox({ user = LEAD_USER })
+        local out, code = dev(root, home, case.args, { agent = LEAD })
+
+        -- Expect the parser sentence, then the usage line with both marked required
+        eq(code, 2, out)
+        eq(
+            out,
+            "dev board delete: "
+                .. case.sentence
+                .. "\nusage: dev board delete --reason NAME <card>\n"
+        )
+
+        -- Expect no token read and no request
+        eq(read(root, "calls"), "")
+        eq(requests(root), "")
+    end
 end)
 
 test("delete notes the reason, then moves the card to the bin with the lead token", function()

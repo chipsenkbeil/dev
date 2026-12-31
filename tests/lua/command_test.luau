@@ -42,6 +42,22 @@ test("say writes the message and a newline to standard output", function()
     eq(out, "dev sync: nothing to pull\n")
 end)
 
+test("usage_line prints a required flag bare and an optional flag in brackets", function()
+    -- Build the usage line of a spec with one flag of each kind and both argument kinds
+    local command = require("@dev/command")
+    local line = command.usage_line("demo run", {
+        flags = {
+            { name = "reason", kind = "string", required = true },
+            { name = "force", kind = "boolean" },
+            { name = "limit", kind = "integer", required = false },
+        },
+        args = { { name = "card", required = true }, { name = "extra" } },
+    })
+
+    -- Expect only the optional flags and the optional argument bracketed
+    eq(line, "usage: dev demo run --reason NAME [--force] [--limit N] <card> [extra]")
+end)
+
 test("calling dev.command checks the spec and names a wrong field", function()
     local out, code = eval("require('@dev/command')({ colour = 1, run = function() end })")
     ok(code ~= 0)

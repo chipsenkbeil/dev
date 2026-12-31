@@ -202,7 +202,7 @@ local PLACEHOLDERS: { [string]: string } = { string = "NAME", integer = "N", num
 ---Return the usage line of a command, drawn from its spec.
 ---@param name the command words joined by spaces
 ---@param cmd_spec the command's spec
----@return the usage line, `usage: dev NAME [--flag] [--flag VALUE] <arg> [arg...]`
+---@return the usage line, `usage: dev NAME [--flag] --required VALUE <arg> [arg...]`
 function M.usage_line(name: string, cmd_spec: Spec): string
     local parts = { "usage: dev " .. name }
     for _, flag in ipairs(cmd_spec.flags or {}) do
@@ -210,7 +210,7 @@ function M.usage_line(name: string, cmd_spec: Spec): string
         if flag.kind and flag.kind ~= "boolean" then
             label = label .. " " .. (PLACEHOLDERS[flag.kind] or flag.kind:upper())
         end
-        parts[#parts + 1] = "[" .. label .. "]"
+        parts[#parts + 1] = flag.required and label or "[" .. label .. "]"
     end
     for _, arg in ipairs(cmd_spec.args or {}) do
         local label = arg.name .. (arg.list and "..." or "")
