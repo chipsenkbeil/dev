@@ -5114,11 +5114,16 @@ lists each one that fails. A refusal can leave the change rebased onto trunk.
   gives and land applies. A review counts where land counts it: at the same
   commit or at an earlier one over an empty interdiff, whatever its verdict.
   Both read the same function, so the command and land never disagree. A
-  rebase or a description change keeps a review, and a whitespace or comment
-  change does not. A last `rounds: N of CAP` line gives the counted review
-  rounds against the cap, with the round cap refusal in place of `allowed`
-  once the card is past it, and a `lint:` line says whether a row that starts
-  with `dev --remote lint` passed in the newest check at the commit. With
+  recheck of the code or style seat counts only on top of a recorded
+  first-round review of that kind on the change, at any commit. A lone
+  recheck leaves the seat needed, and its `review:` field ends with `no
+  first-round review of the change`. A lone recheck of the test seat still
+  counts, as it does for land. A rebase or a description change keeps a
+  review, and a whitespace or comment change does not. A last `rounds: N of
+  CAP` line gives the counted review rounds against the cap, with the round
+  cap refusal in place of `allowed` once the card is past it, and a `lint:`
+  line says whether a row that starts with `dev --remote lint` passed in the
+  newest check at the commit. With
   `--seat KIND` (`code`, `style` or `test`) the command prints one line and
   answers by its exit code: 0 when a dispatch is allowed, 3 when the seat's
   newest review is `clean` and already counts or the card is past its round

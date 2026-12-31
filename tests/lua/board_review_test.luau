@@ -989,6 +989,84 @@ test("seat need and land agree on when a review counts", function()
     )
 end)
 
+test("seat need and land refuse a lone recheck with no first round review", function()
+    -- Record a clean recheck of code and no review of code
+    local root, home, head = git_root()
+    local id = card_in(root, home)
+    local out, code = review_commit(root, home, id, head, KIND.RECHECK, KIND.CODE, VERDICT.CLEAN)
+    eq(code, 0, out)
+
+    -- Expect land to miss the code review by name and the command to name the same gap
+    local state = assert(land.state(root))
+    local missing = land.missing_reviews(comment_list(home), state, root)
+    ok(missing[1] and missing[1]:find("No code review of", 1, true), missing[1])
+    out, code = need(root, home, id)
+    eq(code, 0, out)
+    ok(
+        out:find(
+            "code: required, review: clean at "
+                .. land.short(head)
+                .. ", does not count, no first-round review of the change, dispatch: allowed",
+            1,
+            true
+        ),
+        out
+    )
+    out, code = need(root, home, id, "--seat", KIND.CODE)
+    eq(code, 0, out)
+end)
+
+test("seat need and land count a recheck on top of an earlier first round review", function()
+    -- Review the commit, then change a file so the review no longer covers it
+    local root, home, head = git_root()
+    local id = card_in(root, home)
+    local out, code = review_commit(root, home, id, head, KIND.CODE, nil, VERDICT.CLEAN)
+    eq(code, 0, out)
+    local config = assert(fs.read(root .. "/.dev/config.toml"))
+    assert(fs.write(root .. "/.dev/config.toml", config .. "\n"))
+    git_in(root, "add", "-A")
+    git_in(root, "commit", "-q", "--amend", "-m", "base again")
+    local moved = head_of(root)
+
+    -- Recheck code at the new commit
+    out, code = review_commit(root, home, id, moved, KIND.RECHECK, KIND.CODE, VERDICT.CLEAN)
+    eq(code, 0, out)
+
+    -- Expect land to miss no code review and the command to count the recheck
+    local state = assert(land.state(root))
+    local missing = land.missing_reviews(comment_list(home), state, root)
+    eq(#missing, 1)
+    ok(missing[1]:find("No style review of", 1, true), missing[1])
+    out, code = need(root, home, id)
+    eq(code, 0, out)
+    ok(
+        out:find("code: required, review: clean at " .. land.short(moved) .. ", counts", 1, true),
+        out
+    )
+    out, code = need(root, home, id, "--seat", KIND.CODE)
+    eq(code, 3, out)
+end)
+
+test("seat need and land both count a lone test recheck", function()
+    -- Edit a test and record only a clean recheck of the test seat
+    local root, home = git_root()
+    local id = card_in(root, home)
+    assert(fs.mkdir(root .. "/tests", { parents = true }))
+    assert(fs.write(root .. "/tests/a_test.lua", "one\n"))
+    git_in(root, "add", "-A")
+    git_in(root, "commit", "-q", "--amend", "-m", "test: a")
+    local head = head_of(root)
+    local out, code = review_commit(root, home, id, head, KIND.RECHECK, KIND.TEST, VERDICT.CLEAN)
+    eq(code, 0, out)
+
+    -- Expect land to ask for no test review and the command to count the recheck
+    local state = assert(land.state(root))
+    local opts = { root = root, touched = { "tests/a_test.lua" } }
+    eq(land.missing_test_review(comment_list(home), state, opts), nil)
+    out, code = need(root, home, id, "--seat", KIND.TEST)
+    eq(code, 3, out)
+end)
+
 test("any non empty interdiff still needs every seat", function()
     -- Review the commit, then change only whitespace in a file
     local root, home, head = git_root()

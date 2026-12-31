@@ -550,16 +550,22 @@ M.SEAT_REFUSED = 3
 ---Say what a seat's newest review is and whether it counts at the commit.
 ---@param record the newest review of the seat, nil when none is recorded
 ---@param counted true when the review counts at the commit
+---@param first_round true when a first-round review of the seat is recorded on the change
 ---@return the words that follow `review:`
-local function seat_review_words(record: review.Record?, counted: boolean): string
+local function seat_review_words(
+    record: review.Record?,
+    counted: boolean,
+    first_round: boolean
+): string
     if not record then
         return "none"
     end
     return string.format(
-        "%s at %s, %s",
+        "%s at %s, %s%s",
         record.verdict or "no verdict",
         land.short(record.commit),
-        if counted then "counts" else "does not count"
+        if counted then "counts" else "does not count",
+        if first_round then "" else ", no first-round review of the change"
     )
 end
 
@@ -623,13 +629,13 @@ function M.seat_need(backend: core.Backend, opts: command.Opts, args: command.Ar
     end
     for _, kind in ipairs(review.OF_KINDS) do
         local required = land.seat_required(kind, waived, tests)
-        local record, counted = land.seat_review(comments, state, root, kind)
+        local found = land.seat_review(comments, state, root, kind)
         local reason = land.seat_refusal(comments, state, root, kind, short, cap, seats)
         lines[#lines + 1] = string.format(
             "%s: %s, review: %s, dispatch: %s",
             kind,
             if required then "required" else "not required",
-            seat_review_words(record, counted),
+            seat_review_words(found.record, found.counted, found.first_round),
             reason or "allowed"
         )
     end

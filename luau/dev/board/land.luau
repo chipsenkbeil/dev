@@ -480,6 +480,37 @@ function M.counts(
     return of_change(record, state) and (same(record.commit) or record.commit == carried)
 end
 
+---Read the reviews of a change from the card's comments, oldest first.
+---@param comments the card's comments, oldest first
+---@param state the commit that would land
+---@return reviews the review records of the change, whatever their commit or verdict
+local function change_reviews(comments: { core.Comment }, state: check.State): { review.Record }
+    local reviews: { review.Record } = {}
+    for _, comment in ipairs(comments) do
+        local record: review.Record? = review.parse(comment.body)
+        if record and of_change(record, state) then
+            reviews[#reviews + 1] = record
+        end
+    end
+    return reviews
+end
+
+---Say whether a first-round review of a kind is recorded on the change, at any commit.
+---
+---A recheck of the kind is no first-round review, and it counts only on top of one. Every caller
+---that judges a recheck decides that through this predicate.
+---@param reviews the review records of the change
+---@param kind the review kind
+---@return true when a review of the kind itself is recorded
+local function has_first_round(reviews: { review.Record }, kind: string): boolean
+    for _, record in ipairs(reviews) do
+        if record.kind == kind and record.of == nil then
+            return true
+        end
+    end
+    return false
+end
+
 ---List what the recorded reviews still lack for a commit.
 ---
 ---A kind is met by a review of that kind at the commit, by one at an earlier commit of the
@@ -504,30 +535,7 @@ function M.missing_reviews(
     state = M.resolved(comments, state, root)
     local waived = M.reviews_waived(comments, state, waiver)
     local same = same_patch(root, state)
-    local reviews: { review.Record } = {}
-    for _, comment in ipairs(comments) do
-        local record: review.Record? = review.parse(comment.body)
-        if record and of_change(record, state) then
-            reviews[#reviews + 1] = record
-        end
-    end
-    local function has_kind(
-        kind: string,
-        matches: (commit: string) -> boolean,
-        of: string?
-    ): boolean
-        for _, record in ipairs(reviews) do
-            if record.kind == kind and record.of == of and matches(record.commit) then
-                return true
-            end
-        end
-        return false
-    end
-    local function has_any(kind: string): boolean
-        return has_kind(kind, function(): boolean
-            return true
-        end)
-    end
+    local reviews = change_reviews(comments, state)
     local function has_here(kind: string, of: string?): boolean
         for _, record in ipairs(reviews) do
             if record.kind == kind and record.of == of and M.counts(record, state, same) then
@@ -542,8 +550,9 @@ function M.missing_reviews(
         if waived and required then
             continue
         end
-        if not has_here(kind) and (required or has_any(kind)) then
-            if not has_any(kind) then
+        local first_round = has_first_round(reviews, kind)
+        if not has_here(kind) and (required or first_round) then
+            if not first_round then
                 local subject = if state.change == review.NO_CHANGE
                     then "commit " .. M.short(state.commit)
                     else "change " .. state.change
@@ -638,11 +647,9 @@ function M.missing_test_review(
         return nil
     end
     local same = same_patch(opts.root, state)
-    for _, comment in ipairs(comments) do
-        local record: review.Record? = review.parse(comment.body)
+    for _, record in ipairs(change_reviews(comments, state)) do
         if
-            record
-            and is_seat_record(record, review.Kind.TEST)
+            is_seat_record(record, review.Kind.TEST)
             and M.counts(record, state, same, opts.carried)
         then
             return nil
@@ -660,36 +667,47 @@ function M.missing_test_review(
     )
 end
 
+export type SeatReview = {
+    ---the newest review of the seat, nil when the seat has none on the change
+    record: review.Record?,
+    ---true when the review counts at the commit
+    counted: boolean,
+    ---true when a first-round review of the seat is recorded on the change
+    first_round: boolean,
+}
+
 ---Find the newest review of a seat, and say whether it counts at the commit that would land.
 ---
----A review of the seat or a recheck of it counts as `counts` says. The newest one that counts is
----preferred over a newer one that does not.
+---A review of the seat or a recheck of it counts as `counts` says, and a recheck counts only when
+---a first-round review of the seat is recorded on the change, as land reads it. The test seat is
+---the exception, which `missing_test_review` meets by a recheck alone. The newest one that counts
+---is preferred over a newer one that does not.
 ---@param comments the card's comments, oldest first
 ---@param state the commit that would land
 ---@param root the project root, which lets an identical earlier patch count
 ---@param seat the review kind the seat holds
----@return record the review, nil when the seat has none on the change
----@return counted true when the review counts at the commit
+---@return found the newest review and whether it counts
 function M.seat_review(
     comments: { core.Comment },
     state: check.State,
     root: string?,
     seat: string
-): (review.Record?, boolean)
+): SeatReview
     state = M.resolved(comments, state, root)
     local same = same_patch(root, state)
+    local reviews = change_reviews(comments, state)
+    local first_round = seat == review.Kind.TEST or has_first_round(reviews, seat)
     local newest: review.Record? = nil
     local current: review.Record? = nil
-    for _, comment in ipairs(comments) do
-        local record: review.Record? = review.parse(comment.body)
-        if record and of_change(record, state) and is_seat_record(record, seat) then
+    for _, record in ipairs(reviews) do
+        if is_seat_record(record, seat) then
             newest = record
-            if M.counts(record, state, same) then
+            if first_round and M.counts(record, state, same) then
                 current = record
             end
         end
     end
-    return current or newest, current ~= nil
+    return { record = current or newest, counted = current ~= nil, first_round = first_round }
 end
 
 ---Say whether the diff requires a seat.
@@ -739,8 +757,9 @@ function M.seat_settled(
             return nil
         end
     end
-    local record, counted = M.seat_review(comments, state, root, seat)
-    if not record or not counted or record.verdict ~= review.Verdict.CLEAN then
+    local found = M.seat_review(comments, state, root, seat)
+    local record = found.record
+    if not record or not found.counted or record.verdict ~= review.Verdict.CLEAN then
         return nil
     end
     return `The {seat} review by {record.by} is clean at commit {M.short(record.commit)} and counts at commit {M.short(
