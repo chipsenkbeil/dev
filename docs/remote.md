@@ -266,8 +266,7 @@ local run.
 
 A missing `ci` on PATH prints a warning with the install hint and exits 1.
 
-The command it runs is the one below, with `--local` in place of `--tree local`
-for a ci client below protocol 150:
+The command it runs is the one below:
 
 ```
 ci -C <root> run --tree local --follow --job <job> -- <args>
@@ -410,12 +409,10 @@ no `--priority`.
 ## The ci client's forms
 
 dev lists jobs with `ci run --list` and reads a project's runs with
-`ci ps --project`, for every client, with no protocol read. dev reads the
-client's protocol once per process from `ci --json --version` only to pick the
-words for the local tree, `--tree local` from protocol 150, which took the
-place of three older tree flags, and `--local` below it. It never tries one
-form and falls back to the other. A read that fails ends the run with an error
-naming the command and its output. `dev help boxes` lists every form dev picks.
+`ci ps --project`, and runs the local tree with `ci run --tree local`. dev
+reads no protocol from the client: it speaks protocol 150 and a client below it
+fails on its own argument error, as the hub refuses it anyway. `dev help boxes`
+lists every form dev uses.
 
 ## Job timeout
 

@@ -350,7 +350,6 @@ local function sandbox(opts)
         root .. "/bin/ci",
         table.concat({
             "#!/bin/sh",
-            [[[ "$*" != "--json --version" ] || { echo "{\"protocol\":${CI_PROTOCOL:-147}}"; exit 0; }]],
             'echo "$*" >>"$ROOT/ci_calls"',
             '[ ! -e "$ROOT/ci_down" ] || exit 1',
             'case "$*" in',

@@ -29,7 +29,6 @@ local function sandbox(listing, shown)
         root .. "/bin/ci",
         table.concat({
             "#!/bin/sh",
-            'if [ "$*" = "--json --version" ]; then echo \'{"protocol":147}\'; exit 0; fi',
             'printf "ci %s\\n" "$*" >>"' .. root .. '/calls"',
             'if [ "$2" = show ]; then cat "'
                 .. root
@@ -123,7 +122,7 @@ test("a project path with a quote is refused and nothing is run", function()
     eq(out:find("Refusing the project path", 1, true) ~= nil, true)
 
     -- Run nothing past the listing
-    eq(calls(root), "ci box ls --json\n")
+    eq(calls(root), "ci machine ls --json\n")
 
     -- Remove the project
     fs.remove(root, { recursive = true })
@@ -220,11 +219,11 @@ test("a tailnet_name with a space or a semicolon is refused before any hand-off"
         local out, code, ran = refused('"user"', host, { "connect", "b1" })
         eq(code, 6)
         eq(out:find("invalid tailnet_name", 1, true) ~= nil, true)
-        eq(ran, "ci box ls --json\n")
+        eq(ran, "ci machine ls --json\n")
     end
     local _, code, ran = refused('"user"', '"a;b"', { "connect", "b1", "--ssh" })
     eq(code, 6)
-    eq(ran, "ci box ls --json\n")
+    eq(ran, "ci machine ls --json\n")
 end)
 
 test("an ssh_user that is too long is refused", function()

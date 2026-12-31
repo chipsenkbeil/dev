@@ -10,7 +10,6 @@ local support = require("./support")
 local STUB = table.concat({
     "#!/bin/sh",
     'case "$*" in',
-    '"--json --version") echo \'{"protocol":147}\' ;;',
     '*"run --list"*)',
     '    echo \'{"name":"jobs","pipeline":"/p/.ci/jobs.lua","on":{"change":true}}\'',
     '    echo \'{"name":"local","pipeline":"/p/.ci/local.lua","on":{"trunk":true}}\'',

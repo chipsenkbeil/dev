@@ -1,6 +1,5 @@
 --!strict
 local core = require("@dev/board/core")
-local ciclient = require("@dev/ciclient")
 local config = require("@dev/config")
 local os = require("@dev/os")
 local fs = require("@dev/fs")
@@ -1968,11 +1967,7 @@ function M.run_group(opts: RunGroupOpts): { Row }
     if opts.attach then
         argv = { CI_COMMAND, "-C", opts.root, "ps", opts.attach, "--watch" }
     else
-        argv = { CI_COMMAND, "-C", opts.root, "run" }
-        for _, word in ipairs(ciclient.local_tree()) do
-            argv[#argv + 1] = word
-        end
-        argv[#argv + 1] = "--follow"
+        argv = { CI_COMMAND, "-C", opts.root, "run", "--tree", "local", "--follow" }
         if opts.plan.filtered then
             for _, entry in ipairs(opts.plan.rows) do
                 if entry.job then

@@ -1,8 +1,7 @@
 # boxes: Dev boxes through ci machine, and dev connect
 
-`dev machine` is a client for `ci machine ... --json`, or `ci box ... --json`
-for a client below protocol 150. It needs only `ci` on PATH and never talks to
-Incus, ssh-keys or Tailscale itself.
+`dev machine` is a client for `ci machine ... --json`. It needs only `ci` on
+PATH and never talks to Incus, ssh-keys or Tailscale itself.
 
 ```
 dev machine ls
@@ -19,43 +18,32 @@ dev machine rm myproject-k3x -y --no-archive
 
 ## Which ci forms dev uses
 
-A ci hub refuses a client below protocol 147, so dev speaks one form to every
-client below protocol 150, with no protocol read for it:
+dev speaks ci protocol 150 and reads no protocol from the client. A ci client
+below 150 fails on its own argument error, and the hub refuses it anyway. These
+are the words dev hands ci:
 
-| dev calls | every client below protocol 150 |
+| dev calls | ci form |
 |---|---|
 | list jobs | `ci run --list` |
-| make a box | `ci box new` |
-| remove a box | `ci box rm` |
 | a project's runs | `ci ps --project` |
+| run the local tree | `ci run --tree local` |
+| the group | `ci machine` |
+| make a box | `ci machine new` |
+| remove a box | `ci machine rm` |
 | the targets | `ci target ls --json` |
-| the shapes | `ci box targets --json` |
-
-From protocol 150, ci calls the group `machine` and refuses `ci box` with no
-alias. dev reads the client's protocol once per process from
-`ci --json --version` and picks these words by it, never by trying one form and
-falling back:
-
-| dev calls | below protocol 150 | protocol 150 or above |
-|---|---|---|
-| the group | `ci box` | `ci machine` |
-| the shapes | `ci box targets` | `ci machine sizes` |
-| the shape flag of `new` | `--shape S` | `--size S` |
-| move a box | `ci box retag NAME --target T` | `ci machine move NAME T` |
-| extend for hours | `ci box extend NAME --ttl D` | `ci machine extend NAME D` |
-| keep a box | `ci box extend NAME --keep` | `ci machine extend NAME keep` |
-| complete names | `ci __complete boxes` | `ci __complete machines` |
+| the shapes | `ci machine sizes --json` |
+| the shape flag of `new` | `--size S` |
+| move a box | `ci machine move NAME T` |
+| extend for hours | `ci machine extend NAME D` |
+| keep a box | `ci machine extend NAME keep` |
+| list connectable hosts | `ci host ls --json` |
+| complete names | `ci __complete machines` and `connectables` |
 
 `D` is the duration dev hands ci, such as `8h`. `new` and `resume` keep
-`--ttl` and `--keep` at every protocol. The `dev machine` flags and the line
-each command prints do not change with the protocol. The key of the ci
-config that holds the ssh options is `[machine] ssh_options` from protocol 150
-and `[box] ssh_options` below it. dev never reads it.
-
-A read that fails, or whose answer holds no protocol, ends the run with an
-error naming the command and its output. `dev machine new` and
+`--ttl` and `--keep`. The key of the ci config that holds the ssh options is
+`[machine] ssh_options`, and dev never reads it. `dev machine new` and
 `dev machine rm` replace the old `create` and `delete` subcommands with no
-alias, whatever the client.
+alias.
 
 ## Listing and targets
 
@@ -97,7 +85,7 @@ is `✓ fits` or ci's reason in dim. `--json` prints ci's document unchanged.
 
 ## Creating
 
-`dev machine new` calls `ci machine new` (`ci box new` below protocol 150) and
+`dev machine new` calls `ci machine new` and
 blocks until the box runs. Projects are positional:
 
 ```
@@ -192,9 +180,8 @@ starts with `-`, with a warning. A null `tailnet_name` prints as `-`.
 ### retag
 
 `dev machine retag BOX --target T` moves a box to another target its machine
-offers. It runs `ci machine move BOX T --json`, or below protocol 150
-`ci box retag BOX --target T --json`, and prints `retagged BOX to T`, after ci
-changes the target in the store and in the instance's config.
+offers. It runs `ci machine move BOX T --json` and prints `retagged BOX to T`,
+after ci changes the target in the store and in the instance's config.
 
 A box with no `--target`, or with no name, is a usage error before ci runs.
 When ci cannot retag the box, its reason prints on standard error, as for the
@@ -209,10 +196,8 @@ project. A box that is not running exits 6.
 ### extend
 
 `dev machine extend` needs `--ttl HOURS` or `--keep`. It prints the same summary
-line as `resume`, led by `extended`. From protocol 150 it runs
-`ci machine extend BOX 8h --json` for `--ttl 8` and
-`ci machine extend BOX keep --json` for `--keep`. Below it, it passes `--ttl 8h`
-or `--keep` as flags.
+line as `resume`, led by `extended`. It runs `ci machine extend BOX 8h --json`
+for `--ttl 8` and `ci machine extend BOX keep --json` for `--keep`.
 
 ### rm
 
@@ -236,11 +221,10 @@ A box name is 1 to 40 of `a-z`, `0-9` and `-`, else exit 2.
 
 ## Plain ssh
 
-`ci ssh config` writes a Host block for every box and every connectable host
-into `~/.local/state/ci/ssh_config` (`$XDG_STATE_HOME/ci/ssh_config`), with the
-host key file and strict checking. From client protocol 150 there is no such
-command: `ci ssh` takes a name, and ci rewrites the file after `ci machine` and
-`ci host ls`.
+ci writes a Host block for every box and every connectable host into
+`~/.local/state/ci/ssh_config` (`$XDG_STATE_HOME/ci/ssh_config`), with the host
+key file and strict checking. It rewrites the file after `ci machine` and
+`ci host ls`, and `ci ssh` takes a name.
 
 For plain `ssh <box>` to work, `~/.ssh/config` needs an `Include` of that file
 as its first line, before any `Host *`:
@@ -250,8 +234,7 @@ Include ~/.local/state/ci/ssh_config
 ```
 
 The connection options (ControlMaster and the keepalives) live in
-`[machine] ssh_options` of the ci config, `~/.config/ci/config.toml`. A ci
-client below protocol 150 names that table `[box]`.
+`[machine] ssh_options` of the ci config, `~/.config/ci/config.toml`.
 
 ## Connecting
 
@@ -294,10 +277,8 @@ instance, a tart VM, the Mac host or example-box. `dev connect` reaches them
 too, and it never talks to Incus or accepts a host key on first use.
 
 After listing boxes it reads the hosts from `ci host ls --json`, which also
-refreshes ci's ssh config. A client below protocol 150 runs `ci ssh config`
-first, then reads `ci ssh ls --json` and keeps its host rows. The picker shows
-the connectables after the boxes, one row each with the name, state, kind,
-machine and login user.
+refreshes ci's ssh config. The picker shows the connectables after the boxes,
+one row each with the name, state, kind, machine and login user.
 
 ```
 dev connect host-a
@@ -308,10 +289,8 @@ without asking for the hosts. Any other name that ci lists as a connectable
 runs `ssh ci-NAME`, which relays through the hub and checks the host key ci
 pinned.
 
-A client below protocol 150 whose ci has no `ssh config` command makes dev list
-boxes only, with one note. Any other ci failure prints ci's message as one line
-and the picker still offers the boxes, while a name that is no box exits with
-ci's code.
+A ci failure on the host listing prints ci's message as one line and the picker
+still offers the boxes, while a name that is no box exits with ci's code.
 
 ## Errors
 
@@ -358,8 +337,7 @@ Every box is named by ci, and dev takes the host only from the box's
 - `targets [--json]`: reads the targets and the shapes, then prints one block
   per machine.
   - It reads `ci target ls --json`, then `ci machine sizes --json` for the
-    shapes and the room (`ci box targets --json` below protocol 150). It never
-    reads the text.
+    shapes and the room. It never reads the text.
   - Each block holds the machine name and its room (`8 GiB free · 2 more
     boxes`, from `machines[].new_box_room_gib` and the hub cap, `unreachable`
     for a machine ci could not ask). A table follows with TARGET, OS (`Linux`,
@@ -379,8 +357,7 @@ Every box is named by ci, and dev takes the host only from the box's
     `ci target ls --json`, without the shapes document.
 - `new [--target T] [--shape S] [--arch ARCH] [--by LABEL] [--ttl HOURS or
   --keep] [--priority] [--wait DURATION] [PROJECT...]`: makes a box with
-  `ci machine new` (`ci box new` below protocol 150) and prints its line. From
-  protocol 150 `--shape S` goes to ci as `--size S`.
+  `ci machine new` and prints its line. `--shape S` goes to ci as `--size S`.
   - On a terminal (standard input and output are both terminals) with no
     `--target`, it asks which target to run (`What should the <project> box
     run?`). Rows are `<target>  <OS> · <image>  from <min shape>  @ <machines>`
@@ -426,12 +403,10 @@ Every box is named by ci, and dev takes the host only from the box's
 - `resume [BOX] [--ttl HOURS or --keep]`: keeps the box's lifetime unless a
   flag changes it. It prints `resumed <name> (<target>, <shape>, <projects>),
   <time left>, host <tailnet_name>`, the line `new` used to print.
-- `extend [BOX] (--ttl HOURS or --keep)`: one of the two is required. From
-  protocol 150 it runs `ci machine extend BOX 8h --json` or
-  `ci machine extend BOX keep --json`, and below it `--ttl` or `--keep`.
+- `extend [BOX] (--ttl HOURS or --keep)`: one of the two is required. It
+  runs `ci machine extend BOX 8h --json` or `ci machine extend BOX keep --json`.
 - `retag BOX --target T`: moves the box to target T through
-  `ci machine move BOX T --json` (`ci box retag BOX --target T --json` below
-  protocol 150) and prints `retagged BOX to T`.
+  `ci machine move BOX T --json` and prints `retagged BOX to T`.
   - Both the box name and `--target` are required, and a missing one is a
     usage error before ci runs.
   - When ci cannot retag the box, its reason prints on standard error, as for
@@ -443,8 +418,7 @@ Every box is named by ci, and dev takes the host only from the box's
     `no projects` when ci installed none.
   - A box that is not running exits with ci's 6, and a ci error prints as
     dev machine tools install: <message>.
-- `rm [BOX] [-y] [--no-archive]`: runs `ci machine rm` (`ci box rm` below
-  protocol 150). It asks on `/dev/tty`,
+- `rm [BOX] [-y] [--no-archive]`: runs `ci machine rm`. It asks on `/dev/tty`,
   with the consequence wrapped to the terminal width on lines above the
   question.
   - The consequence is `Its projects are archived first.` then
@@ -494,12 +468,10 @@ like dev machine rm ci-example -y.
   host.
 - `projects`: a list of `{name, path}` objects from ci, and dev shows the
   names.
-- `ci ssh config` writes a Host block per box into
-  `~/.local/state/ci/ssh_config`, which `~/.ssh/config` includes as its first
-  line. From protocol 150 ci rewrites that file itself after `ci machine` and
-  `ci host ls`, so the command exists only below it. It takes the ssh options
-  from `[machine] ssh_options` in the ci config, `~/.config/ci/config.toml`
-  (`[box]` below protocol 150).
+- ci writes a Host block per box into `~/.local/state/ci/ssh_config`, which
+  `~/.ssh/config` includes as its first line. It rewrites that file itself after
+  `ci machine` and `ci host ls`, and takes the ssh options from
+  `[machine] ssh_options` in the ci config, `~/.config/ci/config.toml`.
 - box name: must match `^[a-z0-9-]{1,40}$`, else exit 2.
 - times: computed in Lua from the RFC 3339 stamps, so macOS and Linux agree.
 - `dev --remote`: refuses every `machine` subcommand.
@@ -523,11 +495,10 @@ other box commands (exit 2). With no boxes outside a project it prints
 A stopped box is resumed first. Any state other than running or stopped exits
 6, as does a box whose `tailnet_name` is still null.
 
-dev then runs `ci machine show <box> --json` (`ci box show` below protocol
-150), which writes the box's host keys to ci's known_hosts. The file is
-`$XDG_STATE_HOME/ci/known_hosts` when `XDG_STATE_HOME` is absolute, else
-`~/.local/state/ci/known_hosts`. dev then execs this command, so no host key is
-trusted on first use:
+dev then runs `ci machine show <box> --json`, which writes the box's host keys
+to ci's known_hosts. The file is `$XDG_STATE_HOME/ci/known_hosts` when
+`XDG_STATE_HOME` is absolute, else `~/.local/state/ci/known_hosts`. dev then
+execs this command, so no host key is trusted on first use:
 
 ```
 et --ssh-option UserKnownHostsFile=<that file>
@@ -554,8 +525,8 @@ host keys and allocates a terminal.
 ### Connectables in detail
 
 `dev connect` also reaches what the host setup marks as connectable (Incus
-instances, tart VMs, the Mac host, example-box). From client protocol 150,
-after `ci machine ls --json` dev runs `ci host ls --json`, which holds the
+instances, tart VMs, the Mac host, example-box). After
+`ci machine ls --json` dev runs `ci host ls --json`, which holds the
 connectable hosts beside the load table. Both calls refresh the `Host` blocks of
 ci's ssh_config include, so dev makes no config call and no `ci ssh` call to
 list. A failed refresh is only a warning from ci. The blocks of hosts run
@@ -568,11 +539,6 @@ array of `{name, machine, kind, address, user, state}`, where `kind` is `incus`,
 still exits 0, with `connectables` empty and the error in `connectable_notes`,
 so dev prints those notes like any other and never reads an empty list as
 "there are no hosts". It takes the boxes from `ci machine ls --json`.
-
-Below protocol 150 dev runs `ci ssh config`, then `ci ssh ls --json`, read as
-`{protocol, things:[{name, kind, machine, state, address, user}], notes}`. The
-`kind` is `box`, `session` or `host`, and rows are ordered boxes, sessions,
-hosts. dev keeps only the rows of kind `host`.
 
 The picker shows the connectables after the boxes and before the new-box item.
 A row is name, state, kind, machine and user, and `dev connect NAME` takes
@@ -593,11 +559,7 @@ with the note "Skipping a connectable with an invalid name.". A host whose
 "Skipping <name>, because its alias <alias> is the name of another
 connectable.".
 
-A client below protocol 150 whose ci lacks either command exits 2 from
-`ssh config` or `ssh ls`. That makes dev list boxes only, with the note "This
-ci has no ssh command, so only the boxes are listed.".
-
-Any other non-zero exit, of `ci host ls` included, prints ci's `error.message`
+Any non-zero exit of `ci host ls` prints ci's `error.message`
 (or the first line of its standard error that starts with `error:`, else the
 first line) as one line, "Ci said: <message>". The picker then still offers the
 boxes, and a name that is no box exits with ci's code. On success ci's standard

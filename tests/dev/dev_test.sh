@@ -664,7 +664,6 @@ if [ "$1" = -C ]; then
     shift 2
 fi
 case "$1 ${2:-}" in
-"--json --version") printf '{"protocol":147}\n' ;;
 "run --list"*) printf '{"jobs":[{"name":"lint","targets":["%s"]},{"name":"test","targets":["%s"]},{"name":"widget-save","targets":["%s"]},{"name":"check","targets":["%s"]},{"name":"gadget","targets":["%s"]}]}\n' "$JOB_TARGET" "$JOB_TARGET" "$JOB_TARGET" "$JOB_TARGET" "$JOB_TARGET" ;;
 run*)
     printf 'ci -C %s' "$root" >>"$STUB_LOG"
@@ -689,9 +688,9 @@ git -C "$cip" init -q
 
 out="$(cirun "$sub" --remote lint 2>&1)"
 assert_eq "--remote runs the job through ci from the project root" "$out" ""
-assert_eq "--remote passes the root, job and follow flags" "$(log)" "ci -C $cip [run] [--local] [--follow] [--job] [lint] [--]"
+assert_eq "--remote passes the root, job and follow flags" "$(log)" "ci -C $cip [run] [--tree] [local] [--follow] [--job] [lint] [--]"
 cirun "$TMP" --remote -C "$sub" lint >/dev/null 2>&1
-assert_eq "-C makes --remote run the job for that directory's project" "$(log)" "ci -C $cip [run] [--local] [--follow] [--job] [lint] [--]"
+assert_eq "-C makes --remote run the job for that directory's project" "$(log)" "ci -C $cip [run] [--tree] [local] [--follow] [--job] [lint] [--]"
 mkdir -p "$cip/.dev/commands"
 printf '#!/usr/bin/env bash\n# Print the directory.\npwd -P\n' >"$cip/.dev/commands/where.sh"
 chmod +x "$cip/.dev/commands/where.sh"
@@ -701,7 +700,7 @@ out="$(cd "$cip" && PATH="$cistubs:$STUBS:$PATH" "$DEV" -C sub -C .. where 2>&1)
 assert_eq "-C twice applies each in turn and a relative one starts at the current directory" "$out" "$(cd "$cip" && pwd -P)"
 rm "$cip/.dev/commands/where.sh"
 cirun "$cip" --remote lint -- -C x >/dev/null 2>&1
-assert_eq "-C after -- reaches the job as an argument" "$(log)" "ci -C $cip [run] [--local] [--follow] [--job] [lint] [--] [-C] [x]"
+assert_eq "-C after -- reaches the job as an argument" "$(log)" "ci -C $cip [run] [--tree] [local] [--follow] [--job] [lint] [--] [-C] [x]"
 out="$(cirun "$cip" --remote -C "$TMP/no-such-dir" lint 2>&1)"
 assert_eq "-C with a missing directory exits 2" "$?" "2"
 assert_contains "-C with a missing directory names it" "$out" "The flag \`-C\` cannot enter $TMP/no-such-dir."
@@ -771,7 +770,7 @@ for flag in -h --help; do
 done
 assert_eq "--remote widget save --help prints what help prints without --remote" "$(cirun "$cip" --remote widget save --help 2>&1)" "$want_help"
 cirun "$cip" --remote widget save -- --help >/dev/null 2>&1
-assert_eq "--remote widget save -- --help sends --help through to the job" "$(log)" "ci -C $cip [run] [--local] [--follow] [--job] [widget-save] [--] [--help]"
+assert_eq "--remote widget save -- --help sends --help through to the job" "$(log)" "ci -C $cip [run] [--tree] [local] [--follow] [--job] [widget-save] [--] [--help]"
 out="$(cirun "$cip" --remote widget zap 2>&1)"
 assert_eq "--remote with an unknown subcommand exits 2" "$?" "2"
 assert_contains "--remote with an unknown subcommand names it" "$out" "unknown subcommand zap"

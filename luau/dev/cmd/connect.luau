@@ -1,6 +1,5 @@
 --!strict
 local box = require("@dev/cmd/box")
-local ciclient = require("@dev/ciclient")
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
@@ -19,8 +18,6 @@ local MAX_DIR_NAME = 64
 local MAX_USER = 32
 local MAX_HOST = 253
 local MAX_NAME = 40
-local NO_CONNECT = 2
-local OLD_CI_MESSAGE = "no box config"
 
 local M = {}
 
@@ -207,7 +204,7 @@ type Connectable = {
     name: string,
     ---the machine it runs on
     machine: string?,
-    ---what it is, `host` from `ci ssh ls` and `incus`, `tart` or `bare` from `ci host ls`
+    ---what it is, `incus`, `tart` or `bare` from `ci host ls`
     kind: string?,
     ---the login name
     user: string?,
@@ -303,40 +300,6 @@ local function listing_failed(raw: string, code: number?, opts: ConnectablesOpts
     end
 end
 
----Write ci's ssh_config and list the hosts of `ci ssh ls`, apart from boxes and sessions.
----
----A ci with no `ssh config` exits 2, which shows boxes only, with one note. An
----older ci that reads `config` as a box name exits 1 with `no box config`,
----which counts the same.
----@param opts how to treat a failure
----@return the host rows and ci's notes, nil when the listing is missing or failed
-local function ssh_listing(opts: ConnectablesOpts): Listing?
-    local raw, code = capture_ci({ "ci", "ssh", "config" })
-    local old_ci = code == 1 and raw:find(OLD_CI_MESSAGE, 1, true) ~= nil
-    if code == 0 then
-        raw, code = capture_ci({ "ci", "ssh", "ls", "--json" })
-    end
-    if code == NO_CONNECT or old_ci then
-        command.note("This ci has no ssh command, so only the boxes are listed.")
-        return nil
-    end
-    if code ~= 0 then
-        listing_failed(raw, code, opts)
-        return nil
-    end
-    local doc: unknown = json.decode((raw:gsub("\n+$", "")))
-    if type(doc) ~= "table" then
-        command.die("The `ci ssh ls` command printed no document.")
-    end
-    local hosts: { unknown } = {}
-    for _, entry in ipairs(shape.items(shape.field(doc, "things"))) do
-        if shape.field(entry, "kind") == "host" then
-            hosts[#hosts + 1] = entry
-        end
-    end
-    return { entries = hosts, notes = shape.words(shape.field(doc, "notes")) }
-end
-
 ---List the connectable hosts of `ci host ls --json`, which also writes ci's ssh_config.
 ---
 ---An empty `connectables` with a note in `connectable_notes` means ci could not ask, and
@@ -361,14 +324,13 @@ end
 
 ---List the connectable hosts, in ci's order.
 ---
----From `SSH_PROTOCOL` they come from `ci host ls --json`, with no config call. Below it
----dev writes the config and reads `ci ssh ls --json`.
----Any failure prints ci's message as one line, then ends the run with ci's code
----when `strict` is set and lists boxes only otherwise.
+---They come from `ci host ls --json`, with no config call. Any failure prints ci's message as
+---one line, then ends the run with ci's code when `strict` is set and lists boxes only
+---otherwise.
 ---@param opts how to treat a failure
 ---@return the connectables, in ci's order
 local function connectables(opts: ConnectablesOpts): { Connectable }
-    local listing = if ciclient.ssh_leaf() then host_listing(opts) else ssh_listing(opts)
+    local listing = host_listing(opts)
     if listing == nil then
         return {}
     end

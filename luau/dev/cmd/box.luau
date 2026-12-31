@@ -21,6 +21,9 @@ local SECONDS_PER_HOUR = 3600
 local SECONDS_PER_DAY = 86400
 local MISSING_CI = "The ci client is not found. Install it and put it on PATH."
 
+---The word that heads the ci group of boxes.
+local GROUP = "machine"
+
 local M = {
     SECONDS_PER_HOUR = SECONDS_PER_HOUR,
     SECONDS_PER_DAY = SECONDS_PER_DAY,
@@ -123,7 +126,7 @@ type Doc = {
     cap: Cap?,
     ---the machines `ls` reports
     machines: { Machine }?,
-    ---the projects `ci box tools install` handled
+    ---the projects `ci machine tools install` handled
     installed: { Installed }?,
 }
 
@@ -445,7 +448,7 @@ type CallOpts = {
     label: string?,
 }
 
----Read the box that a `ci box` document reports as retagged.
+---Read the box that a `ci machine` document reports as retagged.
 ---@param doc the decoded document, which may be no table
 ---@return the first `retagged` entry, or nil when the list or its first entry is missing
 local function first_retagged(doc: unknown): { [string]: unknown }?
@@ -483,13 +486,7 @@ local function report_failure(sub: string, doc: unknown, out: string)
     end
 end
 
----Name the word that heads the ci group of boxes.
----@return `machine` for a client at `MACHINE_PROTOCOL` or above, `box` below it
-local function group(): string
-    return if ciclient.machine_words() then "machine" else "box"
-end
-
----Run `ci box` or `ci machine` with `--json` and decode its document.
+---Run `ci machine` with `--json` and decode its document.
 ---
 ---A failure ends the run with ci's code, after its error message goes to
 ---standard error, or its output when it is no error document.
@@ -499,7 +496,7 @@ end
 ---@return the decoded `ok` document
 ---@return ci's output exactly as it printed it
 function M.call(sub: string, args: { string }, opts: CallOpts?): (Doc, string)
-    local argv = { "ci", group() }
+    local argv = { "ci", GROUP }
     for _, word in ipairs(args) do
         argv[#argv + 1] = word
     end
@@ -616,14 +613,14 @@ type TargetRow = {
     held: Nullable<string>,
 }
 
----Run `ci box` or `ci machine` for a subcommand that answers with one box.
+---Run `ci machine` for a subcommand that answers with one box.
 ---@param sub the subcommand's name, for the messages
 ---@param args the arguments after the group word
 ---@param opts the label a spinner says while ci runs
 function M.one(sub: string, args: { string }, opts: CallOpts?): Box
     local found = M.call(sub, args, opts).box
     if found == nil or type(found) ~= "table" then
-        return command.die("The command `ci " .. group() .. " " .. args[1] .. "` printed no box.")
+        return command.die(`The command \`ci {GROUP} {args[1]}\` printed no box.`)
     end
     return found
 end
@@ -709,7 +706,7 @@ end
 function M.create(opts: CreateOpts): Box
     local args = { "new" }
     append_flag(args, "--target", opts.target)
-    append_flag(args, if ciclient.machine_words() then "--size" else "--shape", opts.shape)
+    append_flag(args, "--size", opts.shape)
     append_flag(args, "--arch", opts.arch)
     append_flag(args, "--by", requester(opts.by))
     append_flag(args, "--ttl", opts.ttl)
@@ -735,7 +732,7 @@ end
 ---@return the arguments after the group word
 local function box_args(sub: string, name: string, parsed: Args?): { string }
     local args = { sub, name }
-    if parsed and sub == "extend" and ciclient.machine_words() then
+    if parsed and sub == "extend" then
         args[#args + 1] = if parsed.keep then "keep" else parsed.ttl :: string
     elseif parsed then
         append_flag(args, "--ttl", parsed.ttl)
@@ -1307,8 +1304,8 @@ local function takes_now(entry: ShapeTarget?, rows: { TargetRow }): (boolean, st
     return false, reason
 end
 
----Build the targets a box can run from the rows `ci target ls` lists and the shapes `ci box
----targets` lists.
+---Build the targets a box can run from the rows `ci target ls` lists and the shapes `ci machine
+---sizes` lists.
 ---
 ---A target without an entry in any shape makes no boxes and is left out. Each keeps the machines
 ---its shapes name, in the order of its rows.
@@ -1398,7 +1395,7 @@ function M.ci_targets(sub: string, opts: TargetsOpts?): (TargetsDoc, ShapesDoc, 
         end
         kept = matching
     end
-    local argv = { "ci", group(), if ciclient.machine_words() then "sizes" else "targets" }
+    local argv = { "ci", GROUP, "sizes" }
     if named then
         argv[#argv + 1] = "--target"
         argv[#argv + 1] = named
@@ -1697,7 +1694,7 @@ function M.show(opts: Flags, args: Words, ctx: command.Ctx): number
     end
     local found = doc.box
     if found == nil or type(found) ~= "table" then
-        return command.die("The command `ci " .. group() .. " show` printed no box.")
+        return command.die(`The command \`ci {GROUP} show\` printed no box.`)
     end
     local lines = {
         "name: " .. interp(found.name),
@@ -1814,13 +1811,11 @@ function M.retag(opts: Flags, args: Words, ctx: command.Ctx): number
         return command.usage_error(ctx, "needs --target TARGET")
     end
     M.need_ci()
-    local argv = if ciclient.machine_words()
-        then { "move", name, parsed.target, "--json" }
-        else { "retag", name, "--target", parsed.target, "--json" }
+    local argv = { "move", name, parsed.target, "--json" }
     local doc = M.call("retag", argv)
     local first = first_retagged(doc)
     if first == nil then
-        command.die("The command `ci " .. group() .. " " .. argv[1] .. "` printed no box.")
+        command.die(`The command \`ci {GROUP} {argv[1]}\` printed no box.`)
     end
     print("retagged " .. interp(name) .. " to " .. interp(parsed.target))
     return 0
@@ -1932,7 +1927,7 @@ function M.delete(opts: Flags, args: Words, ctx: command.Ctx): number
         if boxes then
             known = boxes
         else
-            local raw, code = dev_os.capture({ "ci", group(), "ls", "--json" })
+            local raw, code = dev_os.capture({ "ci", GROUP, "ls", "--json" })
             local doc: unknown = if code == 0 then json.decode(raw) else nil
             local listed = field(doc, "boxes")
 

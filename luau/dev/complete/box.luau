@@ -1,5 +1,4 @@
 --!strict
-local ciclient = require("@dev/ciclient")
 local command = require("@dev/command")
 local os = require("@dev/os")
 
@@ -11,11 +10,10 @@ local function kinds_of(ctx)
     if ctx.flag == "run" then
         return { "runs" }
     end
-    local boxes = if ciclient.reachable() and ciclient.machine_words() then "machines" else "boxes"
     if ctx.words[1] == "connect" or ctx.words[2] == "connect" then
-        return { boxes, "connectables" }
+        return { "machines", "connectables" }
     end
-    return { boxes }
+    return { "machines" }
 end
 
 ---List the ids the ci tool offers, or nothing when it is missing, slow or fails.

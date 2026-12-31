@@ -706,39 +706,24 @@ end
 
 ---Write the fake `ci` into a sandbox's `bin`.
 ---
----It answers `--json --version` with the protocol in `CI_PROTOCOL`, 147 when unset, and counts the
----call in `log.version`. Any other call logs its arguments to `log` under root, prints the
----`<second argument>.json` file, `create.json` for `new` and `delete.json` for `rm`, then exits
----with the number in an `rc` file under root when one exists, or the number in `rc_shapes` for
----`box targets` alone. `box targets` prints `shapes.json` and `target ls` prints
----`target_ls.json`. From protocol 150, `machine` takes the place of `box`, `sizes` of `targets`
----and `move` of `retag`, and each prints the file of its old word.
----Like each real client, it refuses the other protocol's forms with 2, and that includes `box
----create` and `box delete`, a bare number on `--ttl` or `--wait`, `--shape` and `--size`, and the
----lifetime of `extend` as a flag or as a word.
+---It logs its arguments to `log` under root, prints the `<second argument>.json` file,
+---`create.json` for `new`, `delete.json` for `rm`, `shapes.json` for `machine sizes`,
+---`retag.json` for `machine move` and `target_ls.json` for `target ls`, then exits with the
+---number in an `rc` file under root when one exists, or the number in `rc_shapes` for
+---`machine sizes` alone.
+---Like the real client at protocol 150, it refuses the group `box`, `machine create` and `machine
+---delete`, a bare number on `--ttl` or `--wait`, `--shape`, `--target` on `move`, `--ttl` and
+---`--keep` on `extend`, and the lifetime of `extend` as a flag.
 ---@param root the project's real path from `sandbox`
 function M.fake_ci(root)
     local body = table
         .concat({
             "#!/bin/sh",
-            'protocol="${CI_PROTOCOL:-147}"',
-            'if [ "$*" = "--json --version" ]; then',
-            '    echo version >> "%s/log.version"',
-            '    printf \'{"protocol":%%s}\\n\' "$protocol"',
-            "    exit 0",
-            "fi",
-            'group="$1"',
-            'verb="$2"',
             'case "$1" in',
-            'box) [ "$protocol" -lt 150 ] || exit 2 ;;',
-            'machine) [ "$protocol" -ge 150 ] || exit 2; group=box ;;',
+            "box) exit 2 ;;",
             "esac",
             'case "$1 $2" in',
-            '"machine sizes") verb=targets ;;',
-            '"machine move") verb=retag ;;',
-            "esac",
-            'case "$group $verb" in',
-            '"box create"|"box delete") exit 2 ;;',
+            '"machine create"|"machine delete") exit 2 ;;',
             "esac",
             'prev=""',
             'for arg in "$@"; do',
@@ -747,27 +732,25 @@ function M.fake_ci(root)
             "    --ttl:*|--wait:*) exit 2 ;;",
             "    esac",
             '    case "$1:$arg" in',
-            "    box:--size|machine:--shape) exit 2 ;;",
-            '    machine:--target) [ "$verb" != retag ] || exit 2 ;;',
-            '    machine:--ttl|machine:--keep) [ "$verb" != extend ] || exit 2 ;;',
+            "    machine:--shape) exit 2 ;;",
+            '    machine:--target) [ "$2" != move ] || exit 2 ;;',
+            '    machine:--ttl|machine:--keep) [ "$2" != extend ] || exit 2 ;;',
             "    esac",
             '    prev="$arg"',
             "done",
-            'case "$1 $verb $4" in',
-            '"box extend -"*) ;;',
-            '"box extend "*|"machine extend -"*) exit 2 ;;',
+            'case "$1 $2 $4" in',
+            '"machine extend -"*) exit 2 ;;',
             "esac",
             'echo "$*" >> "%s/log"',
-            'doc="$verb"',
-            'case "$doc" in new) doc=create ;; rm) doc=delete ;; esac',
-            '[ "$group $verb" != "target ls" ] || doc=target_ls',
-            '[ "$group $verb" != "box targets" ] || doc=shapes',
+            'doc="$2"',
+            'case "$doc" in new) doc=create ;; rm) doc=delete ;; sizes) doc=shapes ;; move) doc=retag ;; esac',
+            '[ "$1 $2" != "target ls" ] || doc=target_ls',
             'cat "%s/$doc.json"',
-            '[ "$group $verb" != "box targets" ] || [ ! -f "%s/rc_shapes" ] || exit "$(cat "%s/rc_shapes")"',
+            '[ "$1 $2" != "machine sizes" ] || [ ! -f "%s/rc_shapes" ] || exit "$(cat "%s/rc_shapes")"',
             '[ ! -f "%s/rc" ] || exit "$(cat "%s/rc")"',
             "",
         }, "\n")
-        :format(root, root, root, root, root, root, root)
+        :format(root, root, root, root, root, root)
     assert(fs.write(root .. "/bin/ci", body))
     assert(os.run({ "chmod", "755", root .. "/bin/ci" }) == 0, "chmod failed")
 end

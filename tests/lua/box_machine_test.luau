@@ -42,7 +42,6 @@ local function sandbox()
         tools = '{"ok":true,"installed":[]}',
         target_ls = TARGET_LS,
         shapes = SHAPES,
-        boxes = NAMES,
         machines = NAMES,
     }) do
         assert(fs.write(root .. "/" .. name .. ".json", body .. "\n"))
@@ -53,7 +52,7 @@ local function sandbox()
     return root
 end
 
-local function env(root, protocol)
+local function env(root)
     return {
         env = {
             USER = "tester",
@@ -62,7 +61,6 @@ local function env(root, protocol)
             FAKE_DEV = "1",
             FAKE_TTY = "1",
             PICK_LOG = root .. "/picks",
-            CI_PROTOCOL = protocol,
         },
     }
 end
@@ -75,6 +73,7 @@ local function lines_of(path)
     return lines
 end
 
+---The commands the tests run through dev.
 local COMMANDS = {
     { "machine", "ls", "--json" },
     { "machine", "show", "run-a" },
@@ -85,40 +84,37 @@ local COMMANDS = {
     { "machine", "tools", "install", "run-a" },
 }
 
-local function group_calls(group)
-    return {
-        group .. " ls --json",
-        group .. " show run-a --json",
-        group .. " stop run-a --json",
-        group .. " resume run-a --json",
-        group .. " new --target linux-dev --by human:tester --json -- proj",
-        group .. " rm run-a --json",
-        group .. " tools install run-a --json",
-    }
-end
+---The ci calls each command makes, in order.
+local CALLS = {
+    "machine ls --json",
+    "machine show run-a --json",
+    "machine stop run-a --json",
+    "machine resume run-a --json",
+    "machine new --target linux-dev --by human:tester --json -- proj",
+    "machine rm run-a --json",
+    "machine tools install run-a --json",
+}
 
-test("dev machine calls ci machine at protocol 150 and ci box below it", function()
-    -- Run each command through a protocol 150 client and the one below it
-    for protocol, group in pairs({ ["150"] = "machine", ["149"] = "box" }) do
-        local root = sandbox()
-        for _, args in ipairs(COMMANDS) do
-            local out, code = support.dev(root, args, env(root, protocol))
-            eq(code, 0, out)
-        end
-
-        -- Ask ci for the group word that client knows, with the flags each call had
-        eq(lines_of(root .. "/log"), group_calls(group))
-        fs.remove(root, { recursive = true })
+test("dev machine calls ci machine for every subcommand", function()
+    -- Run each command through the client
+    local root = sandbox()
+    for _, args in ipairs(COMMANDS) do
+        local out, code = support.dev(root, args, env(root))
+        eq(code, 0, out)
     end
+
+    -- Ask ci for the machine group, with the flags each call had
+    eq(lines_of(root .. "/log"), CALLS)
+    fs.remove(root, { recursive = true })
 end)
 
-test("dev machine new passes size and reads machine sizes at protocol 150", function()
-    -- Create a box and list the targets through a protocol 150 client
+test("dev machine new passes size and reads machine sizes", function()
+    -- Create a box and list the targets
     local root = sandbox()
     local args = { "machine", "new", "--target", "linux-dev", "--shape", "medium", "proj" }
-    local out, code = support.dev(root, args, env(root, "150"))
+    local out, code = support.dev(root, args, env(root))
     eq(code, 0, out)
-    out, code = support.dev(root, { "machine", "targets", "--json" }, env(root, "150"))
+    out, code = support.dev(root, { "machine", "targets", "--json" }, env(root))
     eq(code, 0, out)
 
     -- Pass --size and ask for the sizes
@@ -128,25 +124,12 @@ test("dev machine new passes size and reads machine sizes at protocol 150", func
         "machine sizes --json",
     })
     fs.remove(root, { recursive = true })
-
-    -- Pass --shape and ask for the box targets below it
-    root = sandbox()
-    out, code = support.dev(root, args, env(root, "149"))
-    eq(code, 0, out)
-    out, code = support.dev(root, { "machine", "targets", "--json" }, env(root, "149"))
-    eq(code, 0, out)
-    eq(lines_of(root .. "/log"), {
-        "box new --target linux-dev --shape medium --by human:tester --json -- proj",
-        "target ls --json",
-        "box targets --json",
-    })
-    fs.remove(root, { recursive = true })
 end)
 
-test("the shape picker asks machine sizes for the picked target at protocol 150", function()
-    -- Create a box through the pickers of a protocol 150 client
+test("the shape picker asks machine sizes for the picked target", function()
+    -- Create a box through the pickers
     local root = sandbox()
-    local picked = env(root, "150")
+    local picked = env(root)
     picked.env.FAKE_PICK = "linux-dev medium"
     local out, code = support.dev(root, { "machine", "new", "proj" }, picked)
     eq(code, 0, out)
@@ -159,10 +142,10 @@ test("the shape picker asks machine sizes for the picked target at protocol 150"
 end)
 
 test("a machine sizes answer with no ok document names the word in use", function()
-    -- Let a protocol 150 client's ci answer the sizes with a document that is not ok
+    -- Let ci answer the sizes with a document that is not ok
     local root = sandbox()
     assert(fs.write(root .. "/shapes.json", '{"protocol":145}\n'))
-    local out, code = support.dev(root, { "machine", "targets" }, env(root, "150"))
+    local out, code = support.dev(root, { "machine", "targets" }, env(root))
 
     -- Name the command that printed no ok document
     eq(code, 1, out)
@@ -170,107 +153,78 @@ test("a machine sizes answer with no ok document names the word in use", functio
     fs.remove(root, { recursive = true })
 end)
 
-test("extend passes the lifetime as a word at protocol 150", function()
-    -- Extend a box by hours and then keep it, through a protocol 150 client
+test("extend passes the lifetime as a word", function()
+    -- Extend a box by hours and then keep it
     local root = sandbox()
-    local out, code =
-        support.dev(root, { "machine", "extend", "run-a", "--ttl", "8" }, env(root, "150"))
+    local out, code = support.dev(root, { "machine", "extend", "run-a", "--ttl", "8" }, env(root))
     eq(code, 0, out)
-    out, code = support.dev(root, { "machine", "extend", "run-a", "--keep" }, env(root, "150"))
+    out, code = support.dev(root, { "machine", "extend", "run-a", "--keep" }, env(root))
     eq(code, 0, out)
     eq(lines_of(root .. "/log"), {
         "machine extend run-a 8h --json",
         "machine extend run-a keep --json",
     })
     fs.remove(root, { recursive = true })
-
-    -- Pass --ttl and --keep to a client below it
-    root = sandbox()
-    out, code = support.dev(root, { "machine", "extend", "run-a", "--ttl", "8" }, env(root, "149"))
-    eq(code, 0, out)
-    out, code = support.dev(root, { "machine", "extend", "run-a", "--keep" }, env(root, "149"))
-    eq(code, 0, out)
-    eq(lines_of(root .. "/log"), {
-        "box extend run-a --ttl 8h --json",
-        "box extend run-a --keep --json",
-    })
-    fs.remove(root, { recursive = true })
 end)
 
-test("move replaces retag at protocol 150 and prints the same line", function()
-    -- Move a box through a protocol 150 client
+test("retag moves the box with the move word and prints the same line", function()
+    -- Move a box
     local root = sandbox()
     local args = { "machine", "retag", "run-a", "--target", "linux-dev" }
-    local out, code = support.dev(root, args, env(root, "150"))
+    local out, code = support.dev(root, args, env(root))
     eq(code, 0, out)
     eq(out, "retagged run-a to linux-dev\n")
     eq(lines_of(root .. "/log"), { "machine move run-a linux-dev --json" })
 
     -- Name the word in use when ci answers with no retagged box
     assert(fs.write(root .. "/retag.json", '{"ok":true}\n'))
-    out, code = support.dev(root, args, env(root, "150"))
+    out, code = support.dev(root, args, env(root))
     ok(code ~= 0, out)
     ok(out:find("The command `ci machine move` printed no box.", 1, true), out)
     fs.remove(root, { recursive = true })
+end)
 
-    -- Retag through a client below it
-    root = sandbox()
-    out, code = support.dev(root, args, env(root, "149"))
+test("completion asks ci for the machines", function()
+    -- Complete a box name
+    local root = sandbox()
+    local out, code = support.dev(root, { "__complete", "--", "machine", "show", "" }, env(root))
     eq(code, 0, out)
-    eq(out, "retagged run-a to linux-dev\n")
-    eq(lines_of(root .. "/log"), { "box retag run-a --target linux-dev --json" })
-    assert(fs.write(root .. "/retag.json", '{"ok":true}\n'))
-    out, code = support.dev(root, args, env(root, "149"))
-    ok(code ~= 0, out)
-    ok(out:find("The command `ci box retag` printed no box.", 1, true), out)
+
+    -- Offer the names ci printed, after asking for the machines kind
+    ok(out:find("run-a\tmedium", 1, true), out)
+    eq(lines_of(root .. "/log"), { "__complete machines" })
     fs.remove(root, { recursive = true })
 end)
 
-test("completion asks ci for machines at protocol 150 and boxes below it", function()
-    -- Complete a box name through a protocol 150 client and the one below it
-    for protocol, kind in pairs({ ["150"] = "machines", ["149"] = "boxes" }) do
-        local root = sandbox()
-        local out, code =
-            support.dev(root, { "__complete", "--", "machine", "show", "" }, env(root, protocol))
-        eq(code, 0, out)
-
-        -- Offer the names ci printed, after asking for the kind that client knows
-        ok(out:find("run-a\tmedium", 1, true), out)
-        eq(lines_of(root .. "/log"), { "__complete " .. kind })
-        fs.remove(root, { recursive = true })
-    end
-end)
-
-test("the fake ci refuses the other protocol's words with 2", function()
-    -- Call each form through a client that does not speak it
+test("the fake ci refuses the forms below protocol 150 with 2", function()
+    -- Call each form the client does not speak
     local root = sandbox()
     local refused = {
-        { "149", { "machine", "ls", "--json" } },
-        { "149", { "machine", "sizes", "--json" } },
-        { "149", { "machine", "move", "run-a", "linux-dev", "--json" } },
-        { "150", { "box", "ls", "--json" } },
-        { "150", { "box", "targets", "--json" } },
-        { "150", { "box", "retag", "run-a", "--target", "linux-dev", "--json" } },
-        { "150", { "box", "extend", "run-a", "8h", "--json" } },
-        { "150", { "machine", "move", "run-a", "--target", "linux-dev", "--json" } },
-        { "150", { "machine", "extend", "run-a", "--ttl", "8h", "--json" } },
-        { "150", { "machine", "extend", "run-a", "--keep", "--json" } },
-        { "150", { "machine", "new", "--shape", "medium", "--json" } },
-        { "149", { "box", "new", "--size", "medium", "--json" } },
-        { "149", { "box", "extend", "run-a", "8h", "--json" } },
+        { "box", "ls", "--json" },
+        { "box", "targets", "--json" },
+        { "box", "retag", "run-a", "--target", "linux-dev", "--json" },
+        { "box", "extend", "run-a", "8h", "--json" },
+        { "machine", "move", "run-a", "--target", "linux-dev", "--json" },
+        { "machine", "extend", "run-a", "--ttl", "8h", "--json" },
+        { "machine", "extend", "run-a", "--keep", "--json" },
+        { "machine", "new", "--shape", "medium", "--json" },
+        { "machine", "create", "proj", "--json" },
+        { "machine", "delete", "run-a", "--json" },
+        { "machine", "new", "--ttl", "8", "--json" },
+        { "machine", "new", "--wait", "30", "--json" },
     }
     for _, case in ipairs(refused) do
         local _, code = os.capture(
-            { root .. "/bin/ci", table.unpack(case[2]) },
-            { env = { PATH = os.getenv("PATH"), CI_PROTOCOL = case[1] }, stderr = "null" }
+            { root .. "/bin/ci", table.unpack(case) },
+            { env = { PATH = os.getenv("PATH") }, stderr = "null" }
         )
-        eq(code, 2, `{case[1]} {table.concat(case[2], " ")}`)
+        eq(code, 2, table.concat(case, " "))
     end
 
-    -- Take the forms of the matching protocol
+    -- Take the form of the client
     local _, code = os.capture(
         { root .. "/bin/ci", "machine", "extend", "run-a", "8h", "--json" },
-        { env = { PATH = os.getenv("PATH"), CI_PROTOCOL = "150" }, stderr = "null" }
+        { env = { PATH = os.getenv("PATH") }, stderr = "null" }
     )
     eq(code, 0)
     fs.remove(root, { recursive = true })

@@ -11,7 +11,6 @@ local COMMIT = ("a"):rep(40)
 local STUB = table.concat({
     "#!/bin/sh",
     'dir=$(dirname "$0")',
-    '[ "$*" != "--json --version" ] || { echo \'{"protocol":147}\'; exit 0; }',
     'echo "$*" >>"$dir/calls"',
     'cat "$dir/all.json"',
     "",

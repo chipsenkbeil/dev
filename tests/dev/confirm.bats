@@ -220,10 +220,6 @@ confirm_lines() {
     mkdir -p "$stubs"
     cat >"$stubs/ci" <<'STUB'
 #!/bin/sh
-if [ "$*" = "--json --version" ]; then
-    printf '%s\n' '{"protocol":147}'
-    exit 0
-fi
 sleep 0.5
 printf '%s\n' '{"ok":true,"box":{"name":"ci-abc","archive":null}}'
 STUB

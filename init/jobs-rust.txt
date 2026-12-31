@@ -1,7 +1,7 @@
 -- Lint and test on a linux container with dev lint and dev test
 --
---   ci run --local
---   ci run --local --job test
+--   ci run --tree local
+--   ci run --tree local --job test
 
 -- Run the lint and test jobs on an image that bakes the toolchain
 local LINUX = { target = "@TARGET@" }

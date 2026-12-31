@@ -542,7 +542,6 @@ test("a grouped ci run never sees DEV_BOARD_TOKEN or the env: token variable", f
     assert(fs.mkdir(bin, { parents = true }), "mkdir failed")
     local script = table.concat({
         "#!/bin/sh",
-        [[[ "$*" != "--json --version" ] || { echo '{"protocol":147}'; exit 0; }]],
         'echo "t=[$DEV_BOARD_TOKEN] e=[$DEV_TEST_POMB_TOKEN] l=[$DEV_TEST_LEAD_TOKEN] o=[$DEV_TEST_UNRELATED]"',
         "exit 3",
         "",
@@ -2525,7 +2524,6 @@ local function group_ci(opts, head, checked_tree)
     end
     local script = table.concat({
         'case "$1" in',
-        [[--json) echo "{\"protocol\":${CI_PROTOCOL:-147}}" ;;]],
         "-C)",
         '    case "$3" in',
         '    ps) echo "watch $4 $5" >> "$CI_LOG"; %s ;;',
@@ -3230,19 +3228,6 @@ test("a shared ci run over the whole pipeline names no job", function()
     local out, code, _, log = group_check({ jobs = PASSED, run = group_run(0) })
     eq(code, 0, out)
     ok(not log:find("--job", 1, true), log)
-    ok(log:find("run --local --follow --", 1, true), log)
-end)
-
-test("a shared ci run passes the tree flag to a protocol 150 client", function()
-    -- Run the shared ci run against a protocol 150 client
-    local out, code, _, log = group_check({
-        jobs = PASSED,
-        run = group_run(0),
-        env = { CI_PROTOCOL = "150" },
-    })
-
-    -- Expect the tree flag and not the local flag
-    eq(code, 0, out)
     ok(log:find("run --tree local --follow --", 1, true), log)
     ok(not log:find("--local", 1, true), log)
 end)
@@ -4422,7 +4407,7 @@ test("check --run records the rows from a run that has ended", function()
     local out, code, body, log = group_check({ jobs = PASSED, attach = "8cb600" })
     eq(code, 0, out)
     ok(log:find("watch 8cb600 --watch", 1, true), log)
-    ok(not log:find("run --local", 1, true), log)
+    ok(not log:find("run --tree local", 1, true), log)
     eq(check.parse(body).rows, {
         { result = "pass", run_id = "8cb600" },
         { result = "pass", run_id = "8cb600" },

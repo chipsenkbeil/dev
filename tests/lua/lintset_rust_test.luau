@@ -756,14 +756,14 @@ local TYPE_ERROR = ".ci/a.luau(2,7): (W000) TypeError: Type mismatch"
 type CiRun = {
     ---the files of the project besides the lint command
     files: { [string]: string },
-    ---the protocol of the fake ci, none for a PATH with no ci
-    protocol: string?,
+    ---whether the PATH holds the fake ci
+    ci: boolean?,
     ---what the stub luau-analyze prints, which also makes it exit 1
     reported: string?,
 }
 
 -- Lint the .ci pipelines with a stub luau-analyze, and read back what each tool logged
-local function ci_lint(run: CiRun): (string, number?, string, boolean)
+local function ci_lint(run: CiRun): (string, number?, string)
     -- Lay out the project, with a log both stubs append to
     local files = run.files
     files["update.json"] = ""
@@ -784,8 +784,8 @@ local function ci_lint(run: CiRun): (string, number?, string, boolean)
     assert(os.run({ "chmod", "755", `{root}/bin/luau-analyze` }) == 0, "chmod failed")
 
     -- Put the fake ci on the path, or only rg and the stub when there is no ci
-    local env = { CI = "", CI_PROTOCOL = run.protocol }
-    if run.protocol then
+    local env = { CI = "" }
+    if run.ci then
         support.fake_ci(root)
     else
         assert(fs.symlink(assert(os.which("rg")), `{root}/bin/rg`))
@@ -793,21 +793,19 @@ local function ci_lint(run: CiRun): (string, number?, string, boolean)
     end
     local out, code = support.dev(root, { "lint", "--only", "luau-analyze" }, { env = env })
     local log = fs.read(`{root}/log`) or ""
-    local asked = fs.read(`{root}/log.version`) ~= nil
     fs.remove(root, { recursive = true })
-    return out, code, log, asked
+    return out, code, log
 end
 
 test("a ci pipeline with a type error fails lint after ci writes the types", function()
-    local out, code, log, asked = ci_lint({
+    local out, code, log = ci_lint({
         files = { [".ci/a.luau"] = PIPELINE },
-        protocol = "147",
+        ci = true,
         reported = TYPE_ERROR,
     })
 
     -- Expect the step to name its writes, then the analyzer to run after the command
     eq(code, 1)
-    eq(asked, false)
     contains(out, "> ci project update (rewrites .ci/types/ci.luau and .ci/types/.gitignore, ")
     contains(out, "merges .ci/.luaurc)")
     contains(out, "TypeError: Type mismatch")
@@ -815,11 +813,9 @@ test("a ci pipeline with a type error fails lint after ci writes the types", fun
 end)
 
 test("a ci pipeline that type checks passes lint after ci writes the types", function()
-    local out, code, log, asked =
-        ci_lint({ files = { [".ci/a.luau"] = PIPELINE }, protocol = "147" })
+    local out, code, log = ci_lint({ files = { [".ci/a.luau"] = PIPELINE }, ci = true })
 
     eq(code, 0)
-    eq(asked, false)
     ok(not out:find("These checks failed", 1, true), out)
     ok(log:find("^project update\nanalyze "), log)
 end)
@@ -840,34 +836,32 @@ test("a ci luau file with no ci on path prints one missing tool line", function(
 end)
 
 test("a repo with no luau under ci never runs the types command", function()
-    local out, code, log, asked = ci_lint({
+    local out, code, log = ci_lint({
         files = { [".ci/jobs.lua"] = "return {}\n" },
-        protocol = "147",
+        ci = true,
     })
 
-    -- Expect no ci call at all, not even the protocol read
+    -- Expect no ci call at all
     eq(code, 0)
     ok(not log:find("project", 1, true), log)
-    eq(asked, false)
     ok(not out:find("ci project update", 1, true), out)
 end)
 
 test("the generated ci types alone never start the types command", function()
-    local _, code, log, asked = ci_lint({
+    local _, code, log = ci_lint({
         files = { [".ci/types/ci.luau"] = "return {}\n" },
-        protocol = "147",
+        ci = true,
     })
 
     -- Expect no ci call at all, since a types file is no pipeline
     eq(code, 0)
     ok(not log:find("project", 1, true), log)
-    eq(asked, false)
 end)
 
 test("ci project update exiting non-zero fails lint and leaves the pipelines unanalyzed", function()
     local out, code, log = ci_lint({
         files = { [".ci/a.luau"] = PIPELINE, ["rc"] = "3" },
-        protocol = "147",
+        ci = true,
         reported = TYPE_ERROR,
     })
 

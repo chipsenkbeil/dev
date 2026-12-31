@@ -12,7 +12,6 @@ local STUB = table.concat({
     'dir=$(dirname "$0")',
     'echo "$*" >>"$dir/calls"',
     'case "$*" in',
-    "--json\\ --version) echo '{\"protocol\":147}' ;;",
     '"target ls --json") cat "$dir/target_ls" ;;',
     '*) cat "$dir/shapes" ;;',
     "esac",
@@ -44,25 +43,27 @@ local function install()
 end
 
 local function calls(bin)
-    -- The protocol is read once per process, so only the first test sees its call
-    return (assert(fs.read(bin .. "/calls")):gsub("%-%-json %-%-version\n", "", 1))
+    return assert(fs.read(bin .. "/calls"))
 end
 
-test("a target named by an alias picks its rows and passes its own name to box targets", function()
-    -- Ask for the target by an alias
-    local saved = os.defaults.env
-    local bin = install()
-    local targets, shapes, raw = box.ci_targets("new", { target = "ld" })
+test(
+    "a target named by an alias picks its rows and passes its own name to machine sizes",
+    function()
+        -- Ask for the target by an alias
+        local saved = os.defaults.env
+        local bin = install()
+        local targets, shapes, raw = box.ci_targets("new", { target = "ld" })
 
-    -- Keep only the aliased target's row and hand the target's name to ci
-    eq(#targets.targets, 1)
-    eq(targets.targets[1].target, "linux-dev")
-    eq(targets.targets[1].machines, { "example-box" })
-    eq(shapes.shapes[1].name, "medium")
-    eq(calls(bin), "target ls --json\nbox targets --target linux-dev --json\n")
-    eq(raw, ROWS .. "\n" .. SHAPES .. "\n")
-    os.defaults.env = saved
-end)
+        -- Keep only the aliased target's row and hand the target's name to ci
+        eq(#targets.targets, 1)
+        eq(targets.targets[1].target, "linux-dev")
+        eq(targets.targets[1].machines, { "example-box" })
+        eq(shapes.shapes[1].name, "medium")
+        eq(calls(bin), "target ls --json\nmachine sizes --target linux-dev --json\n")
+        eq(raw, ROWS .. "\n" .. SHAPES .. "\n")
+        os.defaults.env = saved
+    end
+)
 
 test("a target named by its own name picks its rows", function()
     -- Ask for the target by name
@@ -72,11 +73,11 @@ test("a target named by its own name picks its rows", function()
 
     -- Pass the name through and keep one target
     eq(#targets.targets, 1)
-    eq(calls(bin), "target ls --json\nbox targets --target linux-dev --json\n")
+    eq(calls(bin), "target ls --json\nmachine sizes --target linux-dev --json\n")
     os.defaults.env = saved
 end)
 
-test("a target no row names goes to box targets as given and yields no target", function()
+test("a target no row names goes to machine sizes as given and yields no target", function()
     -- Ask for a target that no row names
     local saved = os.defaults.env
     local bin = install()
@@ -84,7 +85,7 @@ test("a target no row names goes to box targets as given and yields no target", 
 
     -- Let ci answer for it and keep none
     eq(#targets.targets, 0)
-    eq(calls(bin), "target ls --json\nbox targets --target nope --json\n")
+    eq(calls(bin), "target ls --json\nmachine sizes --target nope --json\n")
     os.defaults.env = saved
 end)
 

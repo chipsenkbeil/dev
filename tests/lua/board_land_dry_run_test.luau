@@ -21,7 +21,6 @@ local RUN_ID = "abc123"
 local ORIGINAL_PATH = os.getenv("PATH")
 local STUB = table.concat({
     "#!/bin/sh",
-    '[ "$*" != "--json --version" ] || { echo \'{"protocol":147}\'; exit 0; }',
     'echo \'{"protocol":99,"runs":[]}\'',
     "",
 }, "\n")

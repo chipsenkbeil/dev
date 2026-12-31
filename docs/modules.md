@@ -774,7 +774,7 @@ screen) while a step is live.
 - `@dev/cmd/land`: `vcs land`, which lands a plain change through `dev.scm`
   and refuses in a project with a board, which lands with `board land`.
 - `@dev/cmd/box`: the `machine` subcommands, the time-left text and the
-  `ci machine` call, which is `ci box` for a client below `MACHINE_PROTOCOL`.
+  `ci machine` call.
 - `@dev/cmd/config`: `self config`, the first-run wizard for the user config.
   See `dev help flags`, the config command section.
 - `@dev/cmd/upgrade`: `self upgrade`, which checks the latest release and swaps
@@ -1294,19 +1294,10 @@ git had not recorded, the op log and the other workspaces.
 - `@dev/version`: `current` reads `dev.runtime.version`, and `compare` orders
   two semantic versions through `@dev/semver`. `dev.cli` refuses a project
   whose `[dev] min_version` is newer (`dev help flags`).
-- `@dev/ciclient`: which command and flag forms the ci client speaks.
-  `machine_words` reads the client's protocol from `ci --json --version` once
-  per process and says whether it is `MACHINE_PROTOCOL` (150) or above, and a
-  failed read ends the run with an error. From it, `dev machine` calls
-  `ci machine` and not `ci box`, `sizes` and not `targets`, `--size` and not
-  `--shape`, `move` and not `retag`, a lifetime word on `extend` and
-  `ci __complete machines` (`dev help boxes`). `reachable` says whether the
-  protocol can be read without ending the run. `local_tree` answers
-  `--tree local` from `TREE_PROTOCOL` (150) up and `--local` below it.
-  `duration` and `ttl` give a time flag the unit ci needs, with no protocol
-  read. `ssh_leaf` answers whether the client's protocol is `SSH_PROTOCOL` (150)
-  or above. Every other form is the one a client at the hub's floor speaks, so
-  dev picks nothing for it.
+- `@dev/ciclient`: `duration` and `ttl`, which give a time flag the unit ci
+  needs. dev reads no ci protocol and writes the one protocol 150 form at each
+  call (`dev help boxes`), so a client below 150 fails on its own argument
+  error.
 - `@dev/host`: `kernel` and `arch`, the one place that reads the host's
   kernel and machine, and `Kernel`, the names `kernel` answers with
   (`DARWIN`, `LINUX` and `WINDOWS`). `DEV_HOST_KERNEL` and `DEV_HOST_ARCH`

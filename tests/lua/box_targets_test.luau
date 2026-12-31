@@ -17,7 +17,7 @@ local TARGET_LS = table.concat({
     '{"target":"freebsd-dev","aliases":[],"machine":"example-box","kind":"incus","arch":"x86_64","vm":true,"vm_pinned_only":false,"shapes":"-","image":"ok","reachable":null,"agent":"freebsd-x86_64 (fleet, built 3d ago, rev 89abcdef0123)","attention":null,"drained":null,"held":null,"over_disk":null,"usable":true}]}',
 }, "\n")
 
-local SPLIT_SHAPES = table.concat({
+local SHAPES = table.concat({
     '{"ok":true,"default_shape":"medium","shapes":[',
     '{"name":"small","cpu":4,"memory_gib":8,"default":false,"targets":[',
     '{"target":"linux-dev","below_min":false,"machines":[{"machine":"example-box","fits":"start","reason":null,"warning":null}]},',
@@ -70,32 +70,21 @@ local function split(out)
     return lines
 end
 
-test("dev reads the targets of every client from target ls", function()
-    -- Ask clients from the floor to the one just below protocol 150, and the first with machine
-    local asked = {
-        ["147"] = "target ls --json\nbox targets --json\n",
-        ["149"] = "target ls --json\nbox targets --json\n",
-        ["150"] = "target ls --json\nmachine sizes --json\n",
-    }
-    for protocol, log in pairs(asked) do
-        local root = sandbox({ target_ls = TARGET_LS, shapes = SPLIT_SHAPES })
-        local out, code = support.dev(
-            root,
-            { "machine", "targets", "--json" },
-            { env = { CI_PROTOCOL = protocol } }
-        )
+test("dev reads the targets from target ls before the sizes", function()
+    -- Ask for the targets as JSON
+    local root = sandbox({ target_ls = TARGET_LS, shapes = SHAPES })
+    local out, code = support.dev(root, { "machine", "targets", "--json" }, ENV)
 
-        -- Print the rows' document and ask for the rows before the sizes
-        eq(code, 0, out)
-        eq(out, (TARGET_LS:gsub("\n", "")) .. "\n")
-        eq(assert(fs.read(root .. "/log")), log)
-        fs.remove(root, { recursive = true })
-    end
+    -- Print the rows' document and ask for the rows before the sizes
+    eq(code, 0, out)
+    eq(out, (TARGET_LS:gsub("\n", "")) .. "\n")
+    eq(assert(fs.read(root .. "/log")), "target ls --json\nmachine sizes --json\n")
+    fs.remove(root, { recursive = true })
 end)
 
-test("targets reads target ls and box targets and prints the same table", function()
+test("targets reads target ls and machine sizes and prints the same table", function()
     -- List the targets
-    local root = sandbox({ target_ls = TARGET_LS, shapes = SPLIT_SHAPES })
+    local root = sandbox({ target_ls = TARGET_LS, shapes = SHAPES })
     local out, code = support.dev(root, { "machine", "targets" }, ENV)
     eq(code, 0, out)
     local lines = split(out)
@@ -111,7 +100,7 @@ test("targets reads target ls and box targets and prints the same table", functi
     eq(#lines, 8)
 
     -- Ask for the rows and then the shapes
-    eq(assert(fs.read(root .. "/log")), "target ls --json\nbox targets --json\n")
+    eq(assert(fs.read(root .. "/log")), "target ls --json\nmachine sizes --json\n")
 
     -- Remove the project
     fs.remove(root, { recursive = true })
@@ -119,7 +108,7 @@ end)
 
 test("--json prints the target ls document", function()
     -- List the targets as JSON
-    local root = sandbox({ target_ls = TARGET_LS, shapes = SPLIT_SHAPES })
+    local root = sandbox({ target_ls = TARGET_LS, shapes = SHAPES })
     local out, code = support.dev(root, { "machine", "targets", "--json" }, ENV)
     eq(code, 0, out)
 
@@ -135,7 +124,7 @@ test("a barred machine and a drained target cannot take a box now", function()
     local rows = TARGET_LS
         :gsub('("target":"linux%-dev".-"drained":)null', '%1"since 5m ago: image swap"', 1)
         :gsub('("target":"mac%-dev".-"held":)null', '%1"since 1h ago: no Mac jobs"', 1)
-    local root = sandbox({ target_ls = rows, shapes = SPLIT_SHAPES })
+    local root = sandbox({ target_ls = rows, shapes = SHAPES })
     local out, code = support.dev(root, { "machine", "targets" }, ENV)
     eq(code, 0, out)
     local lines = split(out)
@@ -152,7 +141,7 @@ test("a failed target ls exits with ci's code and prints its message", function(
     -- Make ci fail the rows
     local root = sandbox({
         target_ls = '{"ok":false,"error":{"message":"the targets are unavailable"}}',
-        shapes = SPLIT_SHAPES,
+        shapes = SHAPES,
     })
     assert(fs.write(root .. "/rc", "4"))
 
@@ -168,7 +157,7 @@ test("a failed target ls exits with ci's code and prints its message", function(
     fs.remove(root, { recursive = true })
 end)
 
-test("a failed box targets exits with ci's code and prints its message", function()
+test("a failed machine sizes exits with ci's code and prints its message", function()
     -- Let the rows through and fail the shapes alone
     local root = sandbox({
         target_ls = TARGET_LS,
@@ -182,13 +171,13 @@ test("a failed box targets exits with ci's code and prints its message", functio
     -- Exit with ci's code and print its message
     eq(code, 3)
     eq(out, "dev machine targets: the shapes are unavailable\n")
-    eq(assert(fs.read(root .. "/log")), "target ls --json\nbox targets --json\n")
+    eq(assert(fs.read(root .. "/log")), "target ls --json\nmachine sizes --json\n")
 
     -- Remove the project
     fs.remove(root, { recursive = true })
 end)
 
-test("a box targets with no ok document ends the run", function()
+test("a machine sizes with no ok document ends the run", function()
     -- Let ci answer the shapes with a document that is not ok
     local root = sandbox({ target_ls = TARGET_LS, shapes = '{"protocol":145}' })
 
@@ -197,7 +186,7 @@ test("a box targets with no ok document ends the run", function()
 
     -- Name the command that printed no ok document
     eq(code, 1)
-    eq(out, "The command `ci box targets` printed no ok document.\n")
+    eq(out, "The command `ci machine sizes` printed no ok document.\n")
 
     -- Remove the project
     fs.remove(root, { recursive = true })
@@ -206,7 +195,7 @@ end)
 test("a target that is not usable cannot take a box now", function()
     -- Mark the linux-dev row unusable though its shape would start
     local rows = TARGET_LS:gsub('("target":"linux%-dev".-"usable":)true', "%1false", 1)
-    local root = sandbox({ target_ls = rows, shapes = SPLIT_SHAPES })
+    local root = sandbox({ target_ls = rows, shapes = SHAPES })
     local out, code = support.dev(root, { "machine", "targets" }, ENV)
     eq(code, 0, out)
 
@@ -255,7 +244,7 @@ end)
 test("a target ls with no targets list ends the run", function()
     -- Let ci answer with a document that holds no targets
     local root =
-        sandbox({ target_ls = '{"protocol":145,"commit":"0123456789ab"}', shapes = SPLIT_SHAPES })
+        sandbox({ target_ls = '{"protocol":145,"commit":"0123456789ab"}', shapes = SHAPES })
 
     -- List the targets
     local out, code = support.dev(root, { "machine", "targets" }, ENV)
@@ -272,7 +261,7 @@ test("targets says when ci lists none", function()
     -- List the targets of a ci with none
     local root = sandbox({
         target_ls = '{"protocol":145,"commit":"0123456789ab","targets":[]}',
-        shapes = SPLIT_SHAPES,
+        shapes = SHAPES,
     })
     local out, code = support.dev(root, { "machine", "targets" }, ENV)
     eq(code, 0, out)
@@ -286,7 +275,7 @@ end)
 
 test("targets refuses an argument", function()
     -- List the targets with an extra word
-    local root = sandbox({ target_ls = TARGET_LS, shapes = SPLIT_SHAPES })
+    local root = sandbox({ target_ls = TARGET_LS, shapes = SHAPES })
     local _, code = support.dev(root, { "machine", "targets", "extra" }, ENV)
 
     -- Refuse the word

@@ -6205,8 +6205,7 @@ The release pipeline:
   printed one, `ship` exits 1, publishes nothing and moves no card.
 - `ci` has no tag event, so `ship` starts the pipeline by name with
   `ci -C WORKSPACE run NAME --tree local --follow --priority -- TAG`, where
-  WORKSPACE is the pinned workspace at the shipped commit. A ci client below
-  protocol 150 gets `--local` in place of `--tree local`. The run uploads that
+  WORKSPACE is the pinned workspace at the shipped commit. The run uploads that
   workspace's tree, never the project root's, and needs no pushed tag. The
   pipeline reads the tag from
   `ci.args`, builds the release binary on each platform with it, tests it and

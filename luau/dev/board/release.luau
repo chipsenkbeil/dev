@@ -1,6 +1,5 @@
 --!strict
 local check = require("@dev/board/check")
-local ciclient = require("@dev/ciclient")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
 local os = require("@dev/os")
@@ -147,10 +146,7 @@ function M.publish(opts: PublishOpts): (Released?, string?)
         env.DEV_AGENT = label
     end
     local words = { "run", opts.pipeline }
-    for _, word in ipairs(ciclient.local_tree()) do
-        words[#words + 1] = word
-    end
-    for _, word in ipairs({ "--follow", "--priority", "--", tag }) do
+    for _, word in ipairs({ "--tree", "local", "--follow", "--priority", "--", tag }) do
         words[#words + 1] = word
     end
     local argv = { CI_COMMAND, "-C", opts.workspace }

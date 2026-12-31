@@ -35,7 +35,6 @@ local function sandbox()
         extend = ONE,
         delete = DELETED,
         retag = RETAGGED,
-        config = "",
     }) do
         assert(fs.write(root .. "/" .. name .. ".json", body))
     end
@@ -86,7 +85,7 @@ local COMMANDS = {
     { { "machine", "show" }, "Show which box?", "show run-a --json" },
     { { "machine", "stop" }, "Stop which box?", "stop run-a --json" },
     { { "machine", "resume" }, "Resume which box?", "resume stop-a --json" },
-    { { "machine", "extend", "--keep" }, "Extend which box?", "extend run-a --keep --json" },
+    { { "machine", "extend", "--keep" }, "Extend which box?", "extend run-a keep --json" },
     {
         { "machine", "tools", "install" },
         "Install tools on which box?",
@@ -113,7 +112,7 @@ for _, case in ipairs(COMMANDS) do
         })
 
         -- Run the command on the picked box
-        eq(read(root, "log"), "box ls --json\nbox " .. case[3] .. "\n")
+        eq(read(root, "log"), "machine ls --json\nmachine " .. case[3] .. "\n")
 
         -- Remove the project
         fs.remove(root, { recursive = true })
@@ -203,24 +202,18 @@ test("rm prints the final line with the archive", function()
     fs.remove(root, { recursive = true })
 end)
 
-test("dev picks the one ci form for every client below protocol 150 for box rm", function()
-    -- Delete a box through each client
-    for _, protocol in ipairs({ "147", "149" }) do
-        local root = sandbox()
-        local out, code = support.dev(
-            root,
-            { "machine", "rm", "run-a", "-y" },
-            env(root, { CI_PROTOCOL = protocol })
-        )
-        eq(code, 0, out)
+test("dev asks ci for rm, which the fake refuses as delete", function()
+    -- Delete a box
+    local root = sandbox()
+    local out, code = support.dev(root, { "machine", "rm", "run-a", "-y" }, env(root))
+    eq(code, 0, out)
 
-        -- Ask ci for rm, which the fake refuses as delete
-        eq(read(root, "log"), "box rm run-a --json\n")
-        fs.remove(root, { recursive = true })
-    end
+    -- Ask ci for rm
+    eq(read(root, "log"), "machine rm run-a --json\n")
+    fs.remove(root, { recursive = true })
 end)
 
-test("retag runs ci box retag with the target and prints the move", function()
+test("retag runs ci machine move with the target and prints the move", function()
     -- Retag a box
     local root = sandbox()
     local out, code =
@@ -231,7 +224,7 @@ test("retag runs ci box retag with the target and prints the move", function()
     eq(out, "retagged run-a to linux-dev\n")
 
     -- Pass the target to ci
-    eq(read(root, "log"), "box retag run-a --target linux-dev --json\n")
+    eq(read(root, "log"), "machine move run-a linux-dev --json\n")
 
     -- Remove the project
     fs.remove(root, { recursive = true })
@@ -289,7 +282,8 @@ test("connect runs the two create pickers when it makes a box", function()
 
     -- Create the box for the project with the picked target and shape
     local log = read(root, "log")
-    local want = "box new --target linux-dev --shape medium --by human:tester --json -- " .. project
+    local want = "machine new --target linux-dev --size medium --by human:tester --json -- "
+        .. project
     ok(log:find(want, 1, true), log)
 
     -- Remove the project

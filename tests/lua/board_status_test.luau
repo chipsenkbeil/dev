@@ -389,31 +389,6 @@ test("status files one Ready card for a failed trunk run and never a second", fu
     ok(calls:find("ps -a --project mine --pipeline trunk --json -n 50", 1, true), calls)
 end)
 
-test(
-    "dev picks the one ci form for every client below protocol 150 for the trunk verdict",
-    function()
-        for _, protocol in ipairs({ "147", "149" }) do
-            -- Fail the newest trunk run on a client of that protocol
-            local root, home = board_sandbox_support.local_sandbox()
-            board_sandbox_support.trunk_run(root, board_sandbox_support.TRUNK.FAILED)
-            local out, code = dev(
-                root,
-                home,
-                { "board", "status" },
-                { env = { CI_PROTOCOL = protocol } }
-            )
-            eq(code, 0, out)
-
-            -- Expect --list and --project, and no older form
-            local calls = read(root, "ci_calls")
-            ok(calls:find("run --list --all --json", 1, true), calls)
-            ok(calls:find("ps -a --project mine --pipeline trunk --json -n 50", 1, true), calls)
-            eq(calls:find("run ls", 1, true), nil, calls)
-            eq(calls:find("--repo", 1, true), nil, calls)
-        end
-    end
-)
-
 test("status prints nothing for a passed, running, interrupted or missing trunk run", function()
     -- Pass the newest trunk run
     local root, home = board_sandbox_support.local_sandbox()

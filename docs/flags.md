@@ -395,8 +395,7 @@ for the job. The job is `<command>`, or the words joined by a hyphen for a
 subcommand (`<command>-<sub>`, and `<command>-<sub>-<sub2>` one level
 deeper). It then runs
 `ci -C <root> run --tree local --follow --job <job> -- <args>` on example-box,
-with `--detach` in place of `--follow`, and never falls back to a local run. A
-ci client below protocol 150 gets `--local` in place of `--tree local`.
+with `--detach` in place of `--follow`, and never falls back to a local run.
 
 Arguments on both sides of the `--` are a usage error, and so are `--detach`,
 `--priority` and `--job-timeout` without `--remote`.

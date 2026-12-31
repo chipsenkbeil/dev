@@ -83,7 +83,7 @@ local function lines_of(path)
     return lines
 end
 
-test("create reads the rows of target ls and the shapes of box targets", function()
+test("create reads the rows of target ls and the shapes of machine sizes", function()
     -- Offer the rows of two targets and the shapes and answer both pickers
     local root = sandbox({ target_ls = ROWS, shapes = SHAPES, create = CREATED })
     local out, code = support.dev(
@@ -99,10 +99,10 @@ test("create reads the rows of target ls and the shapes of box targets", functio
     -- Ask ci for the rows and shapes of every target, then of the picked one, then for the box
     eq(lines_of(root .. "/log"), {
         "target ls --json",
-        "box targets --json",
+        "machine sizes --json",
         "target ls --json",
-        "box targets --target linux-dev --json",
-        "box new --target linux-dev --shape medium --by human:tester --keep --json -- proj",
+        "machine sizes --target linux-dev --json",
+        "machine new --target linux-dev --size medium --by human:tester --keep --json -- proj",
     })
 
     -- Show both pickers their rows, with the os from the agent and the image verdict
@@ -141,7 +141,10 @@ test("--target skips both pickers and takes ci's default shape", function()
     eq(code, 0)
 
     -- Pass no shape to ci and show no picker
-    eq(lines_of(root .. "/log"), { "box new --target linux-dev --by human:tester --json -- proj" })
+    eq(
+        lines_of(root .. "/log"),
+        { "machine new --target linux-dev --by human:tester --json -- proj" }
+    )
     eq(lines_of(root .. "/picks"), {})
 
     -- Remove the project
@@ -160,14 +163,14 @@ test("--shape skips the second picker only", function()
 
     -- Ask ci for the targets once and create with the shape
     local log = lines_of(root .. "/log")
-    eq(log[#log], "box new --target linux-dev --shape large --by human:tester --json -- proj")
+    eq(log[#log], "machine new --target linux-dev --size large --by human:tester --json -- proj")
     eq(#log, 3)
 
     -- Remove the project
     fs.remove(root, { recursive = true })
 end)
 
-test("--arch passes the architecture to ci box new", function()
+test("--arch passes the architecture to ci machine new", function()
     -- Create a box with an architecture
     local root = sandbox({ create = CREATED })
     local _, code = support.dev(
@@ -180,14 +183,14 @@ test("--arch passes the architecture to ci box new", function()
     -- Pass the architecture to ci
     eq(
         lines_of(root .. "/log"),
-        { "box new --target linux-dev --arch aarch64 --by human:tester --json -- proj" }
+        { "machine new --target linux-dev --arch aarch64 --by human:tester --json -- proj" }
     )
 
     -- Remove the project
     fs.remove(root, { recursive = true })
 end)
 
-test("--priority passes the flag to ci box new", function()
+test("--priority passes the flag to ci machine new", function()
     -- Create a box with priority
     local root = sandbox({ create = CREATED })
     local _, code = support.dev(root, {
@@ -205,7 +208,7 @@ test("--priority passes the flag to ci box new", function()
 
     -- Pass the flag to ci after --keep and before --wait
     eq(lines_of(root .. "/log"), {
-        "box new --target linux-dev --by human:tester --keep --priority --wait 30m --json -- proj",
+        "machine new --target linux-dev --by human:tester --keep --priority --wait 30m --json -- proj",
     })
 
     -- Remove the project
@@ -220,7 +223,10 @@ test("without --priority ci gets no --priority flag", function()
     eq(code, 0)
 
     -- Pass no priority to ci
-    eq(lines_of(root .. "/log"), { "box new --target linux-dev --by human:tester --json -- proj" })
+    eq(
+        lines_of(root .. "/log"),
+        { "machine new --target linux-dev --by human:tester --json -- proj" }
+    )
 
     -- Remove the project
     fs.remove(root, { recursive = true })
@@ -249,7 +255,10 @@ test("without --arch ci gets no --arch flag", function()
     eq(code, 0)
 
     -- Pass no architecture to ci
-    eq(lines_of(root .. "/log"), { "box new --target linux-dev --by human:tester --json -- proj" })
+    eq(
+        lines_of(root .. "/log"),
+        { "machine new --target linux-dev --by human:tester --json -- proj" }
+    )
 
     -- Remove the project
     fs.remove(root, { recursive = true })
@@ -266,7 +275,10 @@ test("create at a terminal falls back to LOGNAME when USER is unset", function()
     eq(code, 0)
 
     -- Label the box with LOGNAME
-    eq(lines_of(root .. "/log"), { "box new --target linux-dev --by human:tester2 --json -- proj" })
+    eq(
+        lines_of(root .. "/log"),
+        { "machine new --target linux-dev --by human:tester2 --json -- proj" }
+    )
 
     -- Remove the project
     fs.remove(root, { recursive = true })
@@ -286,7 +298,7 @@ test("without a terminal there are no pickers and ci applies its defaults", func
     eq(out, "Created proj-x1 · linux-dev @ example-box · medium · kept · dev connect proj-x1\n")
 
     -- Leave the target and shape to ci
-    eq(lines_of(root .. "/log"), { "box new --by dotfiles/runner/x --json -- proj" })
+    eq(lines_of(root .. "/log"), { "machine new --by dotfiles/runner/x --json -- proj" })
 
     -- Remove the project
     fs.remove(root, { recursive = true })
@@ -305,7 +317,7 @@ test("create labels the box with DEV_AGENT when --by is missing", function()
     -- Label the box with the agent
     eq(
         lines_of(root .. "/log"),
-        { "box new --target linux-dev --by dotfiles/runner/x --json -- proj" }
+        { "machine new --target linux-dev --by dotfiles/runner/x --json -- proj" }
     )
 
     -- Remove the project
@@ -323,7 +335,7 @@ test("--by wins over DEV_AGENT", function()
     eq(code, 0)
 
     -- Label the box with the --by
-    eq(lines_of(root .. "/log"), { "box new --target linux-dev --by agent:y --json -- proj" })
+    eq(lines_of(root .. "/log"), { "machine new --target linux-dev --by agent:y --json -- proj" })
 
     -- Remove the project
     fs.remove(root, { recursive = true })
@@ -354,7 +366,7 @@ test("cancelling a picker exits 1 and creates nothing", function()
 
     -- Leave out any create call
     for _, line in ipairs(lines_of(root .. "/log")) do
-        eq(line:find("box new", 1, true), nil)
+        eq(line:find("machine new", 1, true), nil)
     end
 
     -- Remove the project
@@ -425,27 +437,6 @@ test("a machine ci could not ask makes every target unpickable", function()
     fs.remove(root, { recursive = true })
 end)
 
-test("dev picks the one ci form for every client below protocol 150 for box new", function()
-    for _, protocol in ipairs({ "147", "149" }) do
-        -- Create a box through a client of that protocol
-        local root = sandbox({ create = CREATED })
-        local out, code = support.dev(
-            root,
-            { "machine", "new", "--target", "linux-dev", "proj" },
-            env(root, { CI_PROTOCOL = protocol })
-        )
-        eq(code, 0, out)
-
-        -- Ask ci for new and read the protocol once
-        eq(
-            lines_of(root .. "/log"),
-            { "box new --target linux-dev --by human:tester --json -- proj" }
-        )
-        eq(lines_of(root .. "/log.version"), { "version" })
-        fs.remove(root, { recursive = true })
-    end
-end)
-
 test("dev passes every ci time flag a duration with a unit for a box lifetime", function()
     -- Hand ci hours with an h and a wait with its unit
     local root = sandbox({ create = CREATED })
@@ -457,7 +448,7 @@ test("dev passes every ci time flag a duration with a unit for a box lifetime", 
     eq(code, 0, out)
     eq(
         lines_of(root .. "/log"),
-        { "box new --target linux-dev --by human:tester --ttl 8h --wait 30s --json -- proj" }
+        { "machine new --target linux-dev --by human:tester --ttl 8h --wait 30s --json -- proj" }
     )
 
     -- Hand ci a duration as given
@@ -471,7 +462,7 @@ test("dev passes every ci time flag a duration with a unit for a box lifetime", 
     eq(code, 0, out)
     eq(
         lines_of(root .. "/log"),
-        { "box new --target linux-dev --by human:tester --ttl 1h30m --json -- proj" }
+        { "machine new --target linux-dev --by human:tester --ttl 1h30m --json -- proj" }
     )
 
     -- Remove the project

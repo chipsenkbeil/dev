@@ -13,13 +13,14 @@ local STUB = table.concat({
     'root=""',
     'if [ "$1" = -C ]; then root="$2"; shift 2; fi',
     'case "$1 ${2:-}" in',
-    '"--json --version")',
-    "    printf 'version\\n' >>\"$STUB_LOG.version\"",
-    '    case "${CI_STUB_VERSION:-}" in',
-    '    fail) echo "ci is broken" >&2; exit 7 ;;',
-    '    bad) echo "not json"; exit 0 ;;',
-    "    esac",
-    '    printf \'{"protocol":%s}\\n\' "${CI_PROTOCOL:-147}"',
+    '"machine ls")',
+    '    printf \'%s\\n\' "$*" >>"$STUB_LOG.forms"',
+    '    echo \'{"ok":true,"boxes":[{"name":"b1","state":"running","tailnet_name":"b1"}]}\'',
+    "    ;;",
+    '"host ls")',
+    '    printf \'%s\\n\' "$*" >>"$STUB_LOG.forms"',
+    '    printf \'{"machines":[],"connectables":[{"name":"vm1","machine":"m","kind":"incus",\'',
+    '    printf \'"user":"dev","state":"running"}],"connectable_notes":[]}\\n\'',
     "    ;;",
     '"run --list")',
     '    printf \'%s\\n\' "$*" >>"$STUB_LOG.list"',
@@ -115,6 +116,9 @@ local STUB = table.concat({
     "        printf 'binary\\n' >\"$3/${2##*/}\"",
     "    fi",
     "    ;;",
+    "*)",
+    '    printf \'%s\\n\' "$*" >>"$STUB_LOG.unknown"',
+    "    ;;",
     "esac",
     "",
 }, "\n")
@@ -202,7 +206,8 @@ local function dev(root, base, args, env)
     -- Start each run with an empty ci log
     fs.remove(base .. "/log")
     fs.remove(base .. "/log.list")
-    fs.remove(base .. "/log.version")
+    fs.remove(base .. "/log.forms")
+    fs.remove(base .. "/log.unknown")
 
     -- Run dev from the project with the sandboxed environment
     local out, code = os.capture(
@@ -220,7 +225,9 @@ test("--remote runs ci with the arguments after -- as separate words", function(
     eq(code, 0)
     eq(
         log,
-        "ci -C " .. root .. " [run] [--local] [--follow] [--job] [test] [--] [a] [b c] [$(x)]\n"
+        "ci -C "
+            .. root
+            .. " [run] [--tree] [local] [--follow] [--job] [test] [--] [a] [b c] [$(x)]\n"
     )
 end)
 
@@ -298,7 +305,12 @@ test("remote hands arguments given without -- to the job", function()
     local root, base = setup()
     local _, code, log = dev(root, base, { "--remote", "test", "name", "other" })
     eq(code, 0)
-    eq(log, "ci -C " .. root .. " [run] [--local] [--follow] [--job] [test] [--] [name] [other]\n")
+    eq(
+        log,
+        "ci -C "
+            .. root
+            .. " [run] [--tree] [local] [--follow] [--job] [test] [--] [name] [other]\n"
+    )
 end)
 
 test("a verb runs every job its remote.jobs entry lists in one ci run", function()
@@ -311,14 +323,14 @@ test("a verb runs every job its remote.jobs entry lists in one ci run", function
         log,
         "ci -C "
             .. root
-            .. " [run] [--local] [--follow] [--job] [test] [--job] [widget-save] [--] [a]\n"
+            .. " [run] [--tree] [local] [--follow] [--job] [test] [--job] [widget-save] [--] [a]\n"
     )
 
     -- Leave the entry of another verb alone
     assert(fs.write(root .. "/.dev/config.toml", '[remote.jobs]\nother = ["widget-save"]\n'))
     _, code, log = dev(root, base, { "--remote", "test" })
     eq(code, 0)
-    eq(log, "ci -C " .. root .. " [run] [--local] [--follow] [--job] [test] [--]\n")
+    eq(log, "ci -C " .. root .. " [run] [--tree] [local] [--follow] [--job] [test] [--]\n")
 end)
 
 test("a listed job missing from the pipeline is refused before ci starts", function()
@@ -413,7 +425,7 @@ test("with no setting a command with a job runs on ci and --local keeps it here"
     local root, base = setup()
     local _, code, log = dev(root, base, { "test", "a", "--", "b" })
     eq(code, 0)
-    eq(log, "ci -C " .. root .. " [run] [--local] [--follow] [--job] [test] [--] [a] [b]\n")
+    eq(log, "ci -C " .. root .. " [run] [--tree] [local] [--follow] [--job] [test] [--] [a] [b]\n")
 
     -- Keep the run here under the local flag
     _, _, log = dev(root, base, { "--local", "test" })
@@ -765,7 +777,7 @@ test("-- before the command or parent command still names the job", function()
     })
     local _, code, log = dev(root, base, { "--remote", "--", "test", "a" })
     eq(code, 0)
-    eq(log, "ci -C " .. root .. " [run] [--local] [--follow] [--job] [test] [--] [a]\n")
+    eq(log, "ci -C " .. root .. " [run] [--tree] [local] [--follow] [--job] [test] [--] [a]\n")
 
     -- Name a parent command's job after a leading double dash
     _, code, log = dev(root, base, { "--remote", "--", "widget", "save" })
@@ -789,7 +801,7 @@ test("-v prints the ci argv to stderr", function()
     local root, base = setup()
     local out, code = dev(root, base, { "-v", "--remote", "test", "--", "a" })
     eq(code, 0)
-    ok(out:find("+ ci -C " .. root .. " run --local --follow --job test -- a\n", 1, true), out)
+    ok(out:find("+ ci -C " .. root .. " run --tree local --follow --job test -- a\n", 1, true), out)
 end)
 
 test("arguments after -- reach the job untouched", function()
@@ -840,7 +852,7 @@ test("the project's helpers/remote.luau passes real suite paths and filters to c
         log,
         "ci -C "
             .. root
-            .. " [run] [--local] [--follow] [--job] [test] [--] [-j] [1] [lintset::] [./tests/lua/]\n"
+            .. " [run] [--tree] [local] [--follow] [--job] [test] [--] [-j] [1] [lintset::] [./tests/lua/]\n"
     )
 end)
 
@@ -851,13 +863,15 @@ test("the project's helpers/remote.luau sends soak to the soak pipeline", functi
     eq(code, 0)
     eq(
         log,
-        "ci -C " .. root .. " [run] [soak] [--local] [--follow] [--job] [soak] [--] [--runs] [5]\n"
+        "ci -C "
+            .. root
+            .. " [run] [soak] [--tree] [local] [--follow] [--job] [soak] [--] [--runs] [5]\n"
     )
 
     -- Send a detached soak run to the soak pipeline
     _, code, log = dev(root, base, { "--remote", "--detach", "soak" })
     eq(code, 0)
-    eq(log, "ci -C " .. root .. " [run] [soak] [--local] [--detach] [--job] [soak] [--]\n")
+    eq(log, "ci -C " .. root .. " [run] [soak] [--tree] [local] [--detach] [--job] [soak] [--]\n")
 end)
 
 test(
@@ -866,7 +880,7 @@ test(
         local root, base = project_runner()
         local _, code, log = dev(root, base, { "--remote", "test", "--", "x" })
         eq(code, 0)
-        eq(log, "ci -C " .. root .. " [run] [--local] [--follow] [--job] [test] [--] [x]\n")
+        eq(log, "ci -C " .. root .. " [run] [--tree] [local] [--follow] [--job] [test] [--] [x]\n")
     end
 )
 
@@ -886,11 +900,18 @@ test("the project's helpers/remote.luau keeps -v and -vv for the ci echo", funct
     for _, flag in ipairs({ "-v", "-vv" }) do
         local out = dev(root, base, { flag, "--remote", "soak" })
         ok(
-            out:find("+ ci -C " .. root .. " run soak --local --follow --job soak --\n", 1, true),
+            out:find(
+                "+ ci -C " .. root .. " run soak --tree local --follow --job soak --\n",
+                1,
+                true
+            ),
             out
         )
         out = dev(root, base, { flag, "--remote", "test" })
-        ok(out:find("+ ci -C " .. root .. " run --local --follow --job test --\n", 1, true), out)
+        ok(
+            out:find("+ ci -C " .. root .. " run --tree local --follow --job test --\n", 1, true),
+            out
+        )
     end
 
     -- Stay quiet without a verbose flag
@@ -1127,7 +1148,7 @@ test("a word after -- is never taken for a global flag", function()
     local root, base = setup()
     local _, code, log = dev(root, base, { "test", "--", "--local", "-C" })
     eq(code, 0)
-    eq(log, `ci -C {root} [run] [--local] [--follow] [--job] [test] [--] [--local] [-C]\n`)
+    eq(log, `ci -C {root} [run] [--tree] [local] [--follow] [--job] [test] [--] [--local] [-C]\n`)
 end)
 
 test("each placement flag is refused with the value it takes moved along", function()
@@ -1351,7 +1372,7 @@ local function fetch_setup()
 end
 
 local FETCH_LOG = table.concat({
-    "ci -C %s [run] [client] [--local] [--detach] [--job] [client:%s] [--arch] [%s]",
+    "ci -C %s [run] [client] [--tree] [local] [--detach] [--job] [client:%s] [--arch] [%s]",
     "ci -C %s [ps] [-w]",
     "ci -C %s [ps] [--json]",
     "ci -C %s [cp] [123abc:client.2.%s/ci] [--force]",
@@ -1383,25 +1404,13 @@ test("a fetch command picks the target for this host's OS and architecture", fun
     eq(log, FETCH_LOG:format(root, "linux-x86-rust", "x86_64", root, root, root, "linux-x86-rust"))
 end)
 
-test("dev remote and the client verb pass the tree flag to a protocol 150 client", function()
-    -- Run a job remote at protocol 150 and at the protocol just below it
-    local root, base = setup()
-    local out, code, log = dev(root, base, { "--remote", "test" }, { CI_PROTOCOL = "150" })
-    eq(code, 0, out)
-    eq(log, "ci -C " .. root .. " [run] [--tree] [local] [--follow] [--job] [test] [--]\n")
-    out, code, log = dev(root, base, { "--remote", "test" }, { CI_PROTOCOL = "149" })
-    eq(code, 0, out)
-    eq(log, "ci -C " .. root .. " [run] [--local] [--follow] [--job] [test] [--]\n")
-
-    -- Fetch a file at protocol 150 and below it
-    root, base = fetch_setup()
-    out, code, log = dev(root, base, { "show" }, { CI_PROTOCOL = "150" })
+test("a fetch command passes the tree flag to ci", function()
+    -- Fetch a file and read the words of the run
+    local root, base = fetch_setup()
+    local out, code, log = dev(root, base, { "show" })
     eq(code, 0, out)
     ok(log:find("[run] [client] [--tree] [local] [--detach] [--job]", 1, true), log)
     ok(not log:find("[--local]", 1, true), log)
-    out, code, log = dev(root, base, { "show" }, { CI_PROTOCOL = "149" })
-    eq(code, 0, out)
-    ok(log:find("[run] [client] [--local] [--detach] [--job]", 1, true), log)
 end)
 
 test("a fetch command under --local or default local runs here with no fetch", function()
@@ -1495,7 +1504,7 @@ local PATCH_COMMAND = table.concat({
 }, "\n")
 
 local PATCH_LOG = table.concat({
-    "ci -C %s [run] [client] [--local] [--detach] [--job] [client:macos-vm-rust]",
+    "ci -C %s [run] [client] [--tree] [local] [--detach] [--job] [client:macos-vm-rust]",
     "ci -C %s [ps] [-w]",
     "ci -C %s [ps] [--json]",
     "ci -C %s [cp] [123abc:client.2.macos-vm-rust/fmt.patch] [--force]",
@@ -1661,7 +1670,7 @@ test("a patch command hands the words after -- to the job and applies its patch"
     eq(code, 0, out)
     eq(fs.read(root .. "/a.txt"), "new\n")
     local expected = table.concat({
-        "ci -C %s [run] [client] [--local] [--detach] [--job] [client:macos-vm-rust] [--] [-p] [serde]",
+        "ci -C %s [run] [client] [--tree] [local] [--detach] [--job] [client:macos-vm-rust] [--] [-p] [serde]",
         "ci -C %s [ps] [-w]",
         "ci -C %s [ps] [--json]",
         "ci -C %s [cp] [123abc:client.2.macos-vm-rust/fmt.patch] [--force]",
@@ -2021,48 +2030,48 @@ local function lines_of(path: string): { string }
     return lines
 end
 
-test(
-    "dev picks the one ci form for every client below protocol 150 for the job listings",
-    function()
-        -- List jobs with --list for each client
-        for _, protocol in ipairs({ "147", "149" }) do
-            local root, base = setup()
-            local out, code = dev(root, base, { "--remote", "test" }, { CI_PROTOCOL = protocol })
-            eq(code, 0, out)
-            eq(lines_of(base .. "/log.list"), { "run --list --json" })
-
-            -- List every pipeline for a fetch command the same way
-            root, base = fetch_setup()
-            out, code = dev(root, base, { "show" }, { CI_PROTOCOL = protocol })
-            eq(code, 0, out)
-            eq(lines_of(base .. "/log.list"), { "run --list --all --json" })
-        end
-    end
-)
-
-test("dev lists jobs with one form and reads the ci protocol once for the tree words", function()
-    -- Make two listing calls in one run, one for the default and one for the runner
+test("dev lists jobs with one ci form for a remote run and for a fetch command", function()
+    -- List jobs with --list for a remote run
     local root, base = setup()
-    local out, code = dev(root, base, { "test" }, { CI_PROTOCOL = "149" })
+    local out, code = dev(root, base, { "--remote", "test" })
     eq(code, 0, out)
-    eq(lines_of(base .. "/log.list"), { "run --list --json", "run --list --json" })
-    eq(lines_of(base .. "/log.version"), { "version" })
+    eq(lines_of(base .. "/log.list"), { "run --list --json" })
+
+    -- List every pipeline for a fetch command the same way
+    root, base = fetch_setup()
+    out, code = dev(root, base, { "show" })
+    eq(code, 0, out)
+    eq(lines_of(base .. "/log.list"), { "run --list --all --json" })
 end)
 
-test("dev stops with the ci command and its output when the protocol read fails", function()
-    -- Refuse a client that exits with an error
+test("dev asks for the job list once for the default and once for the runner", function()
+    -- Make two listing calls in one run, one for the default and one for the runner
     local root, base = setup()
-    local out, code = dev(root, base, { "--remote", "test" }, { CI_STUB_VERSION = "fail" })
-    eq(code, 1)
-    ok(out:find("The command `ci --json --version` gave no protocol.", 1, true), out)
-    ok(out:find("It exited 7", 1, true), out)
-    eq(lines_of(base .. "/log.list"), { "run --list --json" })
+    local out, code = dev(root, base, { "test" })
+    eq(code, 0, out)
+    eq(lines_of(base .. "/log.list"), { "run --list --json", "run --list --json" })
+end)
 
-    -- Refuse an answer that holds no protocol
-    out, code = dev(root, base, { "--remote", "test" }, { CI_STUB_VERSION = "bad" })
-    eq(code, 1)
-    ok(out:find("It exited 0 and printed: not json", 1, true), out)
-    eq(lines_of(base .. "/log.list"), { "run --list --json" })
+test("dev speaks the protocol 150 forms with no protocol read", function()
+    -- Run a job on the local tree and name no protocol
+    local root, base = setup()
+    write_exec(base .. "/bin/ssh", "#!/bin/sh\nexit 0\n")
+    local out, code, log = dev(root, base, { "--remote", "test" })
+    eq(code, 0, out)
+    eq(log, "ci -C " .. root .. " [run] [--tree] [local] [--follow] [--job] [test] [--]\n")
+    eq(fs.read(base .. "/log.unknown"), nil)
+
+    -- Call the machine group of a box
+    out, code = dev(root, base, { "machine", "ls" })
+    eq(code, 0, out)
+    eq(lines_of(base .. "/log.forms"), { "machine ls --json" })
+    eq(fs.read(base .. "/log.unknown"), nil)
+
+    -- List the hosts of dev connect through host ls
+    out, code = dev(root, base, { "connect", "vm1" })
+    eq(code, 0, out)
+    eq(lines_of(base .. "/log.forms"), { "machine ls --json", "host ls --json" })
+    eq(fs.read(base .. "/log.unknown"), nil)
 end)
 
 test("dev passes every ci time flag a duration with a unit for the run timeout", function()
