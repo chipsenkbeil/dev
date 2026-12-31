@@ -87,7 +87,8 @@ return {
                 end
                 ci.sh(
                     "git init -q && git add -A"
-                        .. " && git -c user.name=ci -c user.email=ci@localhost commit -q -m tree"
+                        .. " && git -c user.name=ci -c user.email=ci@localhost"
+                        .. " commit -q --allow-empty -m tree"
                         .. " && "
                         .. CARGO
                         .. resolve
@@ -121,7 +122,8 @@ return {
                 ci.sh(CARGO .. "cargo build --locked", { title = "build" })
                 ci.sh(
                     "git init -q && git add -A"
-                        .. " && git -c user.name=ci -c user.email=ci@localhost commit -q -m tree"
+                        .. " && git -c user.name=ci -c user.email=ci@localhost"
+                        .. " commit -q --allow-empty -m tree"
                         .. " && "
                         .. CARGO
                         .. "./target/debug/dev docs </dev/null && git add -A"
