@@ -4118,6 +4118,15 @@ and an extra word is a usage error with exit 2. It writes nothing.
   verify stage of the child's own board), landed (the release stage), ready,
   held (the waiting or blocked stage) and not planned (the backlog or icebox
   stage, or no column). A done child is in no count.
+- An epic with held children gets a held by line after its counts, to show
+  what holds it up. For each held child it follows the first open
+  `blocked_by` link of each card, across boards, at most 4 links deep, to the
+  card that has no open blocker of its own. A done blocker holds nothing, and a
+  blocker in the release stage is a head that holds its dependants until it
+  ships. The line names up to 3 heads as
+  `BOARD ID COLUMN holds N`, the one that holds up the most children first, and
+  it is left out when no held child has an open blocker. One report reads each
+  card and each list of links once.
 - Each board a child sits on opens once for the whole report. A child whose
   board cannot be opened counts as `unread N`, a figure the line adds only when
   it is above 0, and the report goes on with the other epics.

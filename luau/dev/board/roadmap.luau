@@ -1,4 +1,6 @@
 --!strict
+local chain = require("@dev/board/chain")
+local config = require("@dev/config")
 local core = require("@dev/board/core")
 local epics = require("@dev/board/epics")
 local guards = require("@dev/board/guards")
@@ -49,11 +51,28 @@ local function stages_of(home: core.Backend): (core.Stages?, string?)
     return core.stages(home.column_map, finished, waiting, core.gate_of(home)), nil
 end
 
+---Name the stages of a board a card sits on, opening the board once for the whole report.
+---@param home the roadmap board, which holds each card that names no board
+---@param kept the board each name opened to so far
+---@param name the board's name, nil for the roadmap board
+---@return the stages, nil when the board cannot be opened or read
+local function stages_on(home: core.Backend, kept: Kept, name: string?): core.Stages?
+    local key = name or ""
+    local board = kept[key]
+    if board == nil then
+        local opened = if name then (home:other_board(name)) else home
+        board = { stages = if opened then stages_of(opened) else nil }
+        kept[key] = board
+    end
+    return board.stages
+end
+
 ---Add a child to the count its column falls in.
 ---@param counts the counts to add to
 ---@param stages the stages of the child's board
 ---@param column the child's column, nil when the board names none
-local function tally(counts: Counts, stages: core.Stages, column: string?)
+---@return whether the child counted as held
+local function tally(counts: Counts, stages: core.Stages, column: string?): boolean
     if column == nil then
         counts.not_planned += 1
     elseif column == stages.progress or column == stages.review or column == stages.verify then
@@ -64,9 +83,11 @@ local function tally(counts: Counts, stages: core.Stages, column: string?)
         counts.ready += 1
     elseif column == stages.blocked or column == stages.waiting then
         counts.held += 1
+        return true
     else
         counts.not_planned += 1
     end
+    return false
 end
 
 ---Count the open children of an epic by the stage of the board each child sits on.
@@ -74,27 +95,94 @@ end
 ---@param children the children the board lists
 ---@param kept the board each name opened to so far
 ---@return the counts
-local function count_children(home: core.Backend, children: { core.Child }, kept: Kept): Counts
+---@return the children counted as held
+local function count_children(
+    home: core.Backend,
+    children: { core.Child },
+    kept: Kept
+): (Counts, { core.Child })
     local counts: Counts =
         { in_flight = 0, landed = 0, ready = 0, held = 0, not_planned = 0, unread = 0 }
+    local held: { core.Child } = {}
     for _, child in ipairs(children) do
         if child.done then
             continue
         end
-        local key = child.board or ""
-        local board = kept[key]
-        if board == nil then
-            local opened = if child.board then (home:other_board(child.board)) else home
-            board = { stages = if opened then stages_of(opened) else nil }
-            kept[key] = board
-        end
-        if board.stages then
-            tally(counts, board.stages, child.column)
-        else
+        local stages = stages_on(home, kept, child.board)
+        if not stages then
             counts.unread += 1
+        elseif tally(counts, stages, child.column) then
+            held[#held + 1] = child
         end
     end
-    return counts
+    return counts, held
+end
+
+---A card that holds up some children of an epic.
+type Holder = {
+    ---the card and its board
+    head: chain.Head,
+    ---how many children it holds up
+    count: number,
+    ---the place it was first met, which orders holders that hold up as many
+    order: number,
+}
+
+---Write the third line of an epic's block.
+---@param reader the reads to use, kept for the whole report
+---@param home the roadmap board
+---@param kept the board each name opened to so far
+---@param held the children of the epic counted as held
+---@param roadmap_name the name of the roadmap board
+---@return the line, nil when no child has a head
+local function held_by_line(
+    reader: chain.Reader,
+    home: core.Backend,
+    kept: Kept,
+    held: { core.Child },
+    roadmap_name: string
+): string?
+    -- Count the children each head holds up
+    local function landed(board: string?, card: core.Card): boolean
+        local stages = stages_on(home, kept, board)
+        return stages ~= nil and card.column == stages.release
+    end
+    local by_key: { [string]: Holder } = {}
+    local holders: { Holder } = {}
+    for _, child in ipairs(held) do
+        local head = chain.head(reader, child.board, child.id, landed)
+        if not head then
+            continue
+        end
+        local key = `{head.board or ""}:{head.card.id}`
+        local holder = by_key[key]
+        if not holder then
+            holder = { head = head, count = 0, order = #holders + 1 }
+            by_key[key] = holder
+            holders[#holders + 1] = holder
+        end
+        holder.count += 1
+    end
+    if #holders == 0 then
+        return nil
+    end
+
+    -- Name the heads that hold up the most children first, at most 3
+    table.sort(holders, function(a: Holder, b: Holder): boolean
+        if a.count ~= b.count then
+            return a.count > b.count
+        end
+        return a.order < b.order
+    end)
+    local MAX_HEADS = 3
+    local parts: { string } = {}
+    for i = 1, math.min(MAX_HEADS, #holders) do
+        local holder = holders[i]
+        local card = holder.head.card
+        parts[i] = `{holder.head.board or roadmap_name} {card.id:sub(1, core.MIN_PREFIX)} `
+            .. `{card.column} holds {holder.count}`
+    end
+    return `   held by {table.concat(parts, ", ")}`
 end
 
 ---Write the second line of an epic's block.
@@ -146,6 +234,10 @@ function M.run(backend: core.Backend): guards.Result
     end
     local lines: { string } = {}
     local kept: Kept = {}
+    local reader = chain.reader(roadmap.board)
+    local root = backend.root
+    local named: unknown = if root then config.get(root, epics.ROADMAP_KEY) else nil
+    local roadmap_name = if type(named) == "string" then named else ""
     for rank, epic in ipairs(roadmap.epics) do
         local family, message = roadmap.board:family(epic.id)
         if not family then
@@ -154,11 +246,15 @@ function M.run(backend: core.Backend): guards.Result
         local children = family.children
         local done = if children then children.done else 0
         local total = if children then children.total else 0
-        local counts =
+        local counts, held =
             count_children(roadmap.board, if children then children.items or {} else {}, kept)
         lines[#lines + 1] =
             `{rank}. {epic.id:sub(1, core.MIN_PREFIX)} {epic.name}: {done} of {total} done`
         lines[#lines + 1] = `   {counts_line(counts)}`
+        local held_by = held_by_line(reader, roadmap.board, kept, held, roadmap_name)
+        if held_by then
+            lines[#lines + 1] = held_by
+        end
     end
     local iceboxed, message = icebox_count(roadmap.board)
     if not iceboxed then
