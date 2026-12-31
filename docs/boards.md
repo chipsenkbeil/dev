@@ -2954,7 +2954,7 @@ the cards.
 
 `dev board next [--column C] [--for planner|lead] [--lane L] [--max-size N]`
 prints the top Ready card that is unclaimed, not blocked and not labelled
-`needs:human` or `run`.
+`needs:human` or `run`, ranked by the tiers below.
 
 - `--lane L` takes the top such card of one swimlane, with the same usage error
   as `ls` for a lane the board lacks.
@@ -2999,6 +2999,42 @@ prints the top Ready card that is unclaimed, not blocked and not labelled
   absent, skips a card bigger than N Pomodori. That keeps a small model from
   taking a bigger card.
 - A card with no size passes. With neither set, nothing is skipped.
+
+On the Ready column `next` ranks every card it may take in three tiers and
+prints the first card of the lowest tier:
+
+- Tier 1 is a card labelled `trunk-blocker`.
+- Tier 2 is a child of a started epic, and any card that a child of a started
+  epic holds a `blocked_by` link to, on this board or another. The epic listed
+  first on the board comes first, and an epic on another board comes after
+  every epic of this one.
+- Tier 3 is every other card.
+
+A tier outranks a lane: inside a tier the lane order and then the board
+position decide, as they do for one lane.
+
+An epic is started when any of its children sits in In Progress, Review,
+Verify, Release or Done of that child's own board. A child in Backlog, Ready,
+Waiting or Blocked never starts it. Nothing is flagged: `next` reads the
+columns of the children each time. On Pomb it reads each open epic once, the
+links of each child of a started epic that has not started, the family of a
+card's epic when that epic is not one of the board's open epics, and the cards
+that each remaining Ready card blocks.
+
+The `[board.epics]` table caps the started epics of the board. The key
+max_started defaults to 2 when neither the project nor the user config sets
+it. The project file wins over the user file. While that many epics are
+started, `next` skips a child of an epic that is not started and still offers
+every other card by its tier. The cap is advisory: `take` and `move` refuse
+nothing for it. A value that is not a whole number from 1 up makes `next` exit
+1 and name `board.epics.max_started`. When the open columns cannot be read,
+`next` warns once on stderr, ranks as if no epic were started and goes on.
+Another `--column` ranks nothing.
+
+```toml
+[board.epics]
+max_started = 3
+```
 
 ### boards
 
@@ -3997,8 +4033,9 @@ The layout, top to bottom:
 - On a Pomb board, `link: <url>/t/<card id>` under that line, the link that
   opens the card. A local board has no host and prints none.
 - On a child, `parent: <id prefix> <name>` under the `ls` line. On an epic,
-  `kind: epic, N open` above it and `children: N of M done`. On a Pomb board,
-  one line follows for each child in the task's `children` list:
+  `kind: epic, N open` above it and `children: N of M done`. One line follows
+  for each child the board lists (Pomb's `children` list, or a local board's
+  linked cards):
   `- [<board>] <id prefix> <name> (<column>)`. A child on another board carries
   that board's name in brackets, and one on the epic's own board has none.
 - A blank line and the description (`no description` when empty), from the

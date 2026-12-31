@@ -1254,6 +1254,7 @@ function Backend.__card(self: Backend, task: Doc): core.Card
     return {
         stacking = if stacking_key then shape.text(shape.field(task.fields, stacking_key)) else nil,
         epic = epic_counts(task),
+        parent = shape.text(present(shape.field(present(task.parent), "id"))),
         due = if due_at then due_at:match("^%d%d%d%d%-%d%d%-%d%d") else nil,
         kind = if task.kind == core.Kind.EPIC then core.Kind.EPIC else core.Kind.TASK,
         checks = runs_of(task, checks_key),
@@ -1472,6 +1473,13 @@ function Backend.entered(self: Backend): ({ [string]: string }?, string?)
     return times, nil
 end
 
+type Best = {
+    ---the best card ranked so far
+    card: core.Card?,
+    ---its rank
+    rank: core.Rank?,
+}
+
 ---@param column the column's name
 ---@param opts the options `next` was given
 function Backend.next(self: Backend, column: string, opts: core.NextOpts?): (core.Card?, string?)
@@ -1501,29 +1509,35 @@ function Backend.next(self: Backend, column: string, opts: core.NextOpts?): (cor
         end
         filters[#filters + 1] = ""
     end
+    local best: Best = {}
     for _, lane_filter in ipairs(filters) do
         local card
         local scope = { filter = ready_filter .. lane_filter, ready = ready_filter ~= "" }
-        card, message = self:__next_in(id, scope, opts)
+        card, message = self:__next_in(id, scope, opts, best)
         if card or message then
             return card, message
         end
     end
-    return nil, nil
+    return best.card, nil
 end
 
 ---Find the first card a runner may take in one column, within one lane filter.
+---
+---With `opts.tier` set it returns only a tier 1 card, and leaves the best card ranked so far in
+---`best` for the caller to return once every lane was read.
 ---@private
 ---@param id the column's id
 ---@param scope the query filters to add, and whether the column is Ready
 ---@param opts the options `next` was given
+---@param best the card and rank that lead so far, which this call may replace
 ---@return the first card that may be taken
 ---@return why the board could not be read
 function Backend.__next_in(
     self: Backend,
     id: string,
     scope: { filter: string, ready: boolean },
-    opts: core.NextOpts?
+    opts: core.NextOpts?,
+    best: Best
 ): (core.Card?, string?)
     local filter, ready = scope.filter, scope.ready
     local label = opts and opts.label
@@ -1576,17 +1590,31 @@ function Backend.__next_in(
                 and (not label or core.labelled(card, label))
                 and core.fits(card, opts and opts.max_size)
             then
-                local comments
-                if not ready then
+                local rank: core.Rank?
+                local rank_of = opts and opts.tier
+                if rank_of then
+                    rank, message = rank_of(card)
+                    if message then
+                        return nil, message
+                    end
+                    if not rank or not core.ranks_first(rank, best.rank) then
+                        continue
+                    end
+                end
+                if ready then
+                    local comments
+                    comments, message = self:comments(item_id)
+                    if not comments then
+                        return nil, message
+                    end
+                    if core.open_question(comments) then
+                        continue
+                    end
+                end
+                if not rank or rank.tier == core.TIER_TRUNK_BLOCKER then
                     return card, nil
                 end
-                comments, message = self:comments(item_id)
-                if not comments then
-                    return nil, message
-                end
-                if not core.open_question(comments) then
-                    return card, nil
-                end
+                best.card, best.rank = card, rank
             end
         end
         cursor = shape.text(present(page.next_cursor))

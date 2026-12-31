@@ -829,7 +829,7 @@ test("add once reads the open columns and ignores a Done card of that name", fun
 end)
 
 test("a failed read keeps its result in each of the readers", function()
-    -- Refuse the In Progress list and check the overlap warning stays silent
+    -- Refuse the In Progress list and check next goes on, with one ranking warning and no overlap
     local export = export_with_files(OVERLAP_FILES, FLIGHT)
     local root, home = sandbox({ export = export, detail = FLOW_DETAIL })
     override(root, {
@@ -838,7 +838,8 @@ test("a failed read keeps its result in each of the readers", function()
     local out, code, errors = dev(root, home, { "board", "next" }, { split = true })
     eq(code, 0, errors)
     ok(out:find("11111111  Ready", 1, true), out)
-    eq(errors, "")
+    ok(errors:find("open columns could not be read", 1, true), errors)
+    eq(errors:find("overlaps", 1, true), nil)
 
     -- Refuse the Ready list and check the chain walk returns the message
     local links = '[{"kind":"blocked_by","target_id":"' .. ID_C .. '"}]'

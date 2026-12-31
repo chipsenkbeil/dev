@@ -8,6 +8,8 @@ local cmd_board = require("@dev/cmd/board")
 local fs = require("@dev/fs")
 local dev_os = require("@dev/os")
 local json = require("@dev/json")
+local core = require("@dev/board/core")
+local epics = require("@dev/board/epics")
 local pomb = require("@dev/board/pomb")
 local support = require("./support")
 local board_support = require("./board_support")
@@ -25,6 +27,14 @@ local COMMENT_2 = board_support.COMMENT_2
 local new_card_args = board_support.new_card_args
 local NOW = board_support.NOW
 local aged = board_support.aged
+local LOCAL_PROJECT = table.concat({ "[board]", 'backend = "local"', 'name = "mine"', "" }, "\n")
+local COLUMN = support.COLUMN_NAME
+local CAP_THREE = table.concat({ "[board.epics]", "max_started = 3", "" }, "\n")
+local CAP_ONE = table.concat({ "[board.epics]", "max_started = 1", "" }, "\n")
+
+-- The stage columns of the other board in the fakes, none of which share a name with this board's
+local FAR = { PROGRESS = "Doing", REVIEW = "Checking", DONE = "Closed" }
+local WAITING = "Waiting"
 
 test("next shows the top card or says none", function()
     local result = cmd_board.run("next", {}, fake(sample()))
@@ -747,4 +757,512 @@ test("next reads no trunk verdict when its own read of the board failed", functi
     eq(code, 1, out)
     eq(out:find("trunk:", 1, true), nil)
     eq(board_sandbox_support.read(root, "ci_calls"), "")
+end)
+
+local function tier_id(number)
+    return string.format("%08d-aaaa-4aaa-8aaa-aaaaaaaaaaaa", number)
+end
+
+-- Collect what a tier function warns of
+local function warnings_of(into: { string }): (reason: string) -> ()
+    return function(reason: string)
+        into[#into + 1] = reason
+    end
+end
+
+-- Build a card row: a name, its column and, when it has one, its epic, its blocker and its labels
+local function tier_card(number, column, fields)
+    local links = {}
+    if fields and fields.epic then
+        links[#links + 1] = { kind = core.LinkKind.PARENT, target_id = tier_id(fields.epic) }
+    end
+    if fields and fields.blocked_by then
+        links[#links + 1] =
+            { kind = core.LinkKind.BLOCKED_BY, target_id = tier_id(fields.blocked_by) }
+    end
+    return {
+        id = tier_id(number),
+        name = `card{number}`,
+        column = column,
+        kind = fields and fields.kind,
+        labels = fields and fields.labels or {},
+        links = links,
+    }
+end
+
+local function tier_epic(number)
+    return tier_card(number, COLUMN.BACKLOG, { kind = core.Kind.EPIC })
+end
+
+-- Seed a local board with the cards in order, and the extra project settings after [board]
+local function tier_board(cards, settings)
+    local root, home = board_support.setup(LOCAL_PROJECT .. (settings or ""))
+    local out, code = board_support.dev(root, home, { "board", "init" })
+    eq(code, 0, out)
+    local tracked = root .. "/.dev/board.json"
+    local path = if fs.exists(tracked) then tracked else support.board_file(home, "mine")
+    support.drop_turn_card(path)
+    local doc = assert(json.decode(assert(fs.read(path))))
+    local columns = {}
+    for _, column in ipairs(doc.columns) do
+        columns[column.name] = column.id
+    end
+    for _, card in ipairs(cards) do
+        doc.cards[#doc.cards + 1] = {
+            id = card.id,
+            name = card.name,
+            column_id = columns[card.column],
+            kind = card.kind,
+            labels = card.labels,
+            links = card.links,
+            outcomes = {},
+            checks = {},
+            comments = {},
+        }
+    end
+    assert(fs.write(path, assert(json.encode(doc))))
+    return root, home
+end
+
+local function next_name(cards, settings)
+    local root, home = tier_board(cards, settings)
+    local out, code = board_support.dev(root, home, { "board", "next" })
+    eq(code, 0, out)
+    return out:match("card%d+") or out
+end
+
+test("next offers a trunk blocker before a started epic child", function()
+    -- Seed an epic with a child in progress, a Ready child of it and a later trunk-blocker
+    local cards = {
+        tier_epic(1),
+        tier_card(2, COLUMN.PROGRESS, { epic = 1 }),
+        tier_card(3, COLUMN.READY, { epic = 1 }),
+        tier_card(4, COLUMN.READY, { labels = { core.TRUNK_BLOCKER } }),
+    }
+
+    -- Check the trunk-blocker comes first, and the child once it is gone
+    eq(next_name(cards), "card4")
+    table.remove(cards)
+    eq(next_name(cards), "card3")
+end)
+
+test("next offers started epic work before the rest, the top epic first", function()
+    -- Seed a plain Ready card ahead of a child of the second epic and a child of the first
+    local cards = {
+        tier_card(1, COLUMN.READY),
+        tier_epic(2),
+        tier_epic(3),
+        tier_card(4, COLUMN.PROGRESS, { epic = 3 }),
+        tier_card(5, COLUMN.REVIEW, { epic = 2 }),
+        tier_card(6, COLUMN.READY, { epic = 3 }),
+        tier_card(7, COLUMN.READY, { epic = 2 }),
+    }
+
+    -- Check the child of the epic listed first wins over the plain card and the other epic
+    eq(next_name(cards), "card7")
+
+    -- Seed a Backlog child of a started epic, held by a later Ready card
+    cards = {
+        tier_card(1, COLUMN.READY),
+        tier_epic(2),
+        tier_card(3, COLUMN.PROGRESS, { epic = 2 }),
+        tier_card(4, COLUMN.BACKLOG, { epic = 2, blocked_by = 5 }),
+        tier_card(5, COLUMN.READY),
+    }
+
+    -- Check the card that holds the child up comes before the plain card
+    eq(next_name(cards), "card5")
+end)
+
+test("next keeps board position inside a tier", function()
+    -- Seed two plain cards, then two children of a started epic
+    local cards = {
+        tier_card(1, COLUMN.READY),
+        tier_card(2, COLUMN.READY),
+        tier_epic(3),
+        tier_card(4, COLUMN.PROGRESS, { epic = 3 }),
+        tier_card(5, COLUMN.READY, { epic = 3 }),
+        tier_card(6, COLUMN.READY, { epic = 3 }),
+    }
+
+    -- Check the first child wins the tier, and the first plain card once the epic is not started
+    eq(next_name(cards), "card5")
+    cards[4] = tier_card(4, COLUMN.BACKLOG, { epic = 3 })
+    eq(next_name(cards), "card1")
+end)
+
+test("next skips a child of an unstarted epic at the cap", function()
+    -- Seed an unstarted epic whose child leads Ready, and a plain card behind it
+    local function board(started)
+        local cards = { tier_card(1, COLUMN.READY, { epic = 2 }), tier_card(9, COLUMN.READY) }
+        cards[#cards + 1] = tier_epic(2)
+        for epic = 3, 2 + started do
+            cards[#cards + 1] = tier_epic(epic + 10)
+            cards[#cards + 1] = tier_card(epic + 20, COLUMN.PROGRESS, { epic = epic + 10 })
+        end
+        return cards
+    end
+
+    -- Check one started epic leaves the child offered, and two skip it by default
+    eq(next_name(board(1)), "card1")
+    eq(next_name(board(2)), "card9")
+
+    -- Check a cap of 3 offers the child again
+    eq(next_name(board(2), CAP_THREE), "card1")
+
+    -- Check a cap of 1 skips the child with one epic started
+    eq(next_name(board(1), CAP_ONE), "card9")
+end)
+
+test("max_started must be a whole number from 1 up", function()
+    -- Set each bad value and ask for the next card
+    for _, value in ipairs({ "0", "1.5", '"two"', "-1", "true" }) do
+        local settings = table.concat({ "[board.epics]", `max_started = {value}`, "" }, "\n")
+        local root, home = tier_board({ tier_card(1, COLUMN.READY) }, settings)
+        local out, code = board_support.dev(root, home, { "board", "next" })
+
+        -- Check next fails and names the setting
+        eq(code, 1, `{value}: {out}`)
+        ok(out:find(epics.MAX_STARTED_KEY, 1, true), out)
+    end
+end)
+
+test("the project max_started wins over the user one", function()
+    -- Set a cap of 1 in the user file and a cap of 3 in the project file
+    local cards = {
+        tier_card(1, COLUMN.READY, { epic = 2 }),
+        tier_card(9, COLUMN.READY),
+        tier_epic(2),
+        tier_epic(13),
+        tier_card(23, COLUMN.PROGRESS, { epic = 13 }),
+    }
+    local root, home = tier_board(cards, CAP_THREE)
+    local user = `{home}/.config/dev/config.toml`
+    assert(fs.write(user, `{assert(fs.read(user))}\n{CAP_ONE}`))
+
+    -- Check the project cap leaves the child of the unstarted epic offered
+    local out, code = board_support.dev(root, home, { "board", "next" })
+    eq(code, 0, out)
+    eq(out:match("card%d+"), "card1")
+end)
+
+test("show lists each child of a local epic with its column", function()
+    -- Seed an epic with one child in progress
+    local root, home = tier_board({
+        tier_epic(1),
+        tier_card(2, COLUMN.PROGRESS, { epic = 1 }),
+    })
+
+    -- Check the epic's show line names the child and its column
+    local out, code = board_support.dev(root, home, { "board", "show", "00000001" })
+    eq(code, 0, out)
+    ok(out:find(`- 00000002 card2 ({COLUMN.PROGRESS})`, 1, true), out)
+end)
+
+-- Fake a board whose cards, families, links and card reads are given, next to the board "ci" whose
+-- stage columns differ from this board's
+local function other_board_fake(parts)
+    local far_stages = core.stages(
+        { progress = FAR.PROGRESS, review = FAR.REVIEW, done = FAR.DONE },
+        { FAR.DONE },
+        nil,
+        nil
+    )
+    local fake_home = { stages = far_stages }
+    local backend = {
+        stages = core.stages(nil, { COLUMN.DONE }, WAITING, nil),
+        cards = function()
+            return parts.cards, parts.cards_error
+        end,
+        family = function(_: any, id: string)
+            if parts.family[id] then
+                return parts.family[id]
+            end
+            return nil, `no family {id}`
+        end,
+        links = function(_: any, id: string)
+            return parts.links and parts.links[id] or {}
+        end,
+        card = function(_: any, id: string)
+            if parts.cards_by_id and parts.cards_by_id[id] then
+                return parts.cards_by_id[id]
+            end
+            return nil, `no card {id}`
+        end,
+        other_board = function(_: any, name: string)
+            if name == "ci" then
+                return fake_home
+            end
+            return nil, `no board {name}`
+        end,
+    }
+    return backend
+end
+
+test("next ranks with no epic started and warns when the open columns cannot be read", function()
+    -- Fail the open read on a board whose epic has a child in progress
+    local told = {}
+    local epic = tier_id(9)
+    local backend = other_board_fake({
+        cards_error = "Pomb answered 500: no message.",
+        family = {
+            [epic] = {
+                epic = true,
+                children = {
+                    done = 0,
+                    total = 1,
+                    items = { { id = "c1", name = "child", column = COLUMN.PROGRESS } },
+                },
+            },
+        },
+    })
+    local rank = epics.tier_of(backend, 2, warnings_of(told))
+
+    -- Check a plain card and the epic's child rank alike and one warning carries the reason
+    eq(rank({ id = tier_id(1), labels = {} }), { tier = core.TIER_REST, epic = 0 })
+    eq(rank({ id = tier_id(2), parent = epic, labels = {} }), { tier = core.TIER_REST, epic = 0 })
+    eq(told, { "Pomb answered 500: no message." })
+end)
+
+test(
+    "an epic starts when a child sits past Ready, and a Blocked or Waiting child does not",
+    function()
+        -- Seed one epic per child, each child in the column and on the board named
+        local cards, family = {}, {}
+        local children = {
+            { column = COLUMN.PROGRESS },
+            { column = COLUMN.REVIEW },
+            { column = COLUMN.VERIFY },
+            { column = COLUMN.RELEASE },
+            { column = COLUMN.BACKLOG },
+            { column = COLUMN.READY },
+            { column = COLUMN.BLOCKED },
+            { column = COLUMN.ICEBOX },
+            { column = WAITING },
+            { column = COLUMN.DONE, done = true },
+            { column = FAR.REVIEW, board = "ci" },
+            { column = COLUMN.REVIEW, board = "ci" },
+        }
+        for index, child in ipairs(children) do
+            local id = tier_id(index)
+            cards[index] = { id = id, kind = core.Kind.EPIC, labels = {} }
+            child.id, child.name = `c{index}`, "child"
+            family[id] = { epic = true, children = { done = 0, total = 1, items = { child } } }
+        end
+
+        -- Survey the board and check the columns of each child's own board alone decide
+        local survey = assert(epics.survey(other_board_fake({ cards = cards, family = family })))
+        local started = {}
+        for _, epic in ipairs(survey.epics) do
+            started[#started + 1] = epic.started
+        end
+        eq(
+            started,
+            { true, true, true, true, false, false, false, false, false, true, true, false }
+        )
+        eq(survey.started, 6)
+    end
+)
+
+test("next offers a card that blocks a child on another board before a plain card", function()
+    -- Seed a started epic with a Ready child held by a card of this board and by one of another
+    local epic_id, blocker, plain = tier_id(1), tier_id(2), tier_id(3)
+    local backend = other_board_fake({
+        cards = { { id = epic_id, kind = core.Kind.EPIC, labels = {} } },
+        family = {
+            [epic_id] = {
+                epic = true,
+                children = {
+                    done = 0,
+                    total = 2,
+                    items = {
+                        { id = "far1", name = "a", board = "ci", column = FAR.PROGRESS },
+                        { id = "far2", name = "b", board = "ci", column = COLUMN.READY },
+                    },
+                },
+            },
+        },
+        links = {
+            far2 = {
+                { kind = core.LinkKind.BLOCKED_BY, id = blocker },
+                { kind = core.LinkKind.BLOCKED_BY, id = "elsewhere", board = "ci" },
+            },
+        },
+    })
+    local rank = epics.tier_of(backend, 2, warnings_of({}))
+
+    -- Check the blocker is tier 2 on epic 1 and a plain card is tier 3
+    eq(rank({ id = blocker, labels = {} }), { tier = core.TIER_STARTED_EPIC, epic = 1 })
+    eq(rank({ id = plain, labels = {} }), { tier = core.TIER_REST, epic = 0 })
+end)
+
+test("next offers a card that blocks a child of a started epic on another board", function()
+    -- Seed an open child of a started epic of another board that this card blocks
+    local blocker, plain = tier_id(2), tier_id(3)
+    local started = {
+        epic = true,
+        children = {
+            done = 0,
+            total = 1,
+            items = { { id = "x", name = "x", board = "ci", column = FAR.PROGRESS } },
+        },
+    }
+    local backend = other_board_fake({
+        cards = {},
+        family = { far = started },
+        links = { [blocker] = { { kind = core.LinkKind.BLOCKS, id = "held" } } },
+        cards_by_id = { held = { id = "held", parent = "far", labels = {} } },
+    })
+    local rank = epics.tier_of(backend, 2, warnings_of({}))
+
+    -- Check the blocker is tier 2, after every epic of this board, and a plain card is tier 3
+    eq(rank({ id = blocker, labels = {} }), { tier = core.TIER_STARTED_EPIC, epic = 1 })
+    eq(rank({ id = plain, labels = {} }), { tier = core.TIER_REST, epic = 0 })
+end)
+
+test(
+    "next ranks a child of an epic that is not on this board by that epic's own children",
+    function()
+        -- Seed one epic outside the board with a child in progress and one with none
+        local backend = other_board_fake({
+            cards = {},
+            family = {
+                far = {
+                    epic = true,
+                    children = {
+                        done = 0,
+                        total = 1,
+                        items = { { id = "x", name = "x", board = "ci", column = FAR.PROGRESS } },
+                    },
+                },
+                idle = { epic = true, children = { done = 0, total = 1, items = {} } },
+            },
+        })
+        local rank = epics.tier_of(backend, 2, warnings_of({}))
+
+        -- Check the child of the started epic is tier 2 after every epic of this board
+        eq(
+            rank({ id = tier_id(1), parent = "far", labels = {} }),
+            { tier = core.TIER_STARTED_EPIC, epic = 1 }
+        )
+        eq(
+            rank({ id = tier_id(2), parent = "idle", labels = {} }),
+            { tier = core.TIER_REST, epic = 0 }
+        )
+    end
+)
+
+test("next offers a child of a started epic on another board before an unrelated card", function()
+    -- Seed a started epic on this board, and two started epics that sit on another board
+    local started = {
+        epic = true,
+        children = {
+            done = 0,
+            total = 1,
+            items = { { id = "x", name = "x", board = "ci", column = FAR.REVIEW } },
+        },
+    }
+    local backend = other_board_fake({
+        cards = { { id = tier_id(1), kind = core.Kind.EPIC, labels = {} } },
+        family = { [tier_id(1)] = started, far_a = started, far_b = started },
+    })
+    local rank = epics.tier_of(backend, 2, warnings_of({}))
+
+    -- Check both foreign children are tier 2 and tie after the epic of this board
+    eq(
+        rank({ id = tier_id(2), parent = "far_a", labels = {} }),
+        { tier = core.TIER_STARTED_EPIC, epic = 2 }
+    )
+    eq(
+        rank({ id = tier_id(3), parent = "far_b", labels = {} }),
+        { tier = core.TIER_STARTED_EPIC, epic = 2 }
+    )
+
+    -- Check an unrelated card stays in tier 3
+    eq(rank({ id = tier_id(4), labels = {} }), { tier = core.TIER_REST, epic = 0 })
+end)
+
+test("pomb next offers a started epic child from a later lane before a plain card", function()
+    -- Stub a board of two lanes: a plain card leads lane One and the epic's child sits in Two
+    local backend = assert(pomb.new({
+        url = "https://pomb.example/",
+        token = "pass:secrets/worker/token/pomb",
+        name = "dotfiles",
+    }))
+    function backend:__load()
+        self.__detail = {
+            id = "board-1",
+            columns = {
+                { id = "col-ready", name = COLUMN.READY },
+                { id = "col-backlog", name = COLUMN.BACKLOG },
+                { id = "col-progress", name = COLUMN.PROGRESS },
+                { id = "col-done", name = COLUMN.DONE, is_done = true },
+            },
+            swimlanes = { { id = "lane-1", name = "One" }, { id = "lane-2", name = "Two" } },
+        }
+        self.__colors, self.__values = {}, {}
+        return true
+    end
+    backend.stages = core.stages(nil, { COLUMN.DONE }, nil, nil)
+    backend.__id = "board-1"
+    local epic_row = {
+        id = ID_C,
+        name = "Epic",
+        kind = core.Kind.EPIC,
+        column_id = "col-backlog",
+        children_total = 1,
+        children_done = 0,
+        labels = {},
+    }
+    local tasks = {
+        [ID_A] = { id = ID_A, name = "plain", column_id = "col-ready", labels = {} },
+        [ID_B] = {
+            id = ID_B,
+            name = "child",
+            column_id = "col-ready",
+            labels = {},
+            parent = { id = ID_C, name = "Epic" },
+        },
+        [ID_C] = {
+            id = ID_C,
+            name = "Epic",
+            kind = core.Kind.EPIC,
+            column_id = "col-backlog",
+            children_total = 1,
+            children_done = 0,
+            labels = {},
+            children = {
+                { id = ID_D, name = "started", column_name = COLUMN.PROGRESS, done = false },
+            },
+        },
+    }
+    function backend:__request(_, path)
+        if path == "/api/boards" then
+            return { { id = "board-1", name = "dotfiles" } }
+        elseif path:find("/links", 1, true) or path:find("/comments", 1, true) then
+            return {}
+        elseif path:find("column_id=col-ready", 1, true) then
+            local items = {}
+            if path:find("swimlane_id=lane-1", 1, true) then
+                items = { { id = ID_A } }
+            elseif path:find("swimlane_id=lane-2", 1, true) then
+                items = { { id = ID_B } }
+            end
+            return { items = items }
+        elseif path:find("column_id=col-backlog", 1, true) then
+            return { items = { epic_row } }
+        elseif path:find("/tasks?limit=", 1, true) then
+            return { items = {} }
+        end
+        return tasks[path:match("/api/tasks/([^/]+)$")] or {}
+    end
+
+    -- Ask for the first card with no ranking, which is the plain card of lane One
+    local card = assert(backend:next(COLUMN.READY, {}))
+    eq(card.id, ID_A)
+
+    -- Ask with the ranking, which reads the epic of the card of lane Two from its task read
+    card = assert(backend:next(COLUMN.READY, { tier = epics.tier_of(backend, 2, warnings_of({})) }))
+    eq(card.id, ID_B)
+    eq(card.parent, ID_C)
 end)

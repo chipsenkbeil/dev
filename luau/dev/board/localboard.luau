@@ -555,6 +555,7 @@ local function card_view(doc: Doc, card: CardRow, index: { [string]: { CardRow }
     local claim = live(card.claim)
     return {
         epic = child_counts(doc, card, index),
+        parent = epic_of(card),
         due = card.due,
         kind = card.kind == core.Kind.EPIC and core.Kind.EPIC or core.Kind.TASK,
         id = card.id,
@@ -915,6 +916,19 @@ function Backend.family(self: Backend, id: string): (core.Family?, string?)
     local epic_id = epic_of(card)
     local epic = epic_id and find_by_id(doc.cards, epic_id)
     local counts = child_counts(doc, card)
+    if counts and counts.total > 0 then
+        local items: { core.Child } = {}
+        for _, child in ipairs(child_index(doc)[card.id] or {}) do
+            local column = find_by_id(doc.columns, child.column_id)
+            items[#items + 1] = {
+                id = child.id,
+                name = child.name,
+                column = column and column.name or nil,
+                done = column ~= nil and column.is_done == true,
+            }
+        end
+        counts.items = items
+    end
     return {
         parent = if epic then { id = epic.id, name = epic.name } else nil,
         children = if counts and counts.total > 0 then counts else nil,
@@ -1199,6 +1213,8 @@ function Backend.next(self: Backend, column: string, opts: core.NextOpts?): (cor
     if not target then
         return nil, "The board has no " .. column .. " column. Run `dev board init`."
     end
+    local best: core.Card?
+    local best_rank: core.Rank?
     for _, card in ipairs(ordered(doc)) do
         if
             card.column_id == target.id
@@ -1215,20 +1231,35 @@ function Backend.next(self: Backend, column: string, opts: core.NextOpts?): (cor
                 and core.open_children(view.epic) == 0
                 and core.fits(view, opts and opts.max_size)
             then
-                if column ~= (self.stages or core.stages()).ready then
+                local rank: core.Rank?
+                local rank_of = opts and opts.tier
+                if rank_of then
+                    local why
+                    rank, why = rank_of(view)
+                    if why then
+                        return nil, why
+                    end
+                    if not rank or not core.ranks_first(rank, best_rank) then
+                        continue
+                    end
+                end
+                if column == (self.stages or core.stages()).ready then
+                    local comments, why = self:comments(card.id)
+                    if not comments then
+                        return nil, why
+                    end
+                    if core.open_question(comments) then
+                        continue
+                    end
+                end
+                if not rank or rank.tier == core.TIER_TRUNK_BLOCKER then
                     return view, nil
                 end
-                local comments, why = self:comments(card.id)
-                if not comments then
-                    return nil, why
-                end
-                if not core.open_question(comments) then
-                    return view, nil
-                end
+                best, best_rank = view, rank
             end
         end
     end
-    return nil, nil
+    return best, nil
 end
 
 local function outcome_rows(names: { string }?): { core.Outcome }

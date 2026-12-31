@@ -3,6 +3,7 @@ local check = require("@dev/board/check")
 local command = require("@dev/command")
 local common = require("@dev/board/cli/common")
 local core = require("@dev/board/core")
+local epics = require("@dev/board/epics")
 local guards = require("@dev/board/guards")
 local land = require("@dev/board/land")
 local render = require("@dev/board/render")
@@ -314,10 +315,23 @@ function M.next(backend: core.Backend, opts: command.Opts): Result
     if asked and (column ~= stages.blocked or not core.BLOCKED_LABELS[asked]) then
         return usage("Next --for takes planner or lead, with --column Blocked.")
     end
+    local tier: core.TierFn? = nil
+    if column == stages.ready then
+        local cap, refusal = epics.max_started(backend.root)
+        if not cap then
+            return failure(refusal)
+        end
+        tier = epics.tier_of(backend, cap, function(reason: string)
+            command.note(
+                `The open columns could not be read, so next ranks no epic as started: {reason}`
+            )
+        end)
+    end
     local card, message = backend:next(column, {
         label = column == stages.blocked and core.BLOCKED_LABELS[asked or "lead"] or nil,
         max_size = limit,
         lane = lane,
+        tier = tier,
     })
     if not card then
         if message then

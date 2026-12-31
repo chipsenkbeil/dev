@@ -36,6 +36,8 @@ export type Card = {
     column: string,
     ---the name of the swimlane it sits in, nil on a board with one lane
     lane: string?,
+    ---the full id of the epic it is a child of, nil when it has none
+    parent: string?,
     ---whether that column is one of finished cards
     done: boolean?,
     ---the colour's palette label, or `unsized`
@@ -974,6 +976,19 @@ export type NextOpts = {
     max_size: number?,
     ---the name of the lane the card must sit in
     lane: string?,
+    ---ranks a card that may be taken, nil to skip it, nil with a message when it failed
+    tier: TierFn?,
+}
+
+---Rank a card that `next` may take, the first return nil to skip the card and the second the
+---reason a read failed.
+export type TierFn = (card: Card) -> (Rank?, string?)
+
+export type Rank = {
+    ---1 for a trunk-blocker, 2 for work of a started epic and 3 for the rest
+    tier: number,
+    ---the position of the started epic that gives a tier 2 card its place, 0 in another tier
+    epic: number,
 }
 
 export type AddOpts = {
@@ -2295,6 +2310,29 @@ M.SIZE_LIMITS = SIZE_LIMITS
 function M.fits(card: Card, limit: number?): boolean
     local color = card.color
     return limit == nil or ((color and SIZE_RANKS[color]) or 0) <= limit
+end
+
+---The tier of a trunk-blocker card, which no other rank beats.
+M.TIER_TRUNK_BLOCKER = 1
+
+---The tier of the work of a started epic and of the cards that block it.
+M.TIER_STARTED_EPIC = 2
+
+---The tier of every other card.
+M.TIER_REST = 3
+
+---Report whether a rank comes before another, the lower tier first and then the lower epic.
+---@param rank the rank to test
+---@param other the rank to test it against, nil when none is held yet
+---@return whether the rank is strictly before the other, or the other is nil
+function M.ranks_first(rank: Rank, other: Rank?): boolean
+    if other == nil then
+        return true
+    end
+    if rank.tier ~= other.tier then
+        return rank.tier < other.tier
+    end
+    return rank.epic < other.epic
 end
 
 ---The stages a column map names, in board order.
