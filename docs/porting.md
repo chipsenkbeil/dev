@@ -468,7 +468,9 @@ A project with no `.dev/tests` prints `SKIP .dev/tests (none)` and returns 0.
   `root` with `root/bin` first on PATH and `opts.env`, and returns
   `out, code, err`. `opts.stdin` feeds dev text or a `{ file = path }`,
   `opts.unset` removes variables, and `opts.clean_env = true` leaves only PATH
-  and `opts.env`
+  and `opts.env`. `opts.wrap` lists words that go ahead of the dev binary, as
+  `{ "sandbox-exec", "-p", profile }` does, and `code` is then the wrapper's,
+  which is dev's when the wrapper execs dev
 
 A test that wraps these helpers types its arguments with `testenv.Fake` and
 `testenv.CommandOpts`, which the module exports, in place of a local copy.

@@ -450,3 +450,51 @@ test("testenv.command with unset removes the named variables", function()
     local seen = names_of(out)
     ok(seen.PATH and not seen.TESTENV_OWN, out)
 end)
+
+test("testenv.command with wrap runs dev under the wrapper", function()
+    -- Write a probe that lists its variables
+    local root = make_project()
+    write_probe(root, VARS_PROBE)
+
+    -- Run it under env, which sets a name before it runs dev
+    local out, code, err = testenv.command(
+        root,
+        { "probe" },
+        { env = ENV, wrap = { "env", "TESTENV_WRAPPED=1" } }
+    )
+
+    -- Check dev ran and saw the name the wrapper set
+    eq(code, 0, err)
+    ok(names_of(out).TESTENV_WRAPPED, out)
+end)
+
+test("testenv.command with wrap puts the wrap words, dev and the words in order", function()
+    -- Fake a wrapper by its absolute path
+    local root = make_project()
+    testenv.fake(root, "wrapper", {})
+    local wrap = { root .. "/bin/wrapper", "-p", "PROFILE" }
+    local opts = { env = ENV, wrap = wrap }
+
+    -- Run twice with the one opts table
+    testenv.command(root, { "probe", "x" }, opts)
+    testenv.command(root, { "probe", "x" }, opts)
+
+    -- Check each call logged the same words in order and the list is unchanged
+    local logged = `-p PROFILE {runtime.exe} probe x`
+    eq(testenv.calls(root, "wrapper"), { logged, logged })
+    eq(wrap, { root .. "/bin/wrapper", "-p", "PROFILE" })
+end)
+
+test("testenv.command with an empty wrap runs like no wrap", function()
+    -- Write a probe that prints and fails
+    local root = make_project()
+    write_probe(root, table.concat({ '        print("seen")', "        return 3" }, "\n"))
+
+    -- Run it with an empty list and with none
+    local out, code, err = testenv.command(root, { "probe" }, { env = ENV, wrap = {} })
+    local plain_out, plain_code, plain_err = testenv.command(root, { "probe" }, { env = ENV })
+
+    -- Check the two runs match
+    eq({ out, code, err }, { plain_out, plain_code, plain_err })
+    eq({ out, code }, { "seen\n", 3 })
+end)

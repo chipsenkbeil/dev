@@ -1296,7 +1296,9 @@ of `fallback` when `text` has none, and nil when neither has one.
     that holds text with no NUL end.
   - the launcher helper, called with `(root, words, opts)`: runs the dev
     launcher in `root` with `root/bin` first on PATH and `opts.env`. It
-    returns `out, code, err` with standard error apart.
+    returns `out, code, err` with standard error apart. `opts.wrap` lists
+    words that go ahead of dev's binary, to run dev under a wrapper, and the
+    code is then the wrapper's, which is dev's when the wrapper execs dev.
 
   `tests/lua/projtest_test.luau` pins all three helpers.
 
@@ -1444,8 +1446,9 @@ fails when a listed module or function goes away.
 - `@dev/testenv`: `calls`, `command` (`opts.stdin` is text or
   `{ file = path }`, `opts.unset` lists names to remove and
   `opts.clean_env = true` starts from an empty environment plus PATH and
-  `opts.env`), `fake`, `project` (`{ dir = path }` lays the `.luaurc` into an
-  existing directory), `tempdir`.
+  `opts.env`, and `opts.wrap` lists words that run before dev's binary),
+  `fake`, `project` (`{ dir = path }` lays the `.luaurc` into an existing
+  directory), `tempdir`.
 - `@dev/testing`: `eq`, `ok`, `raises`, `test`.
 - `@dev/testrun`: `execute`, `run`.
 - `@dev/text`: `fit`, `trim`, `words`, `wrap`.

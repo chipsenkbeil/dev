@@ -24,6 +24,8 @@ export type CommandOpts = {
     unset: { string }?,
     ---start from an empty environment plus PATH, in place of dev's own
     clean_env: boolean?,
+    ---words placed before dev's binary, to run dev under a wrapper
+    wrap: { string }?,
 }
 
 local made: { string } = {}
@@ -173,13 +175,21 @@ end
 ---
 ---With `clean_env`, dev sees only PATH and `env`, and every other variable in dev's own
 ---environment and in `os.defaults.env` is removed. `unset` removes more names.
----@param opts `env`, `stdin`, `unset` and `clean_env`, all optional
+---
+---With `wrap`, its words come first in the argv, ahead of dev's binary, so dev runs under a
+---wrapper such as `sandbox-exec -p PROFILE`. The list stays as given, and an empty list runs
+---dev alone.
+---@param opts `env`, `stdin`, `unset`, `clean_env` and `wrap`, all optional
 ---@return standard output
----@return code dev's exit code
+---@return code the wrapper's exit code, which is dev's when the wrapper execs dev
 ---@return standard error alone
 function M.command(root: string, words: { string }, opts: CommandOpts?): (string, number, string)
     local given: CommandOpts = opts or {}
-    local argv: { string } = { runtime.exe }
+    local argv: { string } = {}
+    for _, word in ipairs(given.wrap or {}) do
+        argv[#argv + 1] = word
+    end
+    argv[#argv + 1] = runtime.exe
     for _, word in ipairs(words) do
         argv[#argv + 1] = word
     end
