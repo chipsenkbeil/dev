@@ -46,6 +46,10 @@ Markdown under `docs` and the pages of `.dev/help`. It is baselined, so a file f
 hits rise above its row in `.dev/project/lint-baseline.toml`. A repo with no prose row there passes
 with one line that names the hit count and `dev baseline adopt prose`.
 
+The check `comment runs` is baselined the same way: it fails a run of three or more `//` comment
+lines unless the run is a numbered list, and a repo whose baseline holds no row for it while old
+runs exist passes with one line that names `dev baseline adopt "comment runs"`.
+
 A project adds checks in `.dev/project/lint.luau`, which returns one of two things. A list of
 checks, each a table with a `word`, a `category` and a `run(lint, ctx)` function, adds its checks to
 the table after the built-in ones. A function runs as one check with the word `hook` in the
@@ -1155,10 +1159,34 @@ local function check_comment_periods(state: State)
     end
 end
 
+local function holds_no_row(state: State, name: string): boolean
+    local rows, why = baseline.read(state.root)
+    return why == nil and state.lint.report == nil and next(baseline.allowed(rows, name)) == nil
+end
+
 local function check_comment_runs(state: State)
-    state.lint:step("comment runs")
+    -- Start the step and count the runs of the Rust files
+    local lint = state.lint
+    lint:step("comment runs")
+    local scan = assert(lintset.scanner(lintset.CHECK_RUNS, "//"))
+    local found = 0
     for _, file in ipairs(state.rs_files) do
-        state.lint:comment_runs(file, "//")
+        found += #scan(file, read(state, file))
+    end
+
+    -- Pass with one line while old runs exist and the repo holds no row for them
+    if found > 0 and holds_no_row(state, lintset.CHECK_RUNS) then
+        command.note(
+            `The comment runs check found {found} runs and the baseline holds no row for it. `
+                .. 'Run dev baseline adopt "comment runs" to record them, then the check enforces.'
+        )
+        return
+    end
+
+    -- Hold the hits back to be judged against the baseline rows
+    lint:baseline(lintset.CHECK_RUNS)
+    for _, file in ipairs(state.rs_files) do
+        lint:comment_runs(file, "//")
     end
 end
 
@@ -1244,8 +1272,7 @@ local function check_prose(state: State)
     local hits = prose_hits(state)
 
     -- Pass with one line while the repo holds no prose row, unless a baseline run counts the hits
-    local rows, why = baseline.read(state.root)
-    if why == nil and lint.report == nil and next(baseline.allowed(rows, "prose")) == nil then
+    if holds_no_row(state, "prose") then
         if #hits > 0 then
             command.note(
                 `The prose check found {#hits} hits and the baseline holds no prose row. `

@@ -171,7 +171,6 @@ M.COMMENT_COLUMNS = COMMENT_COLUMNS
 M.Gap = Gap
 
 local PROSE_RUN = 3
-local FAIL_RUN = 7
 local STANZA_MIN = 3
 local CHECK_SPACING = "comment spacing"
 local CHECK_RUNS = "comment runs"
@@ -550,6 +549,15 @@ local function is_prose(body: string, marker: Marker): boolean
     return not (marker == Marker.DASH and body:find("^%-%-%[=+%["))
 end
 
+local function item_width(rest: string): number?
+    local prefix = rest:match("^ %d+[.)] +")
+    return if prefix then #prefix else nil
+end
+
+local function hangs_under(rest: string, width: number): boolean
+    return rest:sub(1, width) == (" "):rep(width) and rest:find("%S", width + 1) ~= nil
+end
+
 export type Run = {
     ---the line the run starts on
     line: number,
@@ -559,17 +567,19 @@ export type Run = {
 
 ---Find the runs of three or more consecutive full-line comments.
 ---
----Doc comments and block comments are not counted, a bare marker line ends a run, and a
----`//` run holding a numbered list item passes. A list enumerates distinct cases. A shell
+---Doc comments and block comments are not counted and a bare marker line ends a run. A `//` run
+---passes as a list when it holds a numbered item and every line after its first is a numbered
+---item or is indented under the text of the item before it. A shell
 ---heredoc body is data, so its lines never make a run.
 ---@param text the file's text
 ---@param marker the comment marker
 ---@return the runs, in line order
 function M.runs(text: string, marker: Marker): { Run }
     local found: { Run } = {}
-    local run, start, listed, body_end = 0, 0, false, 0
+    local run, start, body_end = 0, 0, 0
+    local items, broken, hang = false, false, 0
     local function flush()
-        if run >= PROSE_RUN and not listed then
+        if run >= PROSE_RUN and not (items and not broken) then
             found[#found + 1] = { line = start, count = run }
         end
         run = 0
@@ -581,14 +591,19 @@ function M.runs(text: string, marker: Marker): { Run }
         if number <= body_end or long[number] then
             flush()
         elseif is_prose(body, marker) then
+            local rest = body:sub(#marker + 1)
+            local width = if marker == Marker.SLASH then item_width(rest) else nil
             if run == 0 then
                 start = number
-                listed = false
+                items, broken, hang = false, false, 0
+            elseif not width and not (hang > 0 and hangs_under(rest, hang)) then
+                broken = true
+            end
+            if width then
+                items = true
+                hang = width
             end
             run += 1
-            if marker == Marker.SLASH and body:find("^// %d") then
-                listed = true
-            end
         else
             flush()
             if marker == Marker.HASH then
@@ -930,9 +945,7 @@ local SCANNERS: { [string]: Scanner } = {
     [CHECK_RUNS] = function(path: string, text: string, marker: Marker): { string }
         local hits: { string } = {}
         for _, run in ipairs(M.runs(text, marker)) do
-            if run.count >= FAIL_RUN then
-                hits[#hits + 1] = runs_line(path, run)
-            end
+            hits[#hits + 1] = runs_line(path, run)
         end
         return hits
     end,
@@ -1996,7 +2009,7 @@ function LintImpl.comment_spacing(self: Lint, file: string, marker: Marker)
     end
 end
 
----Fail on each run of seven or more consecutive full-line comments and warn from three.
+---Fail on each run of three or more consecutive full-line comments.
 ---@param file the path relative to the root
 ---@param marker the comment marker
 function LintImpl.comment_runs(self: Lint, file: string, marker: Marker)
@@ -2005,11 +2018,7 @@ function LintImpl.comment_runs(self: Lint, file: string, marker: Marker)
         return
     end
     for _, run in ipairs(M.runs(text, marker)) do
-        if run.count >= FAIL_RUN then
-            self:fail(CHECK_RUNS, runs_line(file, run))
-        else
-            command.note(runs_line(file, run))
-        end
+        self:fail(CHECK_RUNS, runs_line(file, run))
     end
 end
 

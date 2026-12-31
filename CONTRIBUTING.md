@@ -57,6 +57,14 @@ one line that names its hit count and that command, and the check enforces once
 the row exists. It starts no tool, so it declares no `needs` and is a light
 check.
 
+The `comment runs` check fails each run of three or more consecutive `//`
+comment lines in the Rust files. A run passes only as a numbered list: every
+line after its first is a numbered item or hangs under the text of the item
+before it, as `docs/STYLE.md` S-R21 shows. It is baselined like `prose`, so a
+repo with old runs writes their rows with `dev baseline adopt "comment runs"`,
+and until then the check passes with one line that names the run count and that
+command.
+
 Each step of the set is a check in the table `CHECKS` of
 `luau/dev/lintset/rust.luau`, and a check declares its word, its category and
 its run function. `dev lint --only WORD` runs the checks that its words name

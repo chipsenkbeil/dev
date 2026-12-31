@@ -755,3 +755,114 @@ test(
 test("the first ci protocol with project update is 146", function()
     eq(require("@dev/ciclient").PROJECT_UPDATE_PROTOCOL, 146)
 end)
+
+local RUN_ROW = ".dev/project/lint-baseline.toml"
+
+local function runs_row(path: string, count: number): string
+    return lines("[[row]]", 'check = "comment runs"', `path = "{path}"`, `count = {count}`, "")
+end
+
+local function source(runs: number): string
+    local entries = { "fn a() {}" }
+    for _ = 1, runs do
+        for _, entry in ipairs({ "", "// one", "// two", "// three", "fn b() {}" }) do
+            entries[#entries + 1] = entry
+        end
+    end
+    entries[#entries + 1] = ""
+    return table.concat(entries, "\n")
+end
+
+local function runs_lint(files: { [string]: string }): (string, number?)
+    local all = {
+        [".dev/commands/lint.luau"] = script("lint"),
+        ["Cargo.toml"] = manifest("2024"),
+    }
+    for name, text in pairs(files) do
+        all[name] = text
+    end
+    local root = support.sandbox(all, {})
+    local out, code = support.dev(root, { "lint", "--only", "comment-runs" })
+    fs.remove(root, { recursive = true })
+    return out, code
+end
+
+test("the comment run check is baselined", function()
+    -- Expect a file at its row to pass, and a file below its row to pass too
+    local at, at_code =
+        runs_lint({ ["src/lib.rs"] = source(1), [RUN_ROW] = runs_row("src/lib.rs", 1) })
+    eq(at_code, 0, at)
+    ok(not at:find("consecutive comment lines", 1, true), at)
+    local below, below_code =
+        runs_lint({ ["src/lib.rs"] = source(1), [RUN_ROW] = runs_row("src/lib.rs", 2) })
+    eq(below_code, 0, below)
+    contains(below, "dev baseline prune")
+
+    -- Expect a file above its row to fail and list every run of the file
+    local over, over_code =
+        runs_lint({ ["src/lib.rs"] = source(2), [RUN_ROW] = runs_row("src/lib.rs", 1) })
+    eq(over_code, 1)
+    contains(over, "src/lib.rs: 2 hits of the comment runs check, and the baseline allows 1")
+    contains(over, "src/lib.rs:3: 3 consecutive comment lines")
+
+    -- Expect a file with a run and no row of its own to fail when another file has a row
+    local fresh, fresh_code =
+        runs_lint({ ["src/lib.rs"] = source(1), [RUN_ROW] = runs_row("src/old.rs", 1) })
+    eq(fresh_code, 1)
+    contains(fresh, "src/lib.rs: 1 hits of the comment runs check, and the baseline holds no row")
+end)
+
+test("a repo with old comment runs and no row for them passes with one line", function()
+    -- Expect a repo with no baseline file to pass and name the count and the adopt command
+    local bare, bare_code = runs_lint({ ["src/lib.rs"] = source(2) })
+    eq(bare_code, 0, bare)
+    contains(bare, "found 2 runs")
+    contains(bare, 'dev baseline adopt "comment runs"')
+    ok(not bare:find("These checks failed", 1, true), bare)
+
+    -- Expect a baseline with rows of another check only to give the same pass
+    local other = lines("[[row]]", 'check = "prose"', 'path = "docs/a.md"', "count = 1", "")
+    local rowless, rowless_code = runs_lint({ ["src/lib.rs"] = source(1), [RUN_ROW] = other })
+    eq(rowless_code, 0, rowless)
+    contains(rowless, 'dev baseline adopt "comment runs"')
+
+    -- Expect a run of two lines, and a numbered list, to pass with nothing printed about runs
+    local quiet, quiet_code = runs_lint({
+        ["src/lib.rs"] = lines(
+            "fn a() {}",
+            "",
+            "// one",
+            "// two",
+            "fn b() {}",
+            "",
+            "// 1. a",
+            "// 2. b",
+            "// 3. c",
+            ""
+        ),
+    })
+    eq(quiet_code, 0, quiet)
+    ok(not quiet:find("comment runs check found", 1, true), quiet)
+end)
+
+test("dev baseline adopt records the comment runs of a repo with no row for them", function()
+    -- Adopt the runs of a file that holds two
+    local root = support.sandbox({
+        [".dev/commands/lint.luau"] = script("lint"),
+        ["Cargo.toml"] = manifest("2024"),
+        ["src/lib.rs"] = source(2),
+    }, {})
+    local out, code = support.dev(
+        root,
+        { "--local", "baseline", "adopt", "comment runs" },
+        { env = { CI = "", DEV_REMOTE = "0" } }
+    )
+    local rows = fs.read(fs.join(root, RUN_ROW)) or ""
+    fs.remove(root, { recursive = true })
+
+    -- Expect the row to hold the file and its count
+    eq(code, 0, out)
+    contains(rows, 'check = "comment runs"')
+    contains(rows, 'path = "src/lib.rs"')
+    contains(rows, "count = 2")
+end)

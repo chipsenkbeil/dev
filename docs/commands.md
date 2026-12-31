@@ -177,7 +177,8 @@ project's own steps:
 - `lint`: `stylua --check` over them (`dev-stylua`), `luau-analyze` over the
   `.luau` files (`dev-luau-analyze`) and the selene rules over the `.lua` files
   (`dev-selene`), then the comment checks (`dev-comments`), which are a
-  full-line comment directly after code and a run of consecutive comment lines.
+  full-line comment directly after code and a run of three or more consecutive
+  comment lines.
   The selene rules are built into dev, so no selene binary is needed. They read
   `selene.toml` at the project root, and a finding prints as
   `FILE:LINE:COLUMN: RULE: MESSAGE`.

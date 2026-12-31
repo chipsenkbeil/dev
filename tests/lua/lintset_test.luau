@@ -365,16 +365,84 @@ test("unheaded starts no stanza at a blank line inside a long string or comment"
     eq(lintset.unheaded((text:gsub("%[%[", "[=["):gsub("%]%]", "]=]"))), {})
 end)
 
-test("runs flags three comment lines and passes lists and doc comments", function()
+test("a comment run of three lines fails and a run of two passes", function()
+    -- Write a run of two, three and six comment lines, each in a file of its own
+    local root = support.tempdir()
+    local function source(count: number): string
+        local entries = { "fn a() {}" }
+        for _ = 1, count do
+            entries[#entries + 1] = "// note"
+        end
+        table.insert(entries, "fn b() {}")
+        table.insert(entries, "")
+        return table.concat(entries, "\n")
+    end
+    for count, name in pairs({ [2] = "two.rs", [3] = "three.rs", [6] = "six.rs" }) do
+        assert(fs.write(`{root}/{name}`, source(count)))
+    end
+
+    -- Expect only the file with two lines to pass, with no warning tier between
+    local failed = {}
+    for _, name in ipairs({ "two.rs", "three.rs", "six.rs" }) do
+        local lint = lint_for(root)
+        lint:comment_runs(name, "//")
+        failed[name] = lint.failed
+    end
+    eq(
+        failed,
+        { ["two.rs"] = {}, ["three.rs"] = { "comment runs" }, ["six.rs"] = { "comment runs" } }
+    )
+    fs.remove(root, { recursive = true })
+end)
+
+test("one numbered line does not excuse a comment run", function()
+    -- Expect a run with one numbered line among plain lines to fail
+    eq(
+        lintset.runs(table.concat({ "a", "// 1. one", "// two", "// three", "b", "" }, "\n"), "//"),
+        { { line = 2, count = 3 } }
+    )
+
+    -- Expect a numbered list, with or without hang-indented continuation lines, to pass
+    local items = { "// 1. one", "// 2. two", "// 3. three", "" }
+    eq(lintset.runs(table.concat(items, "\n"), "//"), {})
+    local hung = { "// 1. one", "//    more of one", "// 2. two", "//    more of two", "" }
+    eq(lintset.runs(table.concat(hung, "\n"), "//"), {})
+    local lead = { "// The steps:", "// 1. one", "//    more of one", "// 2. two", "" }
+    eq(lintset.runs(table.concat(lead, "\n"), "//"), {})
+    local paren = { "// 1) one", "// 2) two", "// 3) three", "" }
+    eq(lintset.runs(table.concat(paren, "\n"), "//"), {})
+    local wide = { "// 9. nine", "// 10. ten", "//     more of ten", "" }
+    eq(lintset.runs(table.concat(wide, "\n"), "//"), {})
+
+    -- Expect a continuation indented less than the text of its item to fail
+    eq(
+        lintset.runs(table.concat({ "// 1. one", "//  more", "// 2. two", "" }, "\n"), "//"),
+        { { line = 1, count = 3 } }
+    )
+
+    -- Expect a list with a line that is no item and hangs under nothing to fail
+    eq(
+        lintset.runs(table.concat({ "// 1. one", "// 2. two", "// stray", "" }, "\n"), "//"),
+        { { line = 1, count = 3 } }
+    )
+
+    -- Expect an indented run with no item before it, and a numbered `--` run, to fail
+    eq(
+        lintset.runs(table.concat({ "// plain", "//    indented", "//    more", "" }, "\n"), "//"),
+        { { line = 1, count = 3 } }
+    )
+    eq(
+        lintset.runs(table.concat({ "-- 1. one", "-- 2. two", "-- 3. three", "" }, "\n"), "--"),
+        { { line = 1, count = 3 } }
+    )
+end)
+
+test("runs flags three comment lines and passes two and doc comments", function()
     eq(
         lintset.runs(table.concat({ "a", "-- one", "-- two", "-- three", "b", "" }, "\n"), "--"),
         { { line = 2, count = 3 } }
     )
     eq(lintset.runs(table.concat({ "a", "-- one", "-- two", "b", "" }, "\n"), "--"), {})
-    eq(
-        lintset.runs(table.concat({ "a", "// 1. one", "// two", "// three", "b", "" }, "\n"), "//"),
-        {}
-    )
     eq(
         lintset.runs(table.concat({ "a", "/// one", "/// two", "/// three", "b", "" }, "\n"), "//"),
         {}
