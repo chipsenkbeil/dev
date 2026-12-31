@@ -14,6 +14,7 @@ it wins.
 | Running a command elsewhere | `docs/remote.md` |
 | Porting a bash command to Luau | `docs/porting.md` |
 | The design of record for dev's command tree, help, output, lint and test | `design/cli.md` |
+| The async design: event loop, structured tasks and the spike's measurements | `design/async.md` |
 
 Every `docs/*.md` page is also a help topic, so `dev help conventions` prints
 `docs/conventions.md`. The exception is a page the lint sync manages, which
