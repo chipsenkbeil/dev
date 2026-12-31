@@ -323,8 +323,14 @@ unix_only("a SIGINT at the spawn and one after it each reach the child once", SH
         if not at_spawn then
             same(os.run({ "kill", "-INT", tostring(proc.pid) }), 0)
         end
-        same(proc:wait(10), EXIT_INT)
-        same(fs.read(log), "ready\nint 1\ncount 1\n")
+        local code = proc:wait(10)
+        local seen = fs.read(log)
+        if code ~= EXIT_INT or seen ~= "ready\nint 1\ncount 1\n" then
+            proc:kill("KILL")
+            local when = if at_spawn then "at the spawn" else "after it"
+            local log_text = string.format("%q", tostring(seen))
+            error(`SIGINT {when}: expected {EXIT_INT}, got {code}, child log {log_text}`)
+        end
         discard(dir)
     end
 end)

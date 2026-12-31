@@ -226,10 +226,36 @@ const WATCHED: [i32; 3] = [INT, TERM, HUP];
 fn on_signal(origin: &signal_hook::low_level::siginfo::Origin) {
     use crate::runtime;
 
-    let mut state = foreground();
-    let (pending, raises) = read_interrupt(runtime::raises, runtime::interrupted);
-    if let Some(due) = state.deliver(origin.signal, sender_of(origin), pending, raises) {
-        forward(due.pid, due.own_group, due.signal, due.sender);
+    let pid = origin.process.map_or(0, |sender| sender.pid);
+    deliver_signal(
+        &FOREGROUND,
+        origin.signal,
+        pid,
+        terminal_holder,
+        || read_interrupt(runtime::raises, runtime::interrupted),
+        |due| forward(due.pid, due.own_group, due.signal, due.sender),
+    );
+}
+
+/// Classifies the sender with `holder`, then decides and forwards under the lock of `foreground`.
+///
+/// The lookup runs before the lock is taken, so a child that is starting never waits in
+/// [`Foreground::enter`] for it. The forward stays under the lock, so the child it names cannot
+/// be reaped and its pid recycled before the signal is sent.
+#[cfg(unix)]
+fn deliver_signal(
+    foreground: &Mutex<State>,
+    signal: i32,
+    pid: i32,
+    holder: impl FnOnce() -> Option<i32>,
+    interrupt: impl FnOnce() -> (bool, usize),
+    forward: impl FnOnce(Forward),
+) {
+    let sender = sender_of(pid, holder);
+    let mut state = foreground.lock().unwrap_or_else(PoisonError::into_inner);
+    let (pending, raises) = interrupt();
+    if let Some(due) = state.deliver(signal, sender, pending, raises) {
+        forward(due);
     }
 }
 
@@ -271,7 +297,9 @@ enum Sender {
     Process,
 }
 
-/// Tells whether another process sent the signal, as opposed to the terminal or the kernel.
+/// Tells whether another process sent the signal, as opposed to the terminal or the kernel, from
+/// its pid and the pid that holds dev's terminal, when there is one. `holder` is asked only for a
+/// sender with a pid.
 ///
 /// A terminal delivers its Ctrl-C and its hangup to the whole foreground group, with no sender
 /// process behind them (`SI_KERNEL` or a zero pid), so a child in dev's group already has them.
@@ -279,9 +307,8 @@ enum Sender {
 /// a `kill` from outside, and no group or session id tells the two apart.
 #[cfg(unix)]
 #[must_use]
-fn sender_of(origin: &signal_hook::low_level::siginfo::Origin) -> Sender {
-    let pid = origin.process.map_or(0, |sender| sender.pid);
-    classify(pid, if pid > 0 { terminal_holder() } else { None })
+fn sender_of(pid: i32, holder: impl FnOnce() -> Option<i32>) -> Sender {
+    classify(pid, if pid > 0 { holder() } else { None })
 }
 
 /// Decides the sender from its pid and the pid that holds dev's terminal, when there is one.
@@ -299,25 +326,99 @@ const fn classify(pid: i32, terminal_holder: Option<i32>) -> Sender {
 /// group is in the foreground of.
 ///
 /// Only macOS reports a pty's writer as the sender of a terminal signal. Nothing is returned when
-/// dev has no terminal, its group is not in the foreground of it, or the parent cannot be read.
+/// dev has no terminal, its group is not in the foreground of it, or the parent is not known yet.
 #[cfg(all(unix, target_os = "macos"))]
 fn terminal_holder() -> Option<i32> {
     use std::fs::File;
-    use std::process::Command;
 
-    use rustix::process::{getpgrp, getsid};
+    use rustix::process::getpgrp;
     use rustix::termios::tcgetpgrp;
 
     let tty = File::open("/dev/tty").ok()?;
     if tcgetpgrp(&tty).ok()? != getpgrp() {
         return None;
     }
-    let leader = getsid(None).ok()?.as_raw_pid();
-    let output = Command::new("ps")
-        .args(["-o", "ppid=", "-p", &leader.to_string()])
-        .output()
-        .ok()?;
-    String::from_utf8(output.stdout).ok()?.trim().parse().ok()
+    let known = LEADER_PARENT.get();
+    if known.is_none() {
+        warm_terminal_holder();
+    }
+    known
+}
+
+/// The parent of dev's session leader, once a search that [`warm_terminal_holder`] starts has
+/// found it.
+#[cfg(all(unix, target_os = "macos"))]
+static LEADER_PARENT: Lookup = Lookup::new();
+
+/// Starts a search for the parent of dev's session leader on a thread of its own, unless one is
+/// running or has found it.
+///
+/// A signal that comes before the answer is classified without it, so no signal waits for `ps`,
+/// which a loaded machine can take seconds to run. A search that fails leaves the lookup open, and
+/// the next signal starts another.
+#[cfg(all(unix, target_os = "macos"))]
+fn warm_terminal_holder() {
+    use std::process::Command;
+
+    use rustix::process::getsid;
+
+    if std::fs::File::open("/dev/tty").is_err() || !LEADER_PARENT.start() {
+        return;
+    }
+    std::thread::spawn(|| {
+        let found = (|| {
+            let leader = getsid(None).ok()?.as_raw_pid();
+            let output = Command::new("ps")
+                .args(["-o", "ppid=", "-p", &leader.to_string()])
+                .output()
+                .ok()?;
+            String::from_utf8(output.stdout).ok()?.trim().parse().ok()
+        })();
+        LEADER_PARENT.finish(found);
+    });
+}
+
+/// A pid looked up on another thread and read without waiting for it.
+#[cfg(all(unix, any(target_os = "macos", test)))]
+struct Lookup {
+    /// The pid found, 0 until one is.
+    pid: std::sync::atomic::AtomicI32,
+    /// Whether a search is running.
+    searching: std::sync::atomic::AtomicBool,
+}
+
+#[cfg(all(unix, any(target_os = "macos", test)))]
+impl Lookup {
+    /// Returns a lookup that has found nothing yet.
+    const fn new() -> Self {
+        Self {
+            pid: std::sync::atomic::AtomicI32::new(0),
+            searching: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+
+    /// Returns the pid when a search has found one.
+    fn get(&self) -> Option<i32> {
+        let pid = self.pid.load(std::sync::atomic::Ordering::Acquire);
+        (pid > 0).then_some(pid)
+    }
+
+    /// Returns whether the caller should run a search: none has found a pid and none is running.
+    fn start(&self) -> bool {
+        use std::sync::atomic::Ordering;
+
+        self.get().is_none() && !self.searching.swap(true, Ordering::AcqRel)
+    }
+
+    /// Ends the search that [`Lookup::start`] allowed, keeping the pid it found, if any.
+    fn finish(&self, found: Option<i32>) {
+        use std::sync::atomic::Ordering;
+
+        if let Some(pid) = found.filter(|&pid| pid > 0) {
+            self.pid.store(pid, Ordering::Release);
+        }
+        self.searching.store(false, Ordering::Release);
+    }
 }
 
 /// Returns nothing off macOS.
@@ -325,6 +426,10 @@ fn terminal_holder() -> Option<i32> {
 const fn terminal_holder() -> Option<i32> {
     None
 }
+
+/// Looks up nothing off macOS.
+#[cfg(all(unix, not(target_os = "macos")))]
+const fn warm_terminal_holder() {}
 
 /// Returns whether a signal is passed on to a child in dev's own group.
 ///
@@ -413,6 +518,7 @@ pub fn install() {
     let Ok(mut signals) = SignalsInfo::<WithOrigin>::new(handled) else {
         return;
     };
+    warm_terminal_holder();
     thread::spawn(move || {
         for origin in signals.forever() {
             on_signal(&origin);
@@ -507,6 +613,99 @@ mod tests {
         state.pid = 42;
         let due = state.claim(true, 4).expect("the parked signal is live");
         assert_eq!((due.pid, due.signal), (42, INT));
+    }
+
+    #[test]
+    fn deliver_signal_should_leave_the_lock_free_while_it_looks_the_terminal_up() {
+        use std::sync::mpsc;
+        use std::thread;
+
+        // The lookup stops at a channel, so the test holds it open while it tries the lock
+        let foreground = Mutex::new(State::new());
+        let (started_tx, started) = mpsc::channel();
+        let (release, released) = mpsc::channel::<()>();
+        let free = thread::scope(|scope| {
+            let locked = &foreground;
+            let signal = scope.spawn(move || {
+                deliver_signal(
+                    locked,
+                    INT,
+                    780,
+                    || {
+                        started_tx.send(()).expect("the test waits for the lookup");
+                        released.recv().expect("the test releases the lookup");
+                        None
+                    },
+                    || (false, 0),
+                    |_| (),
+                );
+            });
+            started.recv().expect("the lookup starts");
+            let free = foreground.try_lock().is_ok();
+            release.send(()).expect("the lookup waits for its release");
+            signal.join().expect("the delivery finishes");
+            free
+        });
+        assert!(
+            free,
+            "a child that starts during the lookup would wait for it"
+        );
+    }
+
+    #[test]
+    fn deliver_signal_should_forward_to_the_foreground_child_while_it_holds_the_lock() {
+        let foreground = Mutex::new(State::new());
+        foreground.lock().expect("the lock is free").pid = 42;
+        let mut forwarded = None;
+        deliver_signal(
+            &foreground,
+            INT,
+            780,
+            || None,
+            || (true, 0),
+            |due| forwarded = Some((due.pid, due.signal, foreground.try_lock().is_err())),
+        );
+        assert_eq!(forwarded, Some((42, INT, true)));
+    }
+
+    #[test]
+    fn sender_of_should_ask_the_holder_only_for_a_sender_with_a_pid() {
+        assert_eq!(sender_of(780, || Some(780)), Sender::Terminal);
+        assert_eq!(sender_of(630, || Some(780)), Sender::Process);
+        assert_eq!(sender_of(630, || None), Sender::Process);
+        assert_eq!(
+            sender_of(0, || panic!("a signal with no sender pid asks no one")),
+            Sender::Terminal
+        );
+    }
+
+    #[test]
+    fn lookup_should_answer_none_while_a_search_runs_and_the_pid_after() {
+        let lookup = Lookup::new();
+        assert!(lookup.start());
+        assert_eq!(lookup.get(), None);
+        lookup.finish(Some(780));
+        assert_eq!(lookup.get(), Some(780));
+        assert!(!lookup.start());
+    }
+
+    #[test]
+    fn lookup_should_allow_one_search_at_a_time() {
+        let lookup = Lookup::new();
+        assert!(lookup.start());
+        assert!(!lookup.start());
+    }
+
+    #[test]
+    fn lookup_should_allow_another_search_after_one_finds_none() {
+        let lookup = Lookup::new();
+        assert!(lookup.start());
+        lookup.finish(None);
+        assert_eq!(lookup.get(), None);
+        assert!(lookup.start());
+        lookup.finish(Some(0));
+        assert_eq!(lookup.get(), None);
+        assert!(lookup.start());
     }
 
     #[test]
