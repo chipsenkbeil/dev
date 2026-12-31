@@ -124,10 +124,22 @@ function M.topics(root: string): { Item }
     local out: { Item } = {}
     local seen: { [string]: boolean } = {}
     for _, file in ipairs(topics.files(root)) do
-        if not seen[file.name] then
+        if not seen[file.name] and not file.member then
             seen[file.name] = true
             out[#out + 1] = { value = file.name, desc = topics.summary(file) }
         end
+    end
+    return out
+end
+
+---List the members of a help page's folder as completion items.
+---@param root the project root
+---@param name the subject
+---@return one item per member, empty for a page with none
+function M.members(root: string, name: string): { Item }
+    local out: { Item } = {}
+    for _, file in ipairs(topics.members(topics.files(root), name)) do
+        out[#out + 1] = { value = file.member or "", desc = topics.summary(file) }
     end
     return out
 end

@@ -112,6 +112,37 @@ test("a subcommand completes after its parent command", function()
     eq(values(out), { "move" })
 end)
 
+test("help completion offers the members of a family after its subject", function()
+    -- Make a project with a folder page of two members
+    local root = project({
+        ["help/fam/README.md"] = "# fam: A family\n",
+        ["help/fam/one.md"] = table.concat(
+            { "# fam one: First guide", "<!-- kind: guide -->", "" },
+            "\n"
+        ),
+        ["help/fam/two.md"] = table.concat(
+            { "# fam two: A reference", "<!-- kind: reference -->", "" },
+            "\n"
+        ),
+    })
+
+    -- Offer each member with its summary after the subject
+    eq(values(complete(root, { "help", "fam", "" })), { "one", "two" })
+    ok(complete(root, { "help", "fam", "" }):find("^one\tFirst guide\n"))
+
+    -- Keep only the members that start with the prefix
+    eq(values(complete(root, { "help", "fam", "t" })), { "two" })
+
+    -- Offer the subject once at the first word, and none of its members
+    local first = values(complete(root, { "help", "" }))
+    local seen = 0
+    for _, value in ipairs(first) do
+        ok(value ~= "one" and value ~= "two", value)
+        seen += if value == "fam" then 1 else 0
+    end
+    eq(seen, 1)
+end)
+
 test("flags, choices, a list and a function complete from the spec", function()
     -- Make a project with a command that has a spec
     local root = project({ ["w.luau"] = SPEC })

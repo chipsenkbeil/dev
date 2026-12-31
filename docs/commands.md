@@ -504,6 +504,16 @@ A `.md` file in `.dev/help/` is a help page, shown by `dev help <page>`. Its
 first line is `# <name>: <summary>`, where the name is the file name. The
 built-in help pages are baked into dev.
 
+A folder `.dev/help/<name>` that holds a `README.md` is one subject. Its
+`README.md` is the front page, with the first line `# <name>: <summary>`, and
+each other `.md` file is a member with the first line
+`# <name> <member>: <summary>`. `dev help <name> <member>` prints a member, and
+`dev help <name>` prints the front page and then each member once, under
+Guides, Reference and Pages. An unknown member exits 2 and names the members.
+A page may declare its kind on its second line, as `<!-- kind: guide -->` or
+`<!-- kind: reference -->`, which `dev help` leaves out of what it prints. A
+member with no kind line is listed under Pages, after the others.
+
 A help page may not share a name with a top-level command or a built-in help
 page, and `dev help --check-topics` reports a clash. The words of a nested
 command such as `gerrit listen-build` never collide with a page name, which is
@@ -535,6 +545,8 @@ The spec field `see_also` lists the help pages the help points at, as in
 `see_also = { "boards", "flags" }`, and the help then ends with "See `dev help
 boards` and `dev help flags`." One name gives "See `dev help boards`." A single
 string is refused with a message naming the list form. A shell command writes
-`# see_also: boards flags`. `dev help --check-topics` reports a listed name that
-is no help page. The field name is one constant, `SEE_ALSO_FIELD`, that
+`# see_also: boards flags`. An entry may name a member of a folder page as the
+subject and the member in one string, as in `"boards landing"`, which only a
+Luau spec can write. `dev help --check-topics` reports a listed name that is no
+help page. The field name is one constant, `SEE_ALSO_FIELD`, that
 `dev.spec` exports.

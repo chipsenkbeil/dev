@@ -17,6 +17,9 @@ it wins.
 | The async design: event loop, structured tasks and the spike's measurements | `design/async.md` |
 
 Every `docs/*.md` page is also a help topic, so `dev help conventions` prints
-`docs/conventions.md`. The exception is a page the lint sync manages, which
-`.dev/sync-base/docs` lists (`CODING.md`, `STYLE.md` and `TESTING.md`). It is no
-help topic, and `build.rs` and the doc checks read that same list.
+`docs/conventions.md`. A folder `docs/NAME` that holds `README.md` is one help
+topic too: `dev help NAME` prints its front page and lists its members, and
+`dev help NAME MEMBER` prints `docs/NAME/MEMBER.md`. The exception is a page the
+lint sync manages, which `.dev/sync-base/docs` lists (`CODING.md`, `STYLE.md`
+and `TESTING.md`). It is no help topic, and `build.rs` and the doc checks read
+that same list.

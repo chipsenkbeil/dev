@@ -220,7 +220,7 @@ local function topic_rows(ctx: command.Ctx): { Row }
     local seen: { [string]: boolean } = {}
     local rows: { Row } = {}
     for _, file in ipairs(topics.files(ctx.root)) do
-        if not seen[file.name] then
+        if not seen[file.name] and not file.member then
             seen[file.name] = true
             rows[#rows + 1] = { name = file.name, desc = topics.summary(file) }
         end
@@ -236,11 +236,32 @@ local function topic_file(ctx: command.Ctx, name: string): topics.File?
         return nil
     end
     for _, file in ipairs(topics.files(ctx.root)) do
-        if file.name == name then
+        if file.name == name and not file.member then
             return file
         end
     end
     return nil
+end
+
+local function member_list(members: { topics.File }): string
+    local titles: { [string]: string } = {
+        [topics.Kind.GUIDE] = "Guides",
+        [topics.Kind.REFERENCE] = "Reference",
+    }
+    local rows: { [string]: { Row } } = { Guides = {}, Reference = {}, Pages = {} }
+    for _, file in ipairs(members) do
+        local title = titles[file.kind or ""] or "Pages"
+        table.insert(rows[title], {
+            name = `dev help {file.name} {file.member}`,
+            desc = topics.summary(file),
+        })
+    end
+    local out: { string } = {}
+    local c = screen()
+    for _, title in ipairs({ "Guides", "Reference", "Pages" }) do
+        section(c, out, { title = title, rows = rows[title] })
+    end
+    return table.concat(out)
 end
 
 local function render_markdown(source: string): string
@@ -253,14 +274,17 @@ end
 
 local function topic_source(ctx: command.Ctx, file: topics.File): string
     local body = topics.text(file)
+    local files = topics.files(ctx.root)
     if file.builtin and file.name == topics.OVERVIEW then
-        for _, other in ipairs(topics.files(ctx.root)) do
-            if not other.builtin and other.name == topics.OVERVIEW then
+        for _, other in ipairs(files) do
+            if not other.builtin and other.name == topics.OVERVIEW and not other.member then
                 body = body .. "\n" .. topics.text(other)
             end
         end
     end
-    return render_markdown(body)
+    local shown = render_markdown(body)
+    local members = if file.member then {} else topics.members(files, file.name)
+    return if #members > 0 then shown .. member_list(members) else shown
 end
 
 local function page(content: string, opts: PageArgs?)
@@ -280,6 +304,27 @@ local function print_topic(ctx: command.Ctx, name: string, opts: PageArgs?)
         return
     end
     page(topic_source(ctx, file), opts)
+end
+
+local function print_member(ctx: command.Ctx, args: { string }, opts: PageArgs?)
+    local name, word = args[1], args[2]
+    local words: { string } = {}
+    local found: topics.File? = nil
+    for _, file in ipairs(topics.members(topics.files(ctx.root), name)) do
+        words[#words + 1] = file.member or ""
+        if file.member == word then
+            found = file
+        end
+    end
+    if not found then
+        fail(`Unknown member {word} of {name}. The members are {table.concat(words, ", ")}.`)
+        return
+    end
+    if args[3] then
+        fail(`A subject takes one member, but got {args[3]}.`)
+        return
+    end
+    page(topic_source(ctx, found), opts)
 end
 
 local function project_type(ctx: command.Ctx): string
@@ -1042,9 +1087,13 @@ function M.run(ctx: command.Ctx, reg: registry.Registry?): number
             fail("Unknown command " .. first .. ", and no help page has that name.")
         end
     else
-        local _, reason = reg:find({ first })
+        local row, reason = reg:find({ first })
         if reason then
             fail(registry.sentence(reason))
+        end
+        if not row and #topics.members(topics.files(ctx.root), first) > 0 then
+            print_member(ctx, args, { no_pager = no_pager })
+            return 0
         end
         local parent: { string } = { first }
         for i = 2, #args do

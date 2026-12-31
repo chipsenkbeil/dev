@@ -172,6 +172,93 @@ test("a see_also name that is no help page is reported", function()
     fs.remove(root, { recursive = true })
 end)
 
+test("a see also entry may name a family member", function()
+    -- Make a folder page and a spec that points at one member and one that is missing
+    local root = project({
+        ["a.luau"] = 'return require("@dev/command")({ summary = "A.", '
+            .. 'see_also = { "fam one", "fam nope", "fam" }, run = function() return 0 end })\n',
+        ["help/fam/README.md"] = "# fam: A family\n",
+        ["help/fam/one.md"] = table.concat(
+            { "# fam one: First guide", "<!-- kind: guide -->", "" },
+            "\n"
+        ),
+    })
+
+    -- Expect only the missing member to be reported, and the folder page to pass its own check
+    eq(problems(root), {
+        ".dev/commands/a.luau:1: the spec's see_also names fam nope, which is no help page",
+    })
+    fs.remove(root, { recursive = true })
+end)
+
+test("a folder page lists its members with their kind and keeps the kind line out", function()
+    -- Make a folder page whose members declare each kind, none and an unknown one
+    local root = project({
+        ["help/fam/README.md"] = "# fam: A family\n",
+        ["help/fam/one.md"] = table.concat({
+            "# fam one: First guide",
+            "<!-- kind: guide -->",
+            "",
+            "Body.",
+            "",
+        }, "\n"),
+        ["help/fam/two.md"] = table.concat(
+            { "# fam two: A reference", "<!-- kind: reference -->", "" },
+            "\n"
+        ),
+        ["help/fam/none.md"] = "# fam none: No kind\n",
+        ["help/fam/bad.md"] = table.concat(
+            { "# fam bad: Bad kind", "<!-- kind: essay -->", "" },
+            "\n"
+        ),
+        ["help/lone.md"] = "# lone: A page\n",
+    })
+
+    -- Expect each file to carry its member word and its kind
+    local listed = {}
+    for _, file in ipairs(topics.files(root)) do
+        if not file.builtin then
+            listed[#listed + 1] = `{file.name}/{file.member or "-"}/{file.kind or "-"}`
+        end
+    end
+    eq(
+        listed,
+        { "fam/-/-", "fam/bad/-", "fam/none/-", "fam/one/guide", "fam/two/reference", "lone/-/-" }
+    )
+
+    -- Expect the text of a member to leave out its kind line only when the kind is known
+    local texts = {}
+    for _, file in ipairs(topics.files(root)) do
+        if file.member == "one" or file.member == "bad" then
+            texts[file.member] = topics.text(file)
+        end
+    end
+    eq(texts.one, table.concat({ "# fam one: First guide", "", "Body.", "" }, "\n"))
+    eq(texts.bad, table.concat({ "# fam bad: Bad kind", "<!-- kind: essay -->", "" }, "\n"))
+    eq(problems(root), {})
+    fs.remove(root, { recursive = true })
+end)
+
+test("the topic check holds a member to its title, its name and the built-in names", function()
+    -- Make members with a wrong title, no summary and a bad name, and a built-in clash
+    local root = project({
+        ["help/fam/README.md"] = "# fam: A family\n",
+        ["help/fam/one.md"] = "# one: Missing the subject\n",
+        ["help/fam/two.md"] = "# fam two:\n",
+        ["help/fam/bad name.md"] = "# fam bad name: Spaced\n",
+        ["help/boards/README.md"] = "# boards: Clash\n",
+    })
+
+    -- Expect one problem for each rule
+    eq(problems(root), {
+        ".dev/help/boards/README.md:1: help page boards is also a built-in help page",
+        ".dev/help/fam/bad name.md:1: the help page name must use only letters, digits, - and _",
+        '.dev/help/fam/one.md:1: the first line must be "# fam one: <summary>"',
+        '.dev/help/fam/two.md:1: the first line must be "# fam two: <summary>"',
+    })
+    fs.remove(root, { recursive = true })
+end)
+
 test("a .luau spec that declares -h is reported", function()
     local root = project({
         ["a.luau"] = 'return require("@dev/command")({ summary = "A.", flags = { { name = "ok", kind = "boolean" }, { name = "x", short = "h", kind = "boolean" } }, run = function() return 0 end })\n',

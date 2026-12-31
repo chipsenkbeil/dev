@@ -5,6 +5,9 @@ local help = require("@dev/help")
 local registry = require("@dev/registry")
 
 local function targets(ctx)
+    if #ctx.positional == 1 and not ctx.reg:find(ctx.positional) then
+        return complete.members(ctx.root, ctx.positional[1])
+    end
     if #ctx.positional > 0 then
         return complete.subs(ctx.reg, ctx.positional)
     end

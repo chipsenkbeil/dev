@@ -20,6 +20,13 @@ local RESERVED_FLAGS_MESSAGE = "the spec declares -h or --help, which dev reserv
 local DOCS = "docs"
 local OVERVIEW = "overview"
 local SYNC_BASE = ".dev/sync-base"
+local FRONT = "README"
+local KIND_LINE = "^([^\n]*\n)<!%-%- kind: (%a+) %-%->(.*)$"
+
+export type Kind = "guide" | "reference"
+
+---The kind words a page may declare, by the word.
+local KINDS: { [string]: Kind } = { guide = "guide", reference = "reference" }
 
 export type File = {
     ---the topic's name
@@ -28,6 +35,19 @@ export type File = {
     path: string,
     ---whether it ships with dev rather than with the project
     builtin: boolean,
+    ---the member word of a page inside a folder, nil for a one-file page and a front page
+    member: string?,
+    ---the kind the second line declares, `guide` or `reference`, nil when it declares none
+    kind: Kind?,
+}
+
+type Source = {
+    ---the names inside a folder
+    list: (path: string) -> { string },
+    ---whether a path is a file
+    is_file: (path: string) -> boolean,
+    ---the text of a file
+    read: (path: string) -> string?,
 }
 
 export type Problem = {
@@ -43,44 +63,115 @@ local M = {}
 
 M.OVERVIEW = OVERVIEW
 
+M.Kind = { GUIDE = KINDS.guide, REFERENCE = KINDS.reference }
+
 local function is_own(root: string): boolean
     return fs.is_file(root .. "/luau/dev/cli.luau")
 end
 
-local function builtin_files(names: { string }): { File }
-    local files: { File } = {}
-    for _, file in ipairs(names) do
-        local name = file:match("^([^.].*)%.md$")
-        if name then
-            files[#files + 1] = { name = name, path = DOCS .. "/" .. file, builtin = true }
+local EMBEDDED: Source = {
+    list = runtime.assets,
+    is_file = function(path: string): boolean
+        return runtime.asset(path) ~= nil
+    end,
+    read = runtime.asset,
+}
+
+local DISK: Source = {
+    list = function(path: string): { string }
+        return fs.list(path) or {}
+    end,
+    is_file = fs.is_file,
+    read = function(path: string): string?
+        return (fs.read(path))
+    end,
+}
+
+local function under(root: string): Source
+    return {
+        list = function(path: string): { string }
+            return DISK.list(`{root}/{path}`)
+        end,
+        is_file = function(path: string): boolean
+            return fs.is_file(`{root}/{path}`)
+        end,
+        read = function(path: string): string?
+            return DISK.read(`{root}/{path}`)
+        end,
+    }
+end
+
+local function split_kind(body: string): (string, Kind?)
+    local head, word, rest = body:match(KIND_LINE)
+    local kind = if word then KINDS[word] else nil
+    if not (head and kind) or (rest ~= "" and rest:sub(1, 1) ~= "\n") then
+        return body, nil
+    end
+    return head .. rest:sub(2), kind
+end
+
+local function raw(file: File): string
+    return (if file.builtin then runtime.asset(file.path) else fs.read(file.path)) or ""
+end
+
+local function gather(source: Source, dir: string, builtin: boolean, files: { File })
+    local function add(name: string, path: string, member: string?)
+        local _, kind = split_kind(source.read(path) or "")
+        files[#files + 1] =
+            { name = name, path = path, builtin = builtin, member = member, kind = kind }
+    end
+    for _, entry in ipairs(source.list(dir)) do
+        local path = `{dir}/{entry}`
+        local name = entry:match("^([^.].*)%.md$")
+        if name and source.is_file(path) then
+            add(name, path, nil)
+        elseif not entry:find(".", 1, true) and source.is_file(`{path}/{FRONT}.md`) then
+            add(entry, `{path}/{FRONT}.md`, nil)
+            for _, page in ipairs(source.list(path)) do
+                local member = page:match("^([^.].*)%.md$")
+                if member and member ~= FRONT and source.is_file(`{path}/{page}`) then
+                    add(entry, `{path}/{page}`, member)
+                end
+            end
         end
     end
-    return files
 end
 
 ---List the topic files, the built-in ones first.
+---
+---A folder `NAME` that holds `README.md` is one subject: its front page comes first and each other
+---page of the folder follows with its member word.
 ---@param root project root
 ---@return the topics, each folder in name order
 function M.files(root: string): { File }
-    local files = builtin_files(runtime.assets(DOCS))
-    local dir = root .. "/.dev/help"
-    for _, file in ipairs(fs.list(dir) or {}) do
-        local name = file:match("^([^.].*)%.md$")
-        if name and fs.is_file(dir .. "/" .. file) then
-            files[#files + 1] = { name = name, path = dir .. "/" .. file, builtin = false }
-        end
-    end
+    local files: { File } = {}
+    gather(EMBEDDED, DOCS, true, files)
+    gather(DISK, `{root}/.dev/help`, false, files)
     return files
 end
 
----Read a topic's text.
+---List the members of a subject, in member order.
+---@param files the topics from `files`
+---@param name the subject
+---@return the members, empty for a one-file page
+function M.members(files: { File }, name: string): { File }
+    local out: { File } = {}
+    for _, file in ipairs(files) do
+        if file.name == name and file.member then
+            out[#out + 1] = file
+        end
+    end
+    table.sort(out, function(a: File, b: File): boolean
+        return (a.member or "") < (b.member or "")
+    end)
+    return out
+end
+
+---Read a topic's text, without the kind line.
 ---@param file a topic from `files`
 ---@return text the file's text, empty when it cannot be read
 function M.text(file: File): string
-    if file.builtin then
-        return runtime.asset(file.path) or ""
-    end
-    return fs.read(file.path) or ""
+    return (split_kind(raw(file)))
 end
 
 ---Return a topic's one-line summary, the part of its first line after the colon.
@@ -181,23 +272,29 @@ local function check_file(reg: registry.Registry, file: File, out: { Problem })
     local function problem(line: number, message: string)
         out[#out + 1] = { file = shown, line = line, message = message }
     end
-    if not file.name:find(NAME) then
+    local member = file.member
+    if not file.name:find(NAME) or (member and not member:find(NAME)) then
         problem(1, "the help page name must use only letters, digits, - and _")
     end
-    local text = file.builtin and (fs.read(reg.root .. "/" .. file.path) or "") or M.text(file)
+    local text = if file.builtin then DISK.read(`{reg.root}/{file.path}`) or "" else raw(file)
     local first = text:match("^[^\n]*") or ""
-    local prefix = "# " .. file.name .. ": "
+    local title = if member then `{file.name} {member}` else file.name
+    local prefix = `# {title}: `
     if not (first:sub(1, #prefix) == prefix and #first > #prefix) then
-        problem(1, 'the first line must be "# ' .. file.name .. ': <summary>"')
+        problem(1, `the first line must be "# {title}: <summary>"`)
     end
     if
         not file.builtin
+        and not member
         and file.name ~= OVERVIEW
-        and runtime.asset(DOCS .. "/" .. file.name .. ".md")
+        and (
+            runtime.asset(`{DOCS}/{file.name}.md`)
+            or runtime.asset(`{DOCS}/{file.name}/{FRONT}.md`)
+        )
     then
         problem(1, "help page " .. file.name .. " is also a built-in help page")
     end
-    if reg:find({ file.name }) then
+    if not member and reg:find({ file.name }) then
         problem(1, "help page " .. file.name .. " is also a command")
     end
     local fence = false
@@ -235,7 +332,8 @@ end
 ---
 ---The built-in topics are baked into dev, so they are checked from the `docs` folder on disk when
 ---the project is dev itself, detected by `luau/dev/cli.luau` existing, and the project's topics
----in every project. A topic's first line must be `# <name>: <summary>`, its name
+---in every project. A topic's first line must be `# <name>: <summary>`, and a folder member's
+---`# <name> <member>: <summary>`. Its name
 ---may not clash with a built-in topic or a command, and each backticked `dev ...` span or
 ---fenced `dev ...` line must name a real command or subcommand and only flags
 ---`Registry:flags` or `Registry:shadowed_flags` lists. A project command whose spec declares
@@ -248,7 +346,11 @@ function M.check(reg: registry.Registry): { Problem }
 
     -- Leave a page the lint sync manages to the template, whose pages follow another format
     local checked: { File } = {}
-    for _, file in ipairs(own and builtin_files(fs.list(reg.root .. "/" .. DOCS) or {}) or {}) do
+    local own_docs: { File } = {}
+    if own then
+        gather(under(reg.root), DOCS, true, own_docs)
+    end
+    for _, file in ipairs(own_docs) do
         if not fs.is_file(`{reg.root}/{SYNC_BASE}/{file.path}.base`) then
             checked[#checked + 1] = file
         end
@@ -264,7 +366,7 @@ function M.check(reg: registry.Registry): { Problem }
     end
     local pages: { [string]: boolean } = {}
     for _, file in ipairs(files) do
-        pages[file.name] = true
+        pages[if file.member then `{file.name} {file.member}` else file.name] = true
     end
     for _, script in ipairs(reg:scripts()) do
         if script.source == registry.Source.PROJECT then

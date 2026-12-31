@@ -683,3 +683,144 @@ test("a short form passes the topic check", function()
     ok(out:find("dev go takes no flag --bogus", 1, true), out)
     fs.remove(root, { recursive = true })
 end)
+
+local FRONT = table.concat({ "# fam: A family", "", "Front text.", "" }, "\n")
+
+local function family(): string
+    return project({
+        ["help/fam/README.md"] = FRONT,
+        ["help/fam/one.md"] = table.concat({
+            "# fam one: First guide",
+            "<!-- kind: guide -->",
+            "",
+            "Body one.",
+            "",
+        }, "\n"),
+        ["help/fam/alpha.md"] = table.concat({
+            "# fam alpha: Alpha guide",
+            "<!-- kind: guide -->",
+            "",
+            "Body alpha.",
+            "",
+        }, "\n"),
+        ["help/fam/two.md"] = table.concat({
+            "# fam two: A reference",
+            "<!-- kind: reference -->",
+            "",
+            "Body two.",
+            "",
+        }, "\n"),
+        ["help/fam/three.md"] = table.concat(
+            { "# fam three: No kind", "", "Body three.", "" },
+            "\n"
+        ),
+    })
+end
+
+local function count(text: string, needle: string): number
+    local found, at = 0, 1
+    while true do
+        local start, stop = text:find(needle, at, true)
+        if not start then
+            return found
+        end
+        found, at = found + 1, stop + 1
+    end
+end
+
+test("a two word help page prints the member of its family", function()
+    -- Make a project with a folder page
+    local root = family()
+
+    -- Expect the member page without its kind line
+    local out, code = dev(root, { "help", "fam", "one" })
+    eq(out, table.concat({ "# fam one: First guide", "", "Body one.", "" }, "\n"))
+    eq(code, 0)
+
+    -- Expect a member with no kind line to print as it is
+    out, code = dev(root, { "help", "fam", "three" })
+    eq(out, table.concat({ "# fam three: No kind", "", "Body three.", "" }, "\n"))
+    eq(code, 0)
+    fs.remove(root, { recursive = true })
+end)
+
+test("an unknown member of a help family exits 2 and names the members", function()
+    -- Make a project with a folder page
+    local root = family()
+
+    -- Expect every member named, whatever its kind
+    local out, code = dev(root, { "help", "fam", "nope" })
+    eq(out, "dev help: Unknown member nope of fam. The members are alpha, one, three, two.\n")
+    eq(code, 2)
+
+    -- Expect an unknown member to win over a third word
+    out, code = dev(root, { "help", "fam", "nope", "more" })
+    eq(out, "dev help: Unknown member nope of fam. The members are alpha, one, three, two.\n")
+    eq(code, 2)
+
+    -- Expect a third word after a member to be a usage error
+    out, code = dev(root, { "help", "fam", "one", "more" })
+    eq(out, "dev help: A subject takes one member, but got more.\n")
+    eq(code, 2)
+    fs.remove(root, { recursive = true })
+end)
+
+test("the front page of a help family lists each member once by kind", function()
+    local root = family()
+    local out, code = dev(root, { "help", "fam" })
+    eq(code, 0)
+    eq(out, FRONT .. table.concat({
+        "",
+        "Guides",
+        "  dev help fam alpha  Alpha guide",
+        "  dev help fam one    First guide",
+        "",
+        "Reference",
+        "  dev help fam two  A reference",
+        "",
+        "Pages",
+        "  dev help fam three  No kind",
+        "",
+    }, "\n"))
+    for _, member in ipairs({ "alpha", "one", "two", "three" }) do
+        eq(count(out, `dev help fam {member}`), 1, out)
+    end
+    fs.remove(root, { recursive = true })
+end)
+
+test("a page with no kind line prints as it did", function()
+    -- Make one-file pages, one with a second line that is no kind line
+    local plain = table.concat({ "# plain: A page", "", "Body.", "" }, "\n")
+    local noted = table.concat({ "# noted: A page", "<!-- kind: essay -->", "", "Body.", "" }, "\n")
+    local root = project({ ["help/plain.md"] = plain, ["help/noted.md"] = noted })
+
+    -- Expect each to print byte for byte, and no member list after it
+    eq({ dev(root, { "help", "plain" }) }, { plain, 0 })
+    eq({ dev(root, { "help", "noted" }) }, { noted, 0 })
+    eq({ dev(root, { "help", "-k", "plain" }) }, { plain, 0 })
+
+    -- Expect a second word after a one-file page to keep its old refusal
+    eq(
+        { dev(root, { "help", "plain", "x" }) },
+        { "dev help: The command plain has no subcommands.\n", 2 }
+    )
+    fs.remove(root, { recursive = true })
+end)
+
+test("the page listing names a family once by its front page", function()
+    -- Make a project with a folder page
+    local root = family()
+
+    -- Expect the list of pages to hold the front page and no member
+    local out = dev(root, { "help", "--topics" })
+    eq(count(out, "fam\t"), 1, out)
+    ok(out:find("\nfam\tA family\n", 1, true), out)
+    ok(not out:find("First guide", 1, true), out)
+
+    -- Expect the curated view to name the family once as well
+    out = dev(root, { "help" })
+    eq(count(out, "A family"), 1, out)
+    ok(out:find("\n  fam +A family\n"), out)
+    ok(not out:find("First guide", 1, true), out)
+    fs.remove(root, { recursive = true })
+end)
