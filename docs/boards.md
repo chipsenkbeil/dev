@@ -3009,7 +3009,8 @@ prints the first card of the lowest tier:
 - Tier 2 is a child of a started epic, and any card that a child of a started
   epic holds a `blocked_by` link to, on this board or another. The epic listed
   first on the board comes first, and an epic on another board comes after
-  every epic of this one.
+  every epic of this one. A child of an epic on the roadmap board (below)
+  is tier 2 too, started or not, and comes before every other epic.
 - Tier 3 is every other card.
 
 A tier outranks a lane: inside a tier the lane order and then the board
@@ -3036,6 +3037,24 @@ Another `--column` ranks nothing.
 ```toml
 [board.epics]
 max_started = 3
+```
+
+The `[board.roadmap]` table names the board whose Backlog column holds the
+owner's epics in the order he wants them. With the key board set, `next` lists
+the open cards of that board once and ranks each epic in its Backlog column,
+top first. A child of a ranked epic is tier 2 at the rank of its epic, whether
+or not the epic has started, and the cap on started epics never skips it. An
+epic of this board comes after every ranked epic, and an epic of another board
+after those. An epic of the roadmap board outside its Backlog column ranks as
+an epic of another board does. The key is unset by default and then `next`
+ranks as before. A value that is not a board name, or a name the token cannot
+open, makes `next` exit 1 and name `board.roadmap.board`. When the open cards
+of the roadmap board cannot be read, `next` warns once on stderr and ranks
+every card but a trunk-blocker in tier 3.
+
+```toml
+[board.roadmap]
+board = "roadmap"
 ```
 
 ### boards

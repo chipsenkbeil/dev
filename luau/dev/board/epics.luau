@@ -13,7 +13,7 @@ M.MAX_STARTED_KEY = "board.epics.max_started"
 
 ---An open epic of the board.
 export type Epic = {
-    ---its place among the open epics in column order, 1 for the first
+    ---its place among the open epics in column order, after the ranks of the roadmap board
     rank: number,
     ---the children the board lists, empty when it lists none
     children: { core.Child },
@@ -33,10 +33,27 @@ export type Survey = {
     degraded: boolean,
 }
 
+---The setting that names the board whose Backlog column ranks the owner's epics.
+M.ROADMAP_KEY = "board.roadmap.board"
+
+---The epics of the roadmap board, read once.
+export type Roadmap = {
+    ---the opened roadmap board
+    board: core.Backend,
+    ---the epic cards of its Backlog stage, top first
+    epics: { core.Card },
+    ---the rank of each of them by the epic's full id, 1 for the top one
+    ranks: { [string]: number },
+    ---whether the open cards of the roadmap board could not be read, so no epic is ranked
+    degraded: boolean,
+}
+
 ---What one `next` reads of the board: its open epics, and the cards that hold up their children.
 type Read = {
     ---the open epics
     survey: Survey,
+    ---the roadmap board, nil when the setting is unset
+    roadmap: Roadmap?,
     ---the best epic rank among the children each card holds up, by card id
     blockers: { [string]: number },
 }
@@ -62,6 +79,14 @@ function M.max_started(root: string?): (number?, string?)
         return nil, `The \`{M.MAX_STARTED_KEY}\` setting must be a whole number from 1 up.`
     end
     return value, nil
+end
+
+---Name the stages of a board that another board opened.
+---@param home the opened board
+---@return the stages of its columns
+local function stages_of(home: core.Backend): core.Stages
+    return home.stages
+        or core.stages(home.column_map, home:done_columns() or {}, nil, core.gate_of(home))
 end
 
 ---Report whether a child counts as started on its own board.
@@ -90,8 +115,7 @@ local function child_started(
             if not home then
                 return nil, why
             end
-            stages = home.stages
-                or core.stages(home.column_map, home:done_columns() or {}, nil, core.gate_of(home))
+            stages = stages_of(home)
         else
             stages = assert(backend.stages)
         end
@@ -139,6 +163,57 @@ local function children_of(family: core.Family): { core.Child }
     return if family.children then family.children.items or {} else {}
 end
 
+---Read the roadmap board, whose Backlog column ranks the owner's epics.
+---
+---The setting names the board, and the project file wins over the user file. The epic cards in the
+---Backlog stage of that board rank in column order. When the open cards cannot be read and `warn`
+---is given, it gets the reason and the roadmap holds no epic and is degraded.
+---@param backend the board `next` runs on
+---@param warn what to tell when the open cards cannot be read
+---@return the roadmap, nil when the setting is unset or a read failed
+---@return the sentence that names the setting, or why the read failed, nil when none is set
+function M.roadmap(backend: core.Backend, warn: ((reason: string) -> ())?): (Roadmap?, string?)
+    local root = backend.root
+    if not root then
+        return nil, nil
+    end
+    local value: unknown = config.get(root, M.ROADMAP_KEY)
+    if value == nil then
+        return nil, nil
+    end
+    if type(value) ~= "string" or value == "" then
+        return nil, `The \`{M.ROADMAP_KEY}\` setting must name a board.`
+    end
+    local board, why = backend:other_board(value)
+    if not board then
+        return nil, `The \`{M.ROADMAP_KEY}\` setting names {value}, which cannot be opened: {why}`
+    end
+    local found, message = board:find()
+    if found == false then
+        return nil, `The \`{M.ROADMAP_KEY}\` setting names {value}, which the token cannot open.`
+    end
+    local listed
+    if found then
+        listed, message = board:cards({ summary = true, open = true })
+    end
+    local roadmap: Roadmap = { board = board, epics = {}, ranks = {}, degraded = listed == nil }
+    if not listed then
+        if not warn then
+            return nil, message
+        end
+        warn(message or "the roadmap board answered no cards")
+        return roadmap, nil
+    end
+    local backlog = stages_of(board).backlog
+    for _, card in ipairs(listed) do
+        if card.kind == core.Kind.EPIC and not card.done and card.column == backlog then
+            roadmap.epics[#roadmap.epics + 1] = card
+            roadmap.ranks[card.id] = #roadmap.epics
+        end
+    end
+    return roadmap, nil
+end
+
 ---Read every open epic of a board and say which are started.
 ---
 ---An epic is started when a child sits in the progress, review, verify, release or Done stage of
@@ -148,9 +223,14 @@ end
 ---holds no epic, so no epic is started.
 ---@param backend the board
 ---@param warn what to tell when the open columns cannot be read
+---@param after how many ranks the roadmap holds, which the ranks of this board come after
 ---@return the survey, nil when a read failed
 ---@return why a read failed
-function M.survey(backend: core.Backend, warn: ((reason: string) -> ())?): (Survey?, string?)
+function M.survey(
+    backend: core.Backend,
+    warn: ((reason: string) -> ())?,
+    after: number?
+): (Survey?, string?)
     local read, message = backend:cards({ summary = true, open = true })
     if not read and not warn then
         return nil, message
@@ -178,7 +258,7 @@ function M.survey(backend: core.Backend, warn: ((reason: string) -> ())?): (Surv
             return nil, why
         end
         local epic: Epic = {
-            rank = #survey.epics + 1,
+            rank = (after or 0) + #survey.epics + 1,
             children = children,
             started = started,
         }
@@ -235,9 +315,11 @@ end
 ---Build the function that ranks the cards `next` may take.
 ---
 ---A trunk-blocker card is tier 1. A child of a started epic and a card that holds up such a child,
----on any board, is tier 2 and ranks by its epic's place on the board. Every other card is tier 3.
----While `max_started` epics are started, a child of an epic that is not started is skipped. The
----board is read on the first card that is no trunk-blocker, and never again.
+---on any board, is tier 2 and ranks by its epic's place on the board. A child of an epic in the
+---Backlog column of the roadmap board is tier 2 at that epic's place, started or not, and ranks
+---before every epic of the board. Every other card is tier 3. While `max_started` epics are
+---started, a child of an epic of the board that is not started is skipped. The board is read on
+---the first card that is no trunk-blocker, and never again.
 ---@param backend the board
 ---@param max_started the most epics that may be started
 ---@param warn what to tell when the open columns cannot be read, which ranks with no epic started
@@ -257,7 +339,14 @@ function M.tier_of(
         if read then
             return read, nil
         end
-        local found, why = M.survey(backend, warn)
+        local roadmap, why = M.roadmap(backend, function(reason: string)
+            warn(`the roadmap board: {reason}`)
+        end)
+        if why then
+            return nil, why
+        end
+        local found
+        found, why = M.survey(backend, warn, if roadmap then #roadmap.epics else 0)
         if not found then
             return nil, why
         end
@@ -266,7 +355,7 @@ function M.tier_of(
         if not blockers then
             return nil, why
         end
-        read = { survey = found, blockers = blockers }
+        read = { survey = found, roadmap = roadmap, blockers = blockers }
         return read, nil
     end
 
@@ -334,17 +423,27 @@ function M.tier_of(
             return nil, reason
         end
         local survey = current.survey
-        if survey.degraded then
+        local roadmap = current.roadmap
+        if survey.degraded or (roadmap and roadmap.degraded) then
             return { tier = core.TIER_REST, epic = 0 }, nil
         end
         local parent = card.parent
+
+        -- A child of an epic on the roadmap ranks by it, started or not, and the cap never skips it
+        local ranked = if parent and roadmap then roadmap.ranks[parent] else nil
+        if ranked then
+            return { tier = core.TIER_STARTED_EPIC, epic = ranked }, nil
+        end
         local epic = if parent then survey.by_id[parent] else nil
         if epic and epic.started then
             return { tier = core.TIER_STARTED_EPIC, epic = epic.rank }, nil
         end
 
         -- An epic outside the board's open epics ranks after every epic of the board
-        local outside_rank = { tier = core.TIER_STARTED_EPIC, epic = #survey.epics + 1 }
+        local outside_rank = {
+            tier = core.TIER_STARTED_EPIC,
+            epic = (if roadmap then #roadmap.epics else 0) + #survey.epics + 1,
+        }
         if parent and not epic then
             local started, why = outside_started(parent)
             if started == nil then

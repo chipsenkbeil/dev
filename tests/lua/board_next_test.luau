@@ -969,7 +969,22 @@ local function other_board_fake(parts)
         nil
     )
     local fake_home = { stages = far_stages }
+    local road = parts.roadmap
+    local road_home = road
+        and {
+            stages = core.stages(nil, { COLUMN.DONE }, nil, nil),
+            find = function()
+                if road.find_error then
+                    return nil, road.find_error
+                end
+                return road.found ~= false, nil
+            end,
+            cards = function()
+                return road.cards, road.cards_error
+            end,
+        }
     local backend = {
+        root = parts.root,
         stages = core.stages(nil, { COLUMN.DONE }, WAITING, nil),
         cards = function()
             return parts.cards, parts.cards_error
@@ -992,6 +1007,9 @@ local function other_board_fake(parts)
         other_board = function(_: any, name: string)
             if name == "ci" then
                 return fake_home
+            end
+            if name == "roadmap" and road_home then
+                return road_home
             end
             return nil, `no board {name}`
         end,
@@ -1180,6 +1198,238 @@ test("next offers a child of a started epic on another board before an unrelated
 
     -- Check an unrelated card stays in tier 3
     eq(rank({ id = tier_id(4), labels = {} }), { tier = core.TIER_REST, epic = 0 })
+end)
+
+local ROADMAP_SETTING = table.concat({ "[board.roadmap]", 'board = "roadmap"', "" }, "\n")
+
+-- Fake a board whose project sets the roadmap board, which lists the given cards in its columns
+local function roadmap_fake(parts)
+    parts.root = support.sandbox({ [".dev/config.toml"] = parts.setting or ROADMAP_SETTING }, {})
+    parts.roadmap = parts.roadmap or {}
+    if not parts.roadmap.cards_error then
+        parts.roadmap.cards = parts.roadmap.cards or {}
+    end
+    if not parts.cards_error then
+        parts.cards = parts.cards or {}
+    end
+    parts.family = parts.family or {}
+    return other_board_fake(parts)
+end
+
+local function roadmap_epic(number, column)
+    return {
+        id = tier_id(number),
+        kind = core.Kind.EPIC,
+        column = column or COLUMN.BACKLOG,
+        labels = {},
+    }
+end
+
+local STARTED_FAMILY = {
+    epic = true,
+    children = {
+        done = 0,
+        total = 1,
+        items = { { id = "x", name = "x", column = COLUMN.PROGRESS } },
+    },
+}
+
+test("next ranks as before with no roadmap board set", function()
+    -- Seed a plain card ahead of the children of two started epics
+    local cards = {
+        tier_card(1, COLUMN.READY),
+        tier_epic(2),
+        tier_epic(3),
+        tier_card(4, COLUMN.PROGRESS, { epic = 3 }),
+        tier_card(5, COLUMN.PROGRESS, { epic = 2 }),
+        tier_card(6, COLUMN.READY, { epic = 3 }),
+        tier_card(7, COLUMN.READY, { epic = 2 }),
+    }
+
+    -- Check the epic listed first wins, and a project file with no key opens no roadmap
+    eq(next_name(cards), "card7")
+    local root = support.sandbox({ [".dev/config.toml"] = LOCAL_PROJECT }, {})
+    support.with_user_config("", function()
+        local roadmap, why =
+            epics.roadmap(other_board_fake({ root = root, cards = {}, family = {} }))
+        eq(roadmap, nil)
+        eq(why, nil)
+    end)
+end)
+
+test("next offers the child of the higher ranked epic first", function()
+    -- Seed a plain card and a done epic ahead of two epics in the Backlog of the roadmap board
+    local plain = { id = tier_id(9), column = COLUMN.BACKLOG, labels = {} }
+    local closed = roadmap_epic(8)
+    closed.done = true
+    local backend = roadmap_fake({
+        roadmap = { cards = { plain, closed, roadmap_epic(7), roadmap_epic(3) } },
+    })
+    local rank = epics.tier_of(backend, 2, warnings_of({}))
+
+    -- Check the child of the epic listed first ranks ahead of the child of the second
+    eq(
+        rank({ id = tier_id(11), parent = tier_id(7), labels = {} }),
+        { tier = core.TIER_STARTED_EPIC, epic = 1 }
+    )
+    eq(
+        rank({ id = tier_id(12), parent = tier_id(3), labels = {} }),
+        { tier = core.TIER_STARTED_EPIC, epic = 2 }
+    )
+    local roadmap = assert(epics.roadmap(backend))
+    eq(roadmap.ranks, { [tier_id(7)] = 1, [tier_id(3)] = 2 })
+end)
+
+test("next offers a child of an unstarted ranked epic before the rest, at the cap too", function()
+    -- Seed an unstarted ranked epic, one started epic of the board and an unstarted one
+    local started, idle = tier_id(21), tier_id(22)
+    local backend = roadmap_fake({
+        roadmap = { cards = { roadmap_epic(1) } },
+        cards = {
+            { id = started, kind = core.Kind.EPIC, labels = {} },
+            { id = idle, kind = core.Kind.EPIC, labels = {} },
+        },
+        family = {
+            [started] = STARTED_FAMILY,
+            [idle] = { epic = true, children = { done = 0, total = 1, items = {} } },
+        },
+    })
+    local rank = epics.tier_of(backend, 1, warnings_of({}))
+
+    -- Check the ranked child is offered at the cap, and the cap still skips a child of the board
+    eq(
+        rank({ id = tier_id(11), parent = tier_id(1), labels = {} }),
+        { tier = core.TIER_STARTED_EPIC, epic = 1 }
+    )
+    eq(rank({ id = tier_id(12), parent = idle, labels = {} }), nil)
+    eq(rank({ id = tier_id(13), labels = {} }), { tier = core.TIER_REST, epic = 0 })
+end)
+
+test("a board epic ranks after every ranked epic", function()
+    -- Seed two ranked epics and a started epic of the board
+    local started = tier_id(21)
+    local backend = roadmap_fake({
+        roadmap = { cards = { roadmap_epic(1), roadmap_epic(2) } },
+        cards = { { id = started, kind = core.Kind.EPIC, labels = {} } },
+        family = { [started] = STARTED_FAMILY },
+    })
+    local rank = epics.tier_of(backend, 2, warnings_of({}))
+
+    -- Check its child ranks third, after the child of the second ranked epic
+    eq(
+        rank({ id = tier_id(11), parent = started, labels = {} }),
+        { tier = core.TIER_STARTED_EPIC, epic = 3 }
+    )
+    eq(
+        rank({ id = tier_id(12), parent = tier_id(2), labels = {} }),
+        { tier = core.TIER_STARTED_EPIC, epic = 2 }
+    )
+end)
+
+test("an epic outside the roadmap Backlog ranks as an epic of another board", function()
+    -- Seed an epic of the roadmap board in Ready, started, and another that has not started
+    local doing, idle = tier_id(5), tier_id(6)
+    local backend = roadmap_fake({
+        roadmap = { cards = { roadmap_epic(1), roadmap_epic(5, COLUMN.READY) } },
+        cards = { { id = tier_id(21), kind = core.Kind.EPIC, labels = {} } },
+        family = {
+            [tier_id(21)] = { epic = true, children = { done = 0, total = 1, items = {} } },
+            [doing] = STARTED_FAMILY,
+            [idle] = { epic = true, children = { done = 0, total = 1, items = {} } },
+        },
+    })
+    local rank = epics.tier_of(backend, 2, warnings_of({}))
+
+    -- Check the started one ranks after the ranked and board epics, the other with the rest
+    eq(
+        rank({ id = tier_id(11), parent = doing, labels = {} }),
+        { tier = core.TIER_STARTED_EPIC, epic = 3 }
+    )
+    eq(rank({ id = tier_id(12), parent = idle, labels = {} }), { tier = core.TIER_REST, epic = 0 })
+end)
+
+test("a roadmap board that cannot be opened stops next", function()
+    -- Name a roadmap board that a local board cannot open
+    local root, home = tier_board({ tier_card(1, COLUMN.READY) }, ROADMAP_SETTING)
+
+    -- Check next exits 1 and names the setting
+    local out, code = board_support.dev(root, home, { "board", "next" })
+    eq(code, 1, out)
+    ok(out:find(epics.ROADMAP_KEY, 1, true), out)
+
+    -- Check a board the token finds no match for stops next the same way
+    local backend = roadmap_fake({ roadmap = { found = false } })
+    local roadmap, why = epics.roadmap(backend)
+    eq(roadmap, nil)
+    ok(why and why:find(epics.ROADMAP_KEY, 1, true), why)
+    local rank = epics.tier_of(backend, 2, warnings_of({}))
+    local ranked, reason = rank({ id = tier_id(1), labels = {} })
+    eq(ranked, nil)
+    ok(reason and reason:find(epics.ROADMAP_KEY, 1, true), reason)
+end)
+
+test("a roadmap setting that is no board name stops next", function()
+    -- Set each value that is no name and ask for the roadmap
+    for _, value in ipairs({ '""', "5", "true" }) do
+        local backend = roadmap_fake({
+            setting = table.concat({ "[board.roadmap]", `board = {value}`, "" }, "\n"),
+        })
+        local roadmap, why = epics.roadmap(backend)
+
+        -- Check it names the setting
+        eq(roadmap, nil, value)
+        ok(why and why:find(epics.ROADMAP_KEY, 1, true), `{value}: {why}`)
+    end
+end)
+
+test("a roadmap board whose lookup fails ranks every card but a trunk-blocker in tier 3", function()
+    -- Fail the lookup of the roadmap board while a ranked-looking child asks for its rank
+    local told = {}
+    local backend = roadmap_fake({ roadmap = { find_error = "Pomb answered 500: no message." } })
+    local rank = epics.tier_of(backend, 2, warnings_of(told))
+
+    -- Check the child ranks with the rest and one warning carries the reason
+    eq(
+        rank({ id = tier_id(11), parent = tier_id(1), labels = {} }),
+        { tier = core.TIER_REST, epic = 0 }
+    )
+    eq(told, { "the roadmap board: Pomb answered 500: no message." })
+end)
+
+test("a roadmap list that cannot be read ranks every card but a trunk-blocker in tier 3", function()
+    -- Fail the open read of the roadmap board while a board epic has a child in progress
+    local told = {}
+    local started = tier_id(21)
+    local backend = roadmap_fake({
+        roadmap = { cards = nil, cards_error = "Pomb answered 500: no message." },
+        cards = { { id = started, kind = core.Kind.EPIC, labels = {} } },
+        family = { [started] = STARTED_FAMILY },
+    })
+    local rank = epics.tier_of(backend, 2, warnings_of(told))
+
+    -- Check a board epic's child ranks with the rest, a trunk-blocker still leads, one warning told
+    eq(
+        rank({ id = tier_id(11), parent = started, labels = {} }),
+        { tier = core.TIER_REST, epic = 0 }
+    )
+    eq(
+        rank({ id = tier_id(12), labels = { core.TRUNK_BLOCKER } }),
+        { tier = core.TIER_TRUNK_BLOCKER, epic = 0 }
+    )
+    eq(told, { "the roadmap board: Pomb answered 500: no message." })
+
+    -- Fail the open read of the board itself while the roadmap holds a ranked epic
+    told = {}
+    backend = roadmap_fake({
+        roadmap = { cards = { roadmap_epic(1) } },
+        cards_error = "Pomb answered 500: no message.",
+    })
+    rank = epics.tier_of(backend, 2, warnings_of(told))
+    eq(
+        rank({ id = tier_id(13), parent = tier_id(1), labels = {} }),
+        { tier = core.TIER_REST, epic = 0 }
+    )
+    eq(told, { "Pomb answered 500: no message." })
 end)
 
 test("pomb next offers a started epic child from a later lane before a plain card", function()
