@@ -94,7 +94,7 @@ line) is never sent to ci by the
 default. It suits a script that prepares something and then drives ci itself,
 beside a job of the same name.
 
-`--remote` still sends it. `dev help <command>` says the command runs here
+`--remote` still sends it. `dev help` with the command says it runs here
 under the default.
 
 A global command file (`~/.config/dev/commands/`) that replaces a built-in

@@ -769,7 +769,7 @@ screen) while a step is live.
   `usage_error`, `no_args`, `say`, `relay`, `note`, `warn`, `error`, `die`,
   `show`, `need`).
 - `@dev/cmd/types`: the project type's built-ins and the command lines
-  `dev help <command>` prints for them.
+  `dev help` prints for them with a command.
 - `@dev/cmd/tools`: `project tools install` and `project tools check`.
 - `@dev/cmd/land`: `vcs land`, which lands a plain change through `dev.scm`
   and refuses in a project with a board, which lands with `board land`.

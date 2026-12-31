@@ -22,6 +22,9 @@ local function project(files)
     return root
 end
 
+local NAME_MESSAGE = "the help page name must use only lowercase letters and digits, from a letter"
+local KIND_MESSAGE = 'the kind line must be "<!-- kind: guide -->" or "<!-- kind: reference -->"'
+
 local function problems(root)
     local out = {}
     local reg = registry.load(root, { warn = function() end })
@@ -31,6 +34,16 @@ local function problems(root)
         end
     end
     return out
+end
+
+local function page(...)
+    return table.concat({ ... }, "\n") .. "\n"
+end
+
+local function sorted(list)
+    local copy = table.clone(list)
+    table.sort(copy)
+    return copy
 end
 
 test("a topic naming a missing command is reported at its line", function()
@@ -235,7 +248,7 @@ test("a folder page lists its members with their kind and keeps the kind line ou
     end
     eq(texts.one, table.concat({ "# fam one: First guide", "", "Body.", "" }, "\n"))
     eq(texts.bad, table.concat({ "# fam bad: Bad kind", "<!-- kind: essay -->", "" }, "\n"))
-    eq(problems(root), {})
+    eq(problems(root), { ".dev/help/fam/bad.md:2: " .. KIND_MESSAGE })
     fs.remove(root, { recursive = true })
 end)
 
@@ -252,7 +265,7 @@ test("the topic check holds a member to its title, its name and the built-in nam
     -- Expect one problem for each rule
     eq(problems(root), {
         ".dev/help/boards/README.md:1: help page boards is also a built-in help page",
-        ".dev/help/fam/bad name.md:1: the help page name must use only letters, digits, - and _",
+        ".dev/help/fam/bad name.md:1: " .. NAME_MESSAGE,
         '.dev/help/fam/one.md:1: the first line must be "# fam one: <summary>"',
         '.dev/help/fam/two.md:1: the first line must be "# fam two: <summary>"',
     })
@@ -361,4 +374,176 @@ test("a docs page the lint sync manages is left to the template", function()
     end
     eq(files, { "docs/own.md" })
     fs.remove(root, { recursive = true })
+end)
+
+test("the page check reports each naming rule a help family breaks", function()
+    -- Make a project that breaks each rule once
+    local root = project({
+        ["help/a-b.md"] = page("# a-b: A hyphen"),
+        ["help/pair.md"] = page("# pair: A file"),
+        ["help/pair/README.md"] = page("# pair: A folder"),
+        ["help/nofront/one.md"] = page("# nofront one: A member"),
+        ["help/deep/README.md"] = page("# deep: A family"),
+        ["help/deep/inner/README.md"] = page("# deep inner: A folder inside a folder"),
+        ["help/projects/README.md"] = page("# projects: A family"),
+        ["help/projects/init.md"] = page("# projects init: Named like dev project init"),
+        ["help/faxes/README.md"] = page("# faxes: A family"),
+        ["help/faxes/send.md"] = page("# faxes send: Named like dev fax send"),
+        ["help/lint/README.md"] = page("# lint: A folder named like a command"),
+        ["fax/send.sh"] = page("#!/usr/bin/env bash", "# Send."),
+    })
+
+    -- Expect one problem for each rule
+    eq(sorted(problems(root)), {
+        ".dev/help/a-b.md:1: " .. NAME_MESSAGE,
+        ".dev/help/deep/inner:1: a help folder may not hold a folder",
+        ".dev/help/faxes/send.md:1: help member send is also a subcommand of dev fax",
+        ".dev/help/lint/README.md:1: help page lint is also a command",
+        ".dev/help/nofront:1: the help folder nofront holds no README.md front page",
+        ".dev/help/pair:1: help page pair is both a file and a folder",
+        ".dev/help/projects/init.md:1: help member init is also a subcommand of dev project",
+    })
+    fs.remove(root, { recursive = true })
+end)
+
+test("a help name may hold a digit after its first letter", function()
+    -- Make a member named base64 and a subject that starts with a digit
+    local root = project({
+        ["help/codec/README.md"] = page("# codec: A family"),
+        ["help/codec/base64.md"] = page("# codec base64: A member"),
+        ["help/9lives.md"] = page("# 9lives: Starts with a digit"),
+    })
+
+    -- Expect only the subject that starts with a digit
+    eq(problems(root), { ".dev/help/9lives.md:1: " .. NAME_MESSAGE })
+    fs.remove(root, { recursive = true })
+end)
+
+test("a kind line that names neither kind is reported", function()
+    -- Make pages with each shape of kind line and of first line
+    local root = project({
+        ["help/a.md"] = page("# a: Unknown kind", "<!-- kind: essay -->"),
+        ["help/d.md"] = page("# d: Text after the comment", "<!-- kind: guide --> tail"),
+        ["help/e.md"] = page("# e: No kind word", "<!-- kind: -->"),
+        ["help/g.md"] = page("# g: A guide", "<!-- kind: guide -->"),
+        ["help/r.md"] = page("# r: A reference", "<!-- kind: reference -->"),
+        ["help/b.md"] = page("# wrong: Another name"),
+        ["help/c.md"] = page("# c:"),
+        ["help/fam/README.md"] = page("# fam: A family"),
+        ["help/fam/one.md"] = page("# fam two: Another member"),
+        ["help/n.md"] = page("Plain text"),
+    })
+
+    -- Expect each bad line reported and the two good kinds left alone
+    eq(sorted(problems(root)), {
+        ".dev/help/a.md:2: " .. KIND_MESSAGE,
+        '.dev/help/b.md:1: the first line must be "# b: <summary>"',
+        '.dev/help/c.md:1: the first line must be "# c: <summary>"',
+        ".dev/help/d.md:2: " .. KIND_MESSAGE,
+        ".dev/help/e.md:2: " .. KIND_MESSAGE,
+        '.dev/help/fam/one.md:1: the first line must be "# fam one: <summary>"',
+        '.dev/help/n.md:1: the first line must be "# n: <summary>"',
+    })
+    fs.remove(root, { recursive = true })
+end)
+
+test("a dev help line that names no command and no page is reported", function()
+    -- Make a page of help lines, spans and fenced, that resolve and that do not
+    local lines = {
+        "# a: A topic",
+        "",
+        "`dev help nosuchpage`",
+        "`dev help <name>`",
+        "`dev help [page]`",
+        "`dev help lint`",
+        "`dev help board ls`",
+        "`dev help fam one`",
+        "`dev help fam`",
+        "`dev help boards`",
+        "`dev help -k fam`",
+        "`dev help lint # nosuchpage`",
+        "`dev help board nope`",
+        "`dev help fam two`",
+        "`dev help lint now`",
+        "`dev help fam one two`",
+        "`dev help PAGE`",
+        "```",
+        "dev help gone",
+        "dev help boards # gone",
+        "```",
+    }
+    local root = project({
+        ["help/a.md"] = page(table.unpack(lines)),
+        ["help/fam/README.md"] = page("# fam: A family"),
+        ["help/fam/one.md"] = page("# fam one: A member"),
+    })
+
+    -- Expect each line that names nothing, and none that names a command, a subject or a member
+    local holder = "holds a placeholder, not a command or a page"
+    eq(problems(root), {
+        ".dev/help/a.md:3: `dev help nosuchpage`: dev help nosuchpage names no command and no page",
+        ".dev/help/a.md:4: `dev help <name>`: dev help <name> " .. holder,
+        ".dev/help/a.md:5: `dev help [page]`: dev help [page] " .. holder,
+        ".dev/help/a.md:13: `dev help board nope`: dev board has no subcommand nope",
+        ".dev/help/a.md:14: `dev help fam two`: help page fam has no member two",
+        ".dev/help/a.md:15: `dev help lint now`: dev lint has no subcommand now",
+        ".dev/help/a.md:16: `dev help fam one two`: dev help fam takes at most one member word",
+        ".dev/help/a.md:17: `dev help PAGE`: dev help PAGE " .. holder,
+        ".dev/help/a.md:19: dev help gone names no command and no page",
+    })
+    fs.remove(root, { recursive = true })
+end)
+
+test("a page with no kind line is held to the names and the links only", function()
+    -- Make a plain page with no kind line and a page with a bad name and a bad link
+    local root = project({
+        ["help/plain.md"] = page("# plain: A plain page", "", "Some text.", "```", "x", "```"),
+        ["help/Bad.md"] = page("# Bad: A bad name", "", "`dev help nosuchpage`"),
+    })
+
+    -- Expect only the name and the link of the second page
+    local gone = "`dev help nosuchpage`: dev help nosuchpage names no command and no page"
+    eq(sorted(problems(root)), {
+        ".dev/help/Bad.md:1: " .. NAME_MESSAGE,
+        ".dev/help/Bad.md:3: " .. gone,
+    })
+    fs.remove(root, { recursive = true })
+end)
+
+test("the page check holds the docs folder of dev itself to the folder rules", function()
+    -- Make dev's own tree with a docs folder that has no front page and one that holds a folder
+    local root = project({})
+    for name, text in pairs({
+        ["luau/dev/cli.luau"] = "",
+        ["docs/x/one.md"] = page("# x one: A member"),
+        ["docs/y/README.md"] = page("# y: A family"),
+        ["docs/y/inner/README.md"] = page("# y inner: A folder inside a folder"),
+    }) do
+        assert(fs.mkdir(fs.dirname(`{root}/{name}`), { parents = true }))
+        assert(fs.write(`{root}/{name}`, text))
+    end
+
+    -- Expect one problem for each folder
+    local reg = registry.load(root, { warn = function() end })
+    local found = {}
+    for _, problem in ipairs(topics.check(reg)) do
+        found[#found + 1] = `{problem.file}:{problem.line}: {problem.message}`
+    end
+    eq(sorted(found), {
+        "docs/x:1: the help folder x holds no README.md front page",
+        "docs/y/inner:1: a help folder may not hold a folder",
+    })
+    fs.remove(root, { recursive = true })
+end)
+
+test("the pages of dev pass the page check", function()
+    -- Check the pages of this repo against the commands of this repo
+    local repo = arg[0]:match("^(.*)/tests/lua/") or "."
+    local found = {}
+    for _, problem in ipairs(help.topic_problems(repo)) do
+        found[#found + 1] = `{problem.file}:{problem.line}: {problem.message}`
+    end
+
+    -- Expect no problem
+    eq(found, {})
 end)

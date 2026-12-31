@@ -244,6 +244,9 @@ M.Kind = Kind
 ---The flags dev takes before any command's own, in the order completion lists them.
 M.GLOBAL_FLAGS = GLOBAL_FLAGS
 
+---The name of the command that prints help.
+M.HELP = "help"
+
 ---The global flags that take a value, the word after one of them being its value.
 M.VALUE_FLAGS = VALUE_SET
 

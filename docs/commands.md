@@ -500,19 +500,28 @@ once it is 60 seconds old.
 
 ## Project help pages
 
-A `.md` file in `.dev/help/` is a help page, shown by `dev help <page>`. Its
-first line is `# <name>: <summary>`, where the name is the file name. The
+A `.md` file in `.dev/help/` is a help page, shown by `dev help` and its name.
+Its first line is `# <name>: <summary>`, where the name is the file name. The
 built-in help pages are baked into dev.
 
 A folder `.dev/help/<name>` that holds a `README.md` is one subject. Its
 `README.md` is the front page, with the first line `# <name>: <summary>`, and
 each other `.md` file is a member with the first line
-`# <name> <member>: <summary>`. `dev help <name> <member>` prints a member, and
-`dev help <name>` prints the front page and then each member once, under
-Guides, Reference and Pages. An unknown member exits 2 and names the members.
-A page may declare its kind on its second line, as `<!-- kind: guide -->` or
-`<!-- kind: reference -->`, which `dev help` leaves out of what it prints. A
-member with no kind line is listed under Pages, after the others.
+`# <name> <member>: <summary>`. `dev help` with the name and a member prints
+the member, and `dev help` with the name prints the front page and then each
+member once, under Guides, Reference and Pages. An unknown member exits 2 and
+names the members. A page may declare its kind on its second line, as
+`<!-- kind: guide -->` or `<!-- kind: reference -->`, which `dev help` leaves
+out of what it prints. A second line that starts `<!-- kind:` and names
+neither kind is reported. A member with no kind line is listed under Pages,
+after the others.
+
+A subject and a member are lowercase letters and digits that start with a
+letter, so `base64` is a name and `64bit` is not. A subject is a file or a
+folder and never both, and a folder holds a `README.md` and no folder. A member
+may not be a subcommand of the command named like its subject, or like the
+subject less a final `s` or `es`. A member `ls` of the subject `boards` is
+reported, and `dev board ls` is the command that clashes.
 
 A help page may not share a name with a top-level command or a built-in help
 page, and `dev help --check-topics` reports a clash. The words of a nested
@@ -526,9 +535,11 @@ page, which keeps its own `# overview: <summary>` heading. A project without
 the file sees dev's overview alone, and the page cannot replace it.
 
 Run `dev help --check-topics` to check the format, the names and every quoted
-`dev` line. It also flags a prose line wider than 80 columns that has a space
-past column 80. Fenced lines and table rows may run longer. In the dev repo
-it checks `docs/` on disk.
+`dev` line. A quoted `dev help` line must name a command or a page of the
+tree with no placeholder, and a `#` after the command words starts a comment
+that the check does not read. It also flags a prose line wider than 80 columns
+that has a space past column 80. Fenced lines and table rows may run longer.
+In the dev repo it checks `docs/` on disk.
 
 ## Running as root
 

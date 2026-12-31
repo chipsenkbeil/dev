@@ -9,7 +9,9 @@ local text_width = require("@dev/text").width
 
 local MAX_WIDTH = 80
 local CODEPOINT = "[%z\1-\127\194-\244][\128-\191]*"
-local NAME = "^[A-Za-z0-9_-]+$"
+local NAME = "^[a-z][a-z0-9]*$"
+local KIND_PREFIX = "<!-- kind:"
+local KIND_WORD = "^<!%-%- kind: (%S+) %-%->$"
 local ACCEPTED_FLAGS: { [string]: boolean } = { ["--"] = true, ["-h"] = true, ["--help"] = true }
 for _, flag in ipairs(registry.GLOBAL_FLAGS) do
     ACCEPTED_FLAGS[flag] = true
@@ -20,6 +22,7 @@ local RESERVED_FLAGS_MESSAGE = "the spec declares -h or --help, which dev reserv
 local DOCS = "docs"
 local OVERVIEW = "overview"
 local SYNC_BASE = ".dev/sync-base"
+local PROJECT_HELP = ".dev/help"
 local FRONT = "README"
 local KIND_LINE = "^([^\n]*\n)<!%-%- kind: (%a+) %-%->(.*)$"
 
@@ -49,6 +52,9 @@ type Source = {
     ---the text of a file
     read: (path: string) -> string?,
 }
+
+---The members of each subject of the help tree, by the subject.
+type Tree = { [string]: { [string]: boolean } }
 
 export type Problem = {
     ---path shown for the problem, relative to the project when inside it
@@ -146,7 +152,7 @@ end
 function M.files(root: string): { File }
     local files: { File } = {}
     gather(EMBEDDED, DOCS, true, files)
-    gather(DISK, `{root}/.dev/help`, false, files)
+    gather(DISK, `{root}/{PROJECT_HELP}`, false, files)
     return files
 end
 
@@ -209,28 +215,93 @@ local function skip_global(words: { string }, start: number): number
     return i
 end
 
-local function command_error(reg: registry.Registry, line: string): string?
-    local words = words_of(line)
-    local i = skip_global(words, 2)
-    local name = words[i] or ""
-    if is_placeholder(name) or name:sub(1, 2) == "__" then
-        return nil
-    end
-    local path = { name }
-    if not reg:find(path) then
-        return "no command " .. name
-    end
+local function is_slot(word: string): boolean
+    return word:find("^[<%[]") ~= nil or word:find("^[A-Z][A-Z0-9_]*$") ~= nil
+end
+
+local function missing_sub(path: { string }, word: string): string
+    return `dev {table.concat(path, " ")} has no subcommand {word}`
+end
+
+local function walk(
+    reg: registry.Registry,
+    words: { string },
+    first: number
+): ({ string }, number, string?)
+    local i = first
+    local path = { words[i] }
     while reg:is_parent(path) do
         local next_word = words[i + 1] or ""
         if is_placeholder(next_word) then
             break
         end
         if not has_sub(reg, path, next_word) then
-            return string.format("dev %s has no subcommand %s", table.concat(path, " "), next_word)
+            return path, i, missing_sub(path, next_word)
         end
         path[#path + 1] = next_word
         i = i + 1
     end
+    return path, i, nil
+end
+
+local function help_error(
+    reg: registry.Registry,
+    tree: Tree,
+    words: { string },
+    last: number
+): string?
+    local named: { string } = {}
+    for j = last + 1, #words do
+        local word = words[j]
+        if COMMAND_END[word] or word:sub(1, 1) == "#" then
+            break
+        end
+        if word:sub(1, 1) ~= "-" and not word:find("^%[%-") then
+            named[#named + 1] = word
+        end
+    end
+    local first = named[1]
+    if not first then
+        return nil
+    end
+    for _, word in ipairs(named) do
+        if is_slot(word) then
+            return `dev help {word} holds a placeholder, not a command or a page`
+        end
+    end
+    if reg:find({ first }) then
+        local path, _, err = walk(reg, named, 1)
+        if not err and #path < #named then
+            err = missing_sub(path, named[#path + 1])
+        end
+        return err
+    end
+    local members = tree[first]
+    if not members then
+        return `dev help {first} names no command and no page`
+    elseif #named == 1 or (#named == 2 and members[named[2]]) then
+        return nil
+    elseif #named == 2 then
+        return `help page {first} has no member {named[2]}`
+    end
+    return `dev help {first} takes at most one member word`
+end
+
+local function command_error(reg: registry.Registry, tree: Tree, line: string): string?
+    local words = words_of(line)
+    local i = skip_global(words, 2)
+    local name = words[i] or ""
+    if is_placeholder(name) or name:sub(1, 2) == "__" then
+        return nil
+    end
+    if not reg:find({ name }) then
+        return "no command " .. name
+    end
+    local path, last, walked = walk(reg, words, i)
+    if walked then
+        return walked
+    end
+    i = last
     local valid = {}
     local shown = table.concat(path, " ")
     for _, flag in ipairs(reg:flags(path)) do
@@ -251,7 +322,55 @@ local function command_error(reg: registry.Registry, line: string): string?
             end
         end
     end
+    if shown == registry.HELP then
+        return help_error(reg, tree, words, i)
+    end
     return nil
+end
+
+local function command_names(subject: string): { string }
+    local names = { subject }
+    if subject:sub(-2) == "es" then
+        names[#names + 1] = subject:sub(1, -3)
+    end
+    if subject:sub(-1) == "s" then
+        names[#names + 1] = subject:sub(1, -2)
+    end
+    return names
+end
+
+local function check_layout(source: Source, dir: string, out: { Problem })
+    local function problem(path: string, message: string)
+        out[#out + 1] = { file = path, line = 1, message = message }
+    end
+    local function is_folder(path: string): boolean
+        local name = path:match("[^/]*$") or ""
+        return not name:find(".", 1, true) and not source.is_file(path)
+    end
+    local entries = source.list(dir)
+    local files: { [string]: boolean } = {}
+    for _, entry in ipairs(entries) do
+        local name = entry:match("^([^.].*)%.md$")
+        if name and source.is_file(`{dir}/{entry}`) then
+            files[name] = true
+        end
+    end
+    for _, entry in ipairs(entries) do
+        local path = `{dir}/{entry}`
+        if is_folder(path) then
+            if files[entry] then
+                problem(path, `help page {entry} is both a file and a folder`)
+            end
+            if not source.is_file(`{path}/{FRONT}.md`) then
+                problem(path, `the help folder {entry} holds no {FRONT}.md front page`)
+            end
+            for _, inner in ipairs(source.list(path)) do
+                if is_folder(`{path}/{inner}`) then
+                    problem(`{path}/{inner}`, "a help folder may not hold a folder")
+                end
+            end
+        end
+    end
 end
 
 local function shown_path(root: string, path: string): string
@@ -267,14 +386,21 @@ local function can_wrap(line: string): boolean
     return head ~= nil and line:find(" ", #head + 1, true) ~= nil
 end
 
-local function check_file(reg: registry.Registry, file: File, out: { Problem })
+local function check_file(reg: registry.Registry, tree: Tree, file: File, out: { Problem })
     local shown = file.builtin and file.path or shown_path(reg.root, file.path)
     local function problem(line: number, message: string)
         out[#out + 1] = { file = shown, line = line, message = message }
     end
     local member = file.member
     if not file.name:find(NAME) or (member and not member:find(NAME)) then
-        problem(1, "the help page name must use only letters, digits, - and _")
+        problem(1, "the help page name must use only lowercase letters and digits, from a letter")
+    end
+    if member then
+        for _, command_name in ipairs(command_names(file.name)) do
+            if has_sub(reg, { command_name }, member) then
+                problem(1, `help member {member} is also a subcommand of dev {command_name}`)
+            end
+        end
     end
     local text = if file.builtin then DISK.read(`{reg.root}/{file.path}`) or "" else raw(file)
     local first = text:match("^[^\n]*") or ""
@@ -297,6 +423,11 @@ local function check_file(reg: registry.Registry, file: File, out: { Problem })
     if not member and reg:find({ file.name }) then
         problem(1, "help page " .. file.name .. " is also a command")
     end
+    local second = text:match("^[^\n]*\n([^\n]*)") or ""
+    local word = second:match(KIND_WORD)
+    if second:sub(1, #KIND_PREFIX) == KIND_PREFIX and not (word and KINDS[word]) then
+        problem(2, 'the kind line must be "<!-- kind: guide -->" or "<!-- kind: reference -->"')
+    end
     local fence = false
     local number = 0
     for line in (text .. (text:sub(-1) == "\n" and "" or "\n")):gmatch("([^\n]*)\n") do
@@ -305,7 +436,7 @@ local function check_file(reg: registry.Registry, file: File, out: { Problem })
             fence = not fence
         elseif fence then
             if line:sub(1, 4) == "dev " then
-                local err = command_error(reg, line)
+                local err = command_error(reg, tree, line)
                 if err then
                     problem(number, err)
                 end
@@ -315,7 +446,7 @@ local function check_file(reg: registry.Registry, file: File, out: { Problem })
                 problem(number, "the line is wider than 80 columns")
             end
             for span in line:gmatch("`(dev [^`]*)`") do
-                local err = command_error(reg, span)
+                local err = command_error(reg, tree, span)
                 if err then
                     problem(number, "`" .. span .. "`: " .. err)
                 end
@@ -333,11 +464,14 @@ end
 ---The built-in topics are baked into dev, so they are checked from the `docs` folder on disk when
 ---the project is dev itself, detected by `luau/dev/cli.luau` existing, and the project's topics
 ---in every project. A topic's first line must be `# <name>: <summary>`, and a folder member's
----`# <name> <member>: <summary>`. Its name
----may not clash with a built-in topic or a command, and each backticked `dev ...` span or
----fenced `dev ...` line must name a real command or subcommand and only flags
----`Registry:flags` or `Registry:shadowed_flags` lists. A project command whose spec declares
----`-h` or `--help` is a problem too.
+---`# <name> <member>: <summary>`. A subject and a member are lowercase letters and digits from a
+---letter, a subject is a file or a folder and never both, a folder holds a `README.md` and no
+---folder, and a member is no subcommand of the command named like its subject, or like it less a
+---final `s` or `es`. A subject may not clash with a built-in topic or a command. A second line that
+---starts `<!-- kind:` must name `guide` or `reference`. Each backticked `dev ...` span or fenced
+---`dev ...` line must name a real command or subcommand and only flags `Registry:flags` or
+---`Registry:shadowed_flags` lists, and a `dev help` one a command or a page of the tree, with no
+---placeholder. A project command whose spec declares `-h` or `--help` is a problem too.
 ---@param reg the project's registry, whose warnings are ignored
 ---@return the problems in the order they were found
 function M.check(reg: registry.Registry): { Problem }
@@ -361,8 +495,20 @@ function M.check(reg: registry.Registry): { Problem }
             checked[#checked + 1] = file
         end
     end
+    if own then
+        check_layout(under(reg.root), DOCS, out)
+    end
+    check_layout(under(reg.root), PROJECT_HELP, out)
+    local tree: Tree = {}
+    for _, file in ipairs(if own then checked else files) do
+        local members = tree[file.name] or {}
+        tree[file.name] = members
+        if file.member then
+            members[file.member] = true
+        end
+    end
     for _, file in ipairs(checked) do
-        check_file(reg, file, out)
+        check_file(reg, tree, file, out)
     end
     local pages: { [string]: boolean } = {}
     for _, file in ipairs(files) do

@@ -109,13 +109,15 @@ does). Everything after a `--` reaches the command verbatim, so
 
 - `-h` anywhere after a command prints its description, usage and flag names.
 - `--help` anywhere after a command prints the long form, the same as
-  `dev help <command>`: every flag with its kind, short, default, choices,
-  repeatable mark and help text, and every argument. When both appear, the
-  first one found wins.
+  `dev help` with the command's words: every flag with its kind, short,
+  default, choices, repeatable mark and help text, and every argument. When
+  both appear, the first one found wins.
 - `dev help -a` lists every command, hidden ones included.
-- `dev help --topics` lists the help pages, and `dev help -k <page>` prints one.
+- `dev help --topics` lists the help pages, and `dev help -k` with a page name
+  prints one.
 - A topic taller than the terminal opens in `$PAGER`, else in dev's built-in
-  pager. `dev help --no-pager <topic>` or `DEV_PAGER=0` prints it directly.
+  pager. `dev help --no-pager` with the topic name, or `DEV_PAGER=0`, prints it
+  directly.
 - The curated `dev help` always pages on a terminal, even when it fits, unless
   `--no-pager` or `DEV_PAGER=0` is set. With less as `$PAGER`, dev adds `-R`
   to every help page, so colour shows, and `-+F` to the curated view, whose
@@ -160,15 +162,15 @@ An unknown letter in a cluster of short flags names the word as typed, as in
 ## Command specs and headers
 
 Each command is a `.luau` file returning a `dev.command` spec, or a `.sh` or
-`.ps1` file with a header. `dev help <command>` draws the help from the spec.
-`dev help commands` has the fields, the header grammar and the three layers.
-A few fields change how dev calls a command:
+`.ps1` file with a header. `dev help` with a command draws the help from the
+spec. `dev help commands` has the fields, the header grammar and the three
+layers. A few fields change how dev calls a command:
 
 - `hidden` keeps a command to `dev help -a`.
 - `runs_local` keeps the remote default from sending that command to ci, for a
   command that drives ci itself beside a same-named job. An explicit
-  `--remote` still sends it, and `dev help <command>` says it runs here under
-  the default.
+  `--remote` still sends it, and `dev help` with the command says it runs here
+  under the default.
 - `remote = false` marks a command that never runs on a remote runner. The
   remote default skips it, `--remote` refuses it, and the setting of a command
   with subcommands covers its subcommands.
@@ -214,12 +216,12 @@ Each view reads the terminal like this.
   and `project over builtin`, `global over builtin` or `project over global`
   for a command that replaces another. The curated view marks such a command
   `(override)` and has no source column.
-- `dev help <command>` and `dev <command> --help` print the long form, and
+- `dev help` with a command and `dev <command> --help` print the long form, and
   `dev <command> -h` prints the description, usage and flags. The heading of a
   command that replaces another names its source and what it replaces, as in
   `dev lint (project over builtin)`.
-- `dev help <page>`, `dev help -k <page>` and `dev help --topics` read
-  help pages.
+- `dev help` with a page name, `dev help -k` with one and `dev help --topics`
+  read help pages.
 
 A command with subcommands takes the group of its first subcommand that has
 one. Every command, built-in or not, is a spec, so `-h` and `--help` read the
@@ -231,11 +233,11 @@ A topic prints as the file when standard output is not a terminal, when
 `NO_COLOR` is set and not empty, and when `TERM` is `dumb`. Otherwise it
 prints as styled Markdown through `dev.ui.markdown`, at most 100 columns wide.
 
-`dev help <topic>` and `dev help -k <topic>` then go through `dev.ui.page`
+`dev help` with a page and `dev help -k` with one then go through `dev.ui.page`
 (`$PAGER`, else the built-in pager) when standard output is a terminal and
 the text has
 more lines than the screen has rows (`dev.term.size`). Otherwise they print
-directly. `dev help --no-pager ...` (the flag may stand anywhere among the
+directly. `dev help --no-pager` (the flag may stand anywhere among the
 arguments) or `DEV_PAGER=0` in the environment turns paging off.
 
 The curated view always goes through the pager on a terminal, even when it
@@ -268,10 +270,10 @@ the text prints directly without the filter line.
 Topics are Markdown files whose first line is `# <name>: <summary>`. Built-in
 ones are the `docs/` folder baked into the binary, and project ones live in
 `.dev/help/`. A folder with a `README.md` is one topic with members, and
-`dev help <name> <member>` prints one. A help page may not share a name with a
-top-level command or a built-in topic, except that a project's `overview` page
-is printed after dev's own. Nested command words such as `gerrit listen-build`
-never collide with a page.
+`dev help` with the name and a member prints one. A help page may not share a
+name with a top-level command or a built-in topic, except that a project's
+`overview` page is printed after dev's own. Nested command words such as
+`gerrit listen-build` never collide with a page.
 
 `dev help --check-topics` checks the built-in help pages from `docs/` on disk
 when the project is dev itself (`luau/dev/cli.luau` exists), and the project's
