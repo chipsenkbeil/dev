@@ -483,17 +483,23 @@ local function report_failure(sub: string, doc: unknown, out: string)
     end
 end
 
----Run `ci box` with `--json` and decode its document.
+---Name the word that heads the ci group of boxes.
+---@return `machine` for a client at `MACHINE_PROTOCOL` or above, `box` below it
+local function group(): string
+    return if ciclient.machine_words() then "machine" else "box"
+end
+
+---Run `ci box` or `ci machine` with `--json` and decode its document.
 ---
 ---A failure ends the run with ci's code, after its error message goes to
 ---standard error, or its output when it is no error document.
 ---@param sub the subcommand's name, for the messages
----@param args the arguments after `ci box`
+---@param args the arguments after the group word
 ---@param opts the label a spinner says while ci runs
 ---@return the decoded `ok` document
 ---@return ci's output exactly as it printed it
 function M.call(sub: string, args: { string }, opts: CallOpts?): (Doc, string)
-    local argv = { "ci", "box" }
+    local argv = { "ci", group() }
     for _, word in ipairs(args) do
         argv[#argv + 1] = word
     end
@@ -511,7 +517,7 @@ function M.call(sub: string, args: { string }, opts: CallOpts?): (Doc, string)
         dev_os.exit(code or Exit.FAILED)
     end
     if field(doc, "ok") ~= true then
-        command.die("The command `ci box " .. args[1] .. "` printed no ok document.")
+        command.die("The command `ci " .. argv[2] .. " " .. args[1] .. "` printed no ok document.")
     end
 
     -- ci answered ok, which only a table can say, and its document keeps this shape
@@ -610,14 +616,14 @@ type TargetRow = {
     held: Nullable<string>,
 }
 
----Run `ci box` for a subcommand that answers with one box.
+---Run `ci box` or `ci machine` for a subcommand that answers with one box.
 ---@param sub the subcommand's name, for the messages
----@param args the arguments after `ci box`
+---@param args the arguments after the group word
 ---@param opts the label a spinner says while ci runs
 function M.one(sub: string, args: { string }, opts: CallOpts?): Box
     local found = M.call(sub, args, opts).box
     if found == nil or type(found) ~= "table" then
-        return command.die("The command `ci box " .. args[1] .. "` printed no box.")
+        return command.die("The command `ci " .. group() .. " " .. args[1] .. "` printed no box.")
     end
     return found
 end
@@ -703,7 +709,7 @@ end
 function M.create(opts: CreateOpts): Box
     local args = { if ciclient.new_forms() then "new" else "create" }
     append_flag(args, "--target", opts.target)
-    append_flag(args, "--shape", opts.shape)
+    append_flag(args, if ciclient.machine_words() then "--size" else "--shape", opts.shape)
     append_flag(args, "--arch", opts.arch)
     append_flag(args, "--by", requester(opts.by))
     append_flag(args, "--ttl", opts.ttl)
@@ -726,10 +732,12 @@ end
 ---@param sub the ci subcommand
 ---@param name the box name
 ---@param parsed the parsed arguments, for the lifetime flags
----@return the arguments after `ci box`
+---@return the arguments after the group word
 local function box_args(sub: string, name: string, parsed: Args?): { string }
     local args = { sub, name }
-    if parsed then
+    if parsed and sub == "extend" and ciclient.machine_words() then
+        args[#args + 1] = if parsed.keep then "keep" else parsed.ttl :: string
+    elseif parsed then
         append_flag(args, "--ttl", parsed.ttl)
         append_flag(args, "--keep", parsed.keep)
     end
@@ -1382,7 +1390,7 @@ local function split_targets(sub: string, target: string?): (TargetsDoc, ShapesD
         end
         kept = matching
     end
-    local argv = { "ci", "box", "targets" }
+    local argv = { "ci", group(), if ciclient.machine_words() then "sizes" else "targets" }
     if named then
         argv[#argv + 1] = "--target"
         argv[#argv + 1] = named
@@ -1390,7 +1398,7 @@ local function split_targets(sub: string, target: string?): (TargetsDoc, ShapesD
     argv[#argv + 1] = "--json"
     local docs, shapes_raw = ci_docs(sub, argv)
     if field(docs[1], "ok") ~= true then
-        command.die("The command `ci box targets` printed no ok document.")
+        command.die("The command `" .. table.concat(argv, " ", 1, 3) .. "` printed no ok document.")
     end
 
     -- ci answered ok, which only a table can say, and the document keeps its shape
@@ -1728,7 +1736,7 @@ function M.show(opts: Flags, args: Words, ctx: command.Ctx): number
     end
     local found = doc.box
     if found == nil or type(found) ~= "table" then
-        return command.die("The command `ci box show` printed no box.")
+        return command.die("The command `ci " .. group() .. " show` printed no box.")
     end
     local lines = {
         "name: " .. interp(found.name),
@@ -1845,10 +1853,13 @@ function M.retag(opts: Flags, args: Words, ctx: command.Ctx): number
         return command.usage_error(ctx, "needs --target TARGET")
     end
     M.need_ci()
-    local doc = M.call("retag", { "retag", name, "--target", parsed.target, "--json" })
+    local argv = if ciclient.machine_words()
+        then { "move", name, parsed.target, "--json" }
+        else { "retag", name, "--target", parsed.target, "--json" }
+    local doc = M.call("retag", argv)
     local first = first_retagged(doc)
     if first == nil then
-        command.die("The command `ci box retag` printed no box.")
+        command.die("The command `ci " .. group() .. " " .. argv[1] .. "` printed no box.")
     end
     print("retagged " .. interp(name) .. " to " .. interp(parsed.target))
     return 0
@@ -1960,7 +1971,7 @@ function M.delete(opts: Flags, args: Words, ctx: command.Ctx): number
         if boxes then
             known = boxes
         else
-            local raw, code = dev_os.capture({ "ci", "box", "ls", "--json" })
+            local raw, code = dev_os.capture({ "ci", group(), "ls", "--json" })
             local doc: unknown = if code == 0 then json.decode(raw) else nil
             local listed = field(doc, "boxes")
 

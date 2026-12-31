@@ -37,7 +37,17 @@ if [ "$*" = "--json --version" ]; then
     exit 0
 fi
 protocol="${CI_PROTOCOL:-132}"
+group=$1
+verb=$2
+case "$1" in
+box) [ "$protocol" -lt 150 ] || exit 2 ;;
+machine) [ "$protocol" -ge 150 ] || exit 2; group=box ;;
+esac
 case "$1 $2" in
+"machine sizes") verb=targets ;;
+"machine move") verb=retag ;;
+esac
+case "$group $verb" in
 "box new" | "box rm" | "box targets") [ "$protocol" -ge 134 ] || exit 2 ;;
 "box create" | "box delete") [ "$protocol" -lt 134 ] || exit 2 ;;
 "target ls") [ "$protocol" -ge 143 ] || exit 2 ;;
@@ -48,17 +58,26 @@ for arg in "$@"; do
     --ttl:*[!0-9]*) [ "$protocol" -ge 134 ] || exit 2 ;;
     --ttl:*) [ "$protocol" -lt 134 ] || exit 2 ;;
     esac
+    case "$1:$arg" in
+    box:--size | machine:--shape) exit 2 ;;
+    machine:--target) [ "$verb" != retag ] || exit 2 ;;
+    machine:--ttl | machine:--keep) [ "$verb" != extend ] || exit 2 ;;
+    esac
     prev="$arg"
 done
+case "$1 $verb $4" in
+"box extend -"*) ;;
+"box extend "* | "machine extend -"*) exit 2 ;;
+esac
 { echo ci; printf '%s\n' "$@"; echo '#'; } >>"$LOG"
-sub=$2
-if [ "$1 $2" = "box new" ]; then
+sub=$verb
+if [ "$group $verb" = "box new" ]; then
     sub=create
-elif [ "$1 $2" = "box rm" ]; then
+elif [ "$group $verb" = "box rm" ]; then
     sub=delete
-elif [ "$1 $2" = "target ls" ]; then
+elif [ "$group $verb" = "target ls" ]; then
     sub=target_ls
-elif [ "$1 $2" = "box targets" ] && [ "$protocol" -ge 143 ]; then
+elif [ "$group $verb" = "box targets" ] && [ "$protocol" -ge 143 ]; then
     sub=shapes
 fi
 if [ "$1" = ssh ] && [ "$2" = config ]; then
@@ -82,7 +101,7 @@ if [ "$sub" = show ] && [ ! -f "$FX/show.json" ]; then
 fi
 [ ! -f "$FX/$sub.err" ] || cat "$FX/$sub.err" >&2
 [ ! -f "$FX/$sub.json" ] || cat "$FX/$sub.json"
-[ "$2" != targets ] || [ "$protocol" -ge 143 ] || [ ! -f "$FX/shapes.json" ] || cat "$FX/shapes.json"
+[ "$verb" != targets ] || [ "$protocol" -ge 143 ] || [ ! -f "$FX/shapes.json" ] || cat "$FX/shapes.json"
 exit "$(cat "$FX/$sub.rc" 2>/dev/null || echo 0)"
 STUB
 for tool in et ssh; do
@@ -250,6 +269,19 @@ assert_eq "targets exits with ci's code" "$?" "3"
 assert_contains "targets names the failing request's error" "$out" "dev machine targets: cannot reach the server"
 assert_not_contains "a succeeding document is not echoed" "$out" "default_shape"
 
+reset
+fx target_ls "$TARGETS_DOC"
+fx shapes "$SHAPES_DOC"
+CI_PROTOCOL=150 box machine targets --json >/dev/null
+assert_eq "targets at protocol 150 reads target ls, then machine sizes" "$(calls)" "ci target ls --json
+ci machine sizes --json"
+reset
+fx target_ls "$TARGETS_DOC"
+fx shapes "$SHAPES_DOC"
+CI_PROTOCOL=149 box machine targets --json >/dev/null
+assert_eq "targets at protocol 149 reads target ls, then box targets" "$(calls)" "ci target ls --json
+ci box targets --json"
+
 # --- create ---
 
 reset
@@ -371,6 +403,16 @@ reset
 box machine extend myproject-k3x --keep >/dev/null 2>&1
 assert_eq "extend --keep argv" "$(calls)" "ci box extend myproject-k3x --keep --json"
 reset
+CI_PROTOCOL=150 box machine extend myproject-k3x --ttl 8 >/dev/null 2>&1
+assert_eq "extend passes the lifetime as a word at protocol 150" "$(calls)" "ci machine extend myproject-k3x 8h --json"
+reset
+CI_PROTOCOL=150 box machine extend myproject-k3x --keep >/dev/null 2>&1
+assert_eq "extend passes keep as a word at protocol 150" "$(calls)" "ci machine extend myproject-k3x keep --json"
+reset
+fx extend "$(doc "$RUNNING")"
+out="$(CI_PROTOCOL=150 box machine extend myproject-k3x --ttl 8)"
+assert_eq "extend prints the summary at protocol 150" "$out" "extended myproject-k3x ($TARGET, medium, myproject), $RUN_LEFT, host myproject-k3x"
+reset
 out="$(box machine extend myproject-k3x 2>&1)"
 assert_eq "extend needs --ttl or --keep" "$?" "2"
 assert_contains "extend names what it needs" "$out" "needs --ttl HOURS or --keep"
@@ -421,6 +463,59 @@ out="$(box machine rm ci-abc -y --no-archive)"
 assert_eq "delete --no-archive argv" "$(calls)" "ci box delete ci-abc --no-archive --json"
 assert_eq "delete --no-archive output" "$out" "Deleted ci-abc · no archive"
 
+# --- the machine words of protocol 150 ---
+
+reset
+fx ls "$(lsdoc "$RUNNING")"
+CI_PROTOCOL=150 box machine ls >/dev/null
+assert_eq "ls calls ci machine at protocol 150" "$(calls)" "ci machine ls --json"
+reset
+fx ls "$(lsdoc "$RUNNING")"
+CI_PROTOCOL=149 box machine ls >/dev/null
+assert_eq "ls calls ci box at protocol 149" "$(calls)" "ci box ls --json"
+reset
+fx show "$(doc "$RUNNING")"
+CI_PROTOCOL=150 box machine show myproject-k3x >/dev/null
+assert_eq "show calls ci machine at protocol 150" "$(calls)" "ci machine show myproject-k3x --json"
+reset
+fx stop "$(doc "$STOPPED")"
+CI_PROTOCOL=150 box machine stop ci-abc >/dev/null
+assert_eq "stop calls ci machine at protocol 150" "$(calls)" "ci machine stop ci-abc --json"
+reset
+fx resume "$(doc "$RUNNING")"
+CI_PROTOCOL=150 box machine resume myproject-k3x --ttl 2 >/dev/null
+assert_eq "resume keeps --ttl at protocol 150" "$(calls)" "ci machine resume myproject-k3x --ttl 2h --json"
+reset
+fx delete "$(doc "$(jq -c '.state = "deleted"' <<<"$STOPPED")")"
+CI_PROTOCOL=150 box machine rm ci-abc -y >/dev/null
+assert_eq "delete calls ci machine rm at protocol 150" "$(calls)" "ci machine rm ci-abc --json"
+reset
+fx tools "$(doc "$RUNNING")"
+CI_PROTOCOL=150 box machine tools install myproject-k3x >/dev/null
+assert_eq "tools install calls ci machine at protocol 150" "$(calls)" "ci machine tools install myproject-k3x --json"
+reset
+fx create "$(doc "$RUNNING")"
+CI_PROTOCOL=150 DEV_AGENT=dotfiles/runner/x box machine new --target windows-vm-dev --shape large --keep >/dev/null
+assert_eq "create passes --size at protocol 150" "$(calls)" "ci machine new --target windows-vm-dev --size large --by dotfiles/runner/x --keep --json"
+reset
+fx retag '{"ok":true,"retagged":[{"name":"myproject-k3x","skipped":false,"error":null}]}'
+out="$(CI_PROTOCOL=150 box machine retag myproject-k3x --target linux-dev)"
+assert_eq "move replaces retag at protocol 150" "$(calls)" "ci machine move myproject-k3x linux-dev --json"
+assert_eq "move prints the retag line at protocol 150" "$out" "retagged myproject-k3x to linux-dev"
+reset
+fx retag '{"ok":true,"retagged":[{"name":"myproject-k3x","skipped":false,"error":null}]}'
+CI_PROTOCOL=149 box machine retag myproject-k3x --target linux-dev >/dev/null
+assert_eq "retag keeps --target at protocol 149" "$(calls)" "ci box retag myproject-k3x --target linux-dev --json"
+reset
+fx machines "$(printf 'myproject-k3x\tmedium')"
+out="$(CI_PROTOCOL=150 box __complete -- machine show "")"
+assert_eq "completion asks ci for machines at protocol 150" "$(calls)" "ci __complete machines"
+assert_contains "completion offers the names ci prints at protocol 150" "$out" "$(printf 'myproject-k3x\tmedium')"
+reset
+fx boxes "$(printf 'myproject-k3x\tmedium')"
+CI_PROTOCOL=149 box __complete -- machine show "" >/dev/null
+assert_eq "completion asks ci for boxes at protocol 149" "$(calls)" "ci __complete boxes"
+
 if script -q /dev/null true </dev/null >/dev/null 2>&1; then
     PTY=bsd
 elif script -qec true /dev/null </dev/null >/dev/null 2>&1; then
@@ -461,6 +556,25 @@ RUN
 ci box delete ci-abc --json"
         fi
     done
+    cat >"$TMP/delete150.sh" <<RUN
+cd "$NOPROJ" && CI_PROTOCOL=150 PATH="$STUBS:$BASE_PATH" exec "$DEV" machine rm ci-abc
+RUN
+    reset
+    fx ls "$(lsdoc "$STOPPED")"
+    fx delete "$(doc "$STOPPED")"
+    if [ "$PTY" = bsd ]; then
+        out="$(
+            answer_late y 2>/dev/null | script -q /dev/null bash "$TMP/delete150.sh" 2>&1
+            exit "${PIPESTATUS[1]}"
+        )"
+    else
+        out="$(
+            answer_late y 2>/dev/null | script -qec "bash $TMP/delete150.sh" /dev/null 2>&1
+            exit "${PIPESTATUS[1]}"
+        )"
+    fi
+    assert_eq "answering y at protocol 150 lists and deletes through ci machine" "$(calls)" "ci machine ls --json
+ci machine rm ci-abc --json"
 fi
 
 # --- errors ---

@@ -28,6 +28,7 @@ local function sandbox()
         root .. "/bin/ci",
         table.concat({
             "#!/bin/sh",
+            'if [ "$*" = "--json --version" ]; then echo \'{"protocol":132}\'; exit 0; fi',
             'echo "ci $*" >> "' .. root .. '/calls"',
             'if [ "$1" = ssh ] && [ "$2" = config ]; then',
             '  [ ! -f "' .. root .. '/ssh.config.err" ] || cat "' .. root .. '/ssh.config.err" >&2',

@@ -31,6 +31,13 @@ M.PROJECT_UPDATE_PROTOCOL = 146
 ---target. Every client from `NEW_FORMS_PROTOCOL` up to the one before it prints both documents.
 M.SPLIT_TARGETS_PROTOCOL = 143
 
+---The first ci protocol that calls the box group `ci machine`.
+---
+---From it on, `ci box` is refused. `targets` is `sizes`, `--shape` is `--size` and `retag` is
+---`move NAME TARGET`. `extend` takes its lifetime or `keep` as a word and not as `--ttl` or
+---`--keep`, `__complete boxes` is `__complete machines` and the settings table is `[machine]`.
+M.MACHINE_PROTOCOL = 150
+
 local SECONDS_PER_HOUR = 3600
 ---Seconds in each duration unit.
 local UNIT_SECONDS: { [string]: number } = { s = 1, m = 60, h = SECONDS_PER_HOUR, d = 86400 }
@@ -130,6 +137,16 @@ function M.split_targets(): boolean
     local known: number = protocol or read_protocol()
     protocol = known
     return known >= M.SPLIT_TARGETS_PROTOCOL
+end
+
+---Say whether the ci client speaks the machine words of `MACHINE_PROTOCOL`.
+---
+---The read follows the rule of `new_forms`: one read per process, and a failed read ends the run.
+---@return whether the client's protocol is `MACHINE_PROTOCOL` or above
+function M.machine_words(): boolean
+    local known: number = protocol or read_protocol()
+    protocol = known
+    return known >= M.MACHINE_PROTOCOL
 end
 
 ---Give a time flag a value with a unit, which both clients take.

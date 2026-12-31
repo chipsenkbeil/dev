@@ -711,9 +711,12 @@ end
 ---`<second argument>.json` file, `create.json` for `new` and `delete.json` for `rm`, and for
 ---`targets` the `shapes.json` file after it, then exits with the number in an `rc` file under
 ---root when one exists, or the number in `rc_shapes` for `box targets` alone. From protocol 143,
----`box targets` prints `shapes.json` alone and `target ls` prints `target_ls.json`.
+---`box targets` prints `shapes.json` alone and `target ls` prints `target_ls.json`. From protocol
+---150, `machine` takes the place of `box`, `sizes` of `targets` and `move` of `retag`, and each
+---prints the file of its old word.
 ---Like each real client, it refuses the other protocol's forms with 2, and that includes a
----`--ttl` with a unit before 134 and a bare number on `--ttl` or `--wait` from it.
+---`--ttl` with a unit before 134, a bare number on `--ttl` or `--wait` from it, `--shape` and
+---`--size`, and the lifetime of `extend` as a flag or as a word.
 ---@param root the project's real path from `sandbox`
 function M.fake_ci(root)
     local body = table
@@ -725,7 +728,17 @@ function M.fake_ci(root)
             '    printf \'{"protocol":%%s}\\n\' "$protocol"',
             "    exit 0",
             "fi",
+            'group="$1"',
+            'verb="$2"',
+            'case "$1" in',
+            'box) [ "$protocol" -lt 150 ] || exit 2 ;;',
+            'machine) [ "$protocol" -ge 150 ] || exit 2; group=box ;;',
+            "esac",
             'case "$1 $2" in',
+            '"machine sizes") verb=targets ;;',
+            '"machine move") verb=retag ;;',
+            "esac",
+            'case "$group $verb" in',
             '"box new"|"box rm"|"box targets") [ "$protocol" -ge 134 ] || exit 2 ;;',
             '"box create"|"box delete") [ "$protocol" -lt 134 ] || exit 2 ;;',
             '"target ls") [ "$protocol" -ge 143 ] || exit 2 ;;',
@@ -737,16 +750,25 @@ function M.fake_ci(root)
             "    --wait:*[!0-9]*) ;;",
             '    --ttl:*|--wait:*) [ "$protocol" -lt 134 ] || exit 2 ;;',
             "    esac",
+            '    case "$1:$arg" in',
+            "    box:--size|machine:--shape) exit 2 ;;",
+            '    machine:--target) [ "$verb" != retag ] || exit 2 ;;',
+            '    machine:--ttl|machine:--keep) [ "$verb" != extend ] || exit 2 ;;',
+            "    esac",
             '    prev="$arg"',
             "done",
+            'case "$1 $verb $4" in',
+            '"box extend -"*) ;;',
+            '"box extend "*|"machine extend -"*) exit 2 ;;',
+            "esac",
             'echo "$*" >> "%s/log"',
-            'doc="$2"',
+            'doc="$verb"',
             'case "$doc" in new) doc=create ;; rm) doc=delete ;; esac',
-            '[ "$1 $2" != "target ls" ] || doc=target_ls',
-            '[ "$1 $2" != "box targets" ] || [ "$protocol" -lt 143 ] || doc=shapes',
+            '[ "$group $verb" != "target ls" ] || doc=target_ls',
+            '[ "$group $verb" != "box targets" ] || [ "$protocol" -lt 143 ] || doc=shapes',
             'cat "%s/$doc.json"',
-            '[ "$2" != targets ] || [ "$protocol" -ge 143 ] || cat "%s/shapes.json"',
-            '[ "$1 $2" != "box targets" ] || [ ! -f "%s/rc_shapes" ] || exit "$(cat "%s/rc_shapes")"',
+            '[ "$verb" != targets ] || [ "$protocol" -ge 143 ] || cat "%s/shapes.json"',
+            '[ "$group $verb" != "box targets" ] || [ ! -f "%s/rc_shapes" ] || exit "$(cat "%s/rc_shapes")"',
             '[ ! -f "%s/rc" ] || exit "$(cat "%s/rc")"',
             "",
         }, "\n")

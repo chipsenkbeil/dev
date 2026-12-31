@@ -19,6 +19,7 @@ local function sandbox(listing, shown)
     -- Stand in for ci with a script that prints those files
     local body = table.concat({
         "#!/bin/sh",
+        'if [ "$*" = "--json --version" ]; then echo \'{"protocol":132}\'; exit 0; fi',
         'if [ "$2" = show ]; then cat "'
             .. root
             .. '/show.json"; else cat "'
