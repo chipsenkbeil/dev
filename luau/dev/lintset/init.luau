@@ -1850,7 +1850,7 @@ function LintImpl.luau_analyze(self: Lint, files: { string })
     self:step("luau-analyze")
     local folder = M.dev_alias(self.root)
     if folder then
-        local changed, reason = require("@dev/luautypes").write(`{self.root}/{folder}`)
+        local changed, reason = require("@dev/luautypes").write(`{self.root}/{folder}`, self.root)
         if not changed then
             self:fail("luau-analyze", `The dev declarations were not written: {reason}`)
             return

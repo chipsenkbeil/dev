@@ -979,6 +979,21 @@ assert_eq "a failed write leaves the command's own output alone" "$out" "hello r
 assert_contains "a failed write prints a stderr line" "$err" "The declarations were not written"
 assert_eq "a failed write prints one stderr line" "$(printf '%s\n' "$err" | wc -l | tr -d ' ')" "1"
 assert_eq "a failed write leaves the exit code at zero" "$code" "0"
+tyt="$(project typestree)"
+mkdir -p "$tyt/luau/dev" "$tyt/.dev/commands"
+printf 'return {}\n' >"$tyt/luau/dev/luautypes.luau"
+printf '#!/usr/bin/env bash\necho hello ran\n' >"$tyt/.dev/commands/hello.sh"
+chmod +x "$tyt/.dev/commands/hello.sh"
+printf '{ "aliases": { "dev": "./.dev/types" } }\n' >"$tyt/.luaurc"
+out="$(run_dev "$tyt" hello 2>&1)"
+assert_eq "a dev project runs a command with its tree declarations" "$out" "hello ran"
+assert_contains "a dev project declarations hold its own tree module" "$(ls "$tyt/.dev/types")" "luautypes.luau"
+assert_not_contains "a dev project declarations hold no module its tree lacks" "$(ls "$tyt/.dev/types")" "testing.luau"
+printf 'return {}\n' >"$tyt/luau/dev/extra.luau"
+out="$(run_dev "$tyt" hello 2>&1)"
+assert_not_contains "a tree module added after the folder is current waits for dev luautypes" "$(ls "$tyt/.dev/types")" "extra.luau"
+out="$(run_dev "$tyt" luautypes 2>&1)"
+assert_contains "dev luautypes shows a tree module added after the folder was current" "$(ls "$tyt/.dev/types")" "extra.luau"
 unset XDG_DATA_HOME
 
 if [ "$fails" -gt 0 ]; then

@@ -9,7 +9,7 @@ return command({
     remote = false,
     run = function(_: command.Opts, _: command.Args, ctx: command.Ctx)
         local folder = luautypes.folder(ctx.root)
-        local changed, reason = luautypes.write(`{ctx.root}/{folder}`)
+        local changed, reason = luautypes.write(`{ctx.root}/{folder}`, ctx.root)
         if not changed then
             command.die(text.sentence(`The declarations were not written: {reason}`))
         end

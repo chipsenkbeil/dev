@@ -70,15 +70,54 @@ local KEYWORDS = {
     ["while"] = true,
 }
 
+---Tell whether an entry of the modules folder belongs in the declarations: a `.luau` file, or a
+---folder other than a top-level skipped one.
+local function wanted(top: boolean, name: string, is_folder: boolean): boolean
+    if is_folder then
+        return not (top and SKIPPED_TOP[name])
+    end
+    return name:find("%.luau$") ~= nil
+end
+
 ---Collect the embedded Luau modules as they are, keyed by their path under the declarations folder.
 local function embedded_modules(dir: string, prefix: string, files: { [string]: string })
     for _, name in ipairs(runtime.assets(dir)) do
         local path = `{dir}/{name}`
         local text = runtime.asset(path)
-        if text and name:find("%.luau$") then
-            files[prefix .. name] = text
-        elseif not text and not (dir == EMBEDDED and SKIPPED_TOP[name]) then
-            embedded_modules(path, `{prefix}{name}/`, files)
+        if wanted(dir == EMBEDDED, name, text == nil) then
+            if text then
+                files[prefix .. name] = text
+            else
+                embedded_modules(path, `{prefix}{name}/`, files)
+            end
+        end
+    end
+end
+
+---The module of the working tree that marks a project as dev's own repo, the path the binary
+---embeds its modules from
+local TREE_MARKER = `{EMBEDDED}/luautypes.luau`
+
+---Tell whether a project root holds dev's own modules, so its declarations follow the working tree.
+local function in_tree(root: string): boolean
+    return fs.is_file(`{root}/{TREE_MARKER}`)
+end
+
+---Collect the Luau modules of the working tree as they are, keyed by their path under the
+---declarations folder, with the filter `embedded_modules` applies.
+local function tree_modules(dir: string, prefix: string, files: { [string]: string }, top: boolean)
+    for _, name in ipairs(fs.list(dir) or {}) do
+        local path = `{dir}/{name}`
+        local is_folder = fs.is_dir(path)
+        if wanted(top, name, is_folder) then
+            if is_folder then
+                tree_modules(path, `{prefix}{name}/`, files, false)
+            else
+                local text = fs.read(path)
+                if text then
+                    files[prefix .. name] = text
+                end
+            end
         end
     end
 end
@@ -455,10 +494,18 @@ end
 ---also holds a `.luaurc` that turns luau-analyze's style lints off for those files and a
 ---`.gitignore` that ignores the folder. Under `luals` it holds one LuaLS `---@meta` file for each
 ---embedded Luau module and each native module, and one for the native handle types.
+---
+---A project whose root holds `luau/dev/luautypes.luau` is dev's own repo, and its Luau modules come
+---from that working tree and not from the running dev.
+---@param root the project root, nil for the modules built into the running dev
 ---@return files the file text keyed by path under the declarations folder
-function M.files(): { [string]: string }
+function M.files(root: string?): { [string]: string }
     local files: { [string]: string } = {}
-    embedded_modules(EMBEDDED, "", files)
+    if root and in_tree(root) then
+        tree_modules(`{root}/{EMBEDDED}`, "", files, true)
+    else
+        embedded_modules(EMBEDDED, "", files)
+    end
     beside_folders(files)
     for path, text in pairs(files) do
         files[path] = M.typed_source(text)
@@ -549,11 +596,12 @@ end
 ---A file the folder holds that dev no longer writes is removed. A folder that holds files and no
 ---`.gitignore` dev wrote is refused, so a wrong alias cannot clear a folder dev does not own.
 ---@param dest the declarations folder, made when it is missing
+---@param root the project root, nil for the modules built into the running dev
 ---@return how many files were written or removed, nil when the write failed
 ---@return why the write failed
-function M.write(dest: string): (number?, string?)
+function M.write(dest: string, root: string?): (number?, string?)
     -- Refuse a folder dev does not own before touching it
-    local files = M.files()
+    local files = M.files(root)
     local refusal = foreign(dest)
     if refusal then
         return nil, `The folder {dest} holds files dev did not write, and {refusal}.`
@@ -748,7 +796,8 @@ end
 ---A folder whose stamp names the running dev is left alone after one small read. A project with no
 ---alias and a folder that holds files dev did not write are skipped. The folder is built from hard
 ---links to one shared copy per dev version, and a link that cannot be made gives the project its
----own copy.
+---own copy. A project that holds `luau/dev/luautypes.luau` gets its own copy at once, written from
+---its working tree, which belongs to one checkout.
 ---@param root the project root
 ---@return why the write failed, nil when the folder is current or was skipped
 function M.refresh(root: string): string?
@@ -759,6 +808,10 @@ function M.refresh(root: string): string?
     local dest = `{root}/{folder}`
     if fs.read(`{dest}/{STAMP}`) == `{runtime.version}\n` or foreign(dest) ~= nil then
         return nil
+    end
+    if in_tree(root) then
+        local changed, reason = M.write(dest, root)
+        return if changed then nil else tostring(reason)
     end
     local source = shared_copy()
     if source then

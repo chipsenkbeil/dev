@@ -147,6 +147,15 @@ ast-grep read Lua only, so the project file runs them on `.ci/*.lua` alone.
 The `.luaurc` at the root turns luau-analyze's style lints off, so it reports
 type errors and syntax errors only.
 
+In this repo the `.dev/types` folder holds the Luau modules of the working
+tree, not those built into the installed dev. The first dev command in a
+workspace, `dev luautypes` and `dev lint` write it. The stamp names only the
+dev version, so an edit or a rebase shows after the next `dev luautypes`, and
+a new export in a `luau/dev` module then reaches luau-analyze and an editor's
+luau-lsp. The native declarations follow the running dev, so a change to
+a native function's signature shows only after a build, and `dev --remote lint`
+checks it.
+
 selene runs with `--no-exclude`. The set's `exclude = [".*/**"]` would hide
 `.dev` otherwise.
 

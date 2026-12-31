@@ -286,12 +286,21 @@ adds it by hand (the value starts with `./`, which luau-analyze requires):
 ```
 
 With the alias set, any dev command run in the project writes the folder when
-it is missing or was written by an older dev, so an editor's luau-lsp and
-`luau-analyze FILE` find `@dev/os` and `@dev/command` with no step of your
+it is missing or was written by any other dev version, so an editor's luau-lsp
+and `luau-analyze FILE` find `@dev/os` and `@dev/command` with no step of your
 own. A current folder costs one small read. dev skips a project with no alias
 and a folder that holds files of its own, and a failed write prints one line
 to standard error and leaves the command's exit code alone. `dev luautypes`
 still writes the folder on demand.
+
+In dev's own repo, which holds `luau/dev/luautypes.luau`, the folder holds the
+Luau modules of the working tree and not those built into the running dev. The
+refresh, `dev luautypes` and `dev lint` write it, and the refresh gives the
+repo its own folder with no shared copy. The stamp names only the dev version,
+so an edit or a rebase shows after the next `dev luautypes`. The native
+declarations and the `luals/` files still come from the running dev, so a
+change to a native function's signature shows only after a build, and
+`dev --remote lint` checks it.
 
 dev writes the declarations once per dev version, to
 `$XDG_DATA_HOME/dev/types/VERSION/` (`~/.local/share` when the variable is

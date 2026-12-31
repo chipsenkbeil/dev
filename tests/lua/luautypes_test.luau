@@ -552,6 +552,22 @@ refresh_test(
     end
 )
 
+refresh_test("refresh rewrites a folder a newer dev wrote", function()
+    -- Lay out a folder whose stamp names a dev newer than the one that runs
+    local root = support.tempdir()
+    local dest = `{root}/.dev/types`
+    assert(fs.write(`{root}/.luaurc`, ALIAS_RC))
+    eq(luautypes.refresh(root), nil)
+    replace(`{dest}/os.luau`, "return {}\n")
+    replace(`{dest}/{luautypes.STAMP}`, "999.0.0\n")
+
+    -- Expect the declarations of the running dev back under its own stamp
+    eq(luautypes.refresh(root), nil)
+    eq(fs.read(`{dest}/os.luau`), luautypes.files()["os.luau"])
+    eq(fs.read(`{dest}/{luautypes.STAMP}`), `{runtime.version}\n`)
+    fs.remove(root, { recursive = true })
+end)
+
 refresh_test("refresh skips a project with no alias", function()
     local root = support.tempdir()
     eq(luautypes.refresh(root), nil)
@@ -812,6 +828,100 @@ refresh_test("refresh leaves the alias and a folder it did not write alone", fun
     fs.remove(root, { recursive = true })
 end)
 
+---The module a dev project's tree holds and the running dev does not, which exports one type
+local TREE_MODULE = table.concat({
+    "--!strict",
+    "export type Mark = { name: string }",
+    "return {}",
+    "",
+}, "\n")
+
+---Make a project with the layout of dev's own repo: a small `luau/dev` tree and the `dev` alias.
+local function tree_project(): string
+    local root = support.tempdir()
+    assert(fs.mkdir(`{root}/luau/dev/commands`, { parents = true }))
+    assert(fs.mkdir(`{root}/luau/dev/board`))
+    assert(fs.write(`{root}/luau/dev/luautypes.luau`, "return {}\n"))
+    assert(fs.write(`{root}/luau/dev/extra.luau`, TREE_MODULE))
+    assert(fs.write(`{root}/luau/dev/board/deep.luau`, "return {}\n"))
+    assert(fs.write(`{root}/luau/dev/notes.txt`, "not a module\n"))
+    assert(fs.write(`{root}/luau/dev/commands/skipped.luau`, "return {}\n"))
+    local doc = { aliases = { dev = luautypes.ALIAS }, lint = { ["*"] = false } }
+    assert(fs.write(`{root}/.luaurc`, assert(json.encode(doc))))
+    return root
+end
+
+test("files for a dev project hold the tree modules and the natives only", function()
+    -- Build the files for a project with a small tree
+    local root = tree_project()
+    local files = luautypes.files(root)
+
+    -- The tree's modules are written, the commands folder and a non-module file are not
+    ok(files["extra.luau"], "no tree module extra.luau")
+    ok(files["extra.luau"]:find("export type Mark", 1, true), "extra.luau is not the tree text")
+    ok(files["luautypes.luau"], "no tree module luautypes.luau")
+    ok(files["board/deep.luau"], "no nested tree module")
+    eq(files["commands/skipped.luau"], nil)
+    eq(files["notes.txt"], nil)
+
+    -- A built-in module the tree lacks is not written, and the natives and stamp stay
+    eq(files["testing.luau"], nil)
+    ok(files["os.luau"], "no native os declaration")
+    ok(files["luals/handles.lua"], "no native handles LuaLS file")
+    eq(files[luautypes.STAMP], `{runtime.version}\n`)
+
+    -- Without a root the built-in modules stay
+    ok(luautypes.files()["testing.luau"], "no built-in testing module")
+    eq(luautypes.files()["extra.luau"], nil)
+    fs.remove(root, { recursive = true })
+end)
+
+test("write for a dev project puts the tree modules in the folder", function()
+    local root = tree_project()
+    local dest = `{root}/{luautypes.FOLDER}`
+    assert(luautypes.write(dest, root))
+    eq(fs.read(`{dest}/extra.luau`), luautypes.files(root)["extra.luau"])
+    eq(fs.exists(`{dest}/testing.luau`), false)
+    ok(fs.exists(`{dest}/os.luau`), "no native os declaration")
+    eq(luautypes.write(dest, root), 0)
+    fs.remove(root, { recursive = true })
+end)
+
+refresh_test("refresh gives a dev project its own folder and no shared copy", function(data: string)
+    -- Make a dev project with no folder yet
+    local root = tree_project()
+    local dest = `{root}/{luautypes.FOLDER}`
+
+    -- Expect the folder to hold the tree and the data home to hold nothing
+    eq(luautypes.refresh(root), nil)
+    eq(fs.read(`{dest}/extra.luau`), luautypes.files(root)["extra.luau"])
+    eq(fs.exists(`{dest}/testing.luau`), false)
+    eq(fs.exists(luautypes.shared_root()), false)
+    eq(fs.exists(`{data}/dev`), false)
+
+    -- A newer stamp brings the tree folder back under the running stamp
+    replace(`{dest}/extra.luau`, "return {}\n")
+    replace(`{dest}/{luautypes.STAMP}`, "999.0.0\n")
+    eq(luautypes.refresh(root), nil)
+    eq(fs.read(`{dest}/extra.luau`), luautypes.files(root)["extra.luau"])
+    eq(fs.read(`{dest}/{luautypes.STAMP}`), `{runtime.version}\n`)
+    eq(fs.exists(`{data}/dev`), false)
+    fs.remove(root, { recursive = true })
+end)
+
+refresh_test("refresh names the reason when a dev project folder cannot be written", function()
+    -- Put a file where the folder should go
+    local root = tree_project()
+    assert(fs.write(`{root}/.dev`, "a file where the folder should go\n"))
+
+    -- Expect the reason the write gives
+    local reason = luautypes.refresh(root)
+    local _, want = luautypes.write(`{root}/{luautypes.folder(root)}`, root)
+    eq(type(want), "string")
+    eq(reason, want)
+    fs.remove(root, { recursive = true })
+end)
+
 test("the written testing module annotates its parameters and returns", function()
     local text = assert(luautypes.files()["testing.luau"])
     for _, signature in
@@ -984,6 +1094,35 @@ if os.which("luau-analyze") then
             fs.remove(root, { recursive = true })
         end
     )
+
+    test("luau-analyze reads a type only the tree exports, in a dev project only", function()
+        -- Write a strict file that uses the type the tree module exports
+        local source = table.concat({
+            "--!strict",
+            'local extra = require("@dev/extra")',
+            'local mark: extra.Mark = { name = "x" }',
+            "return mark",
+            "",
+        }, "\n")
+
+        -- A dev project, whose folder is written from its tree, analyzes it clean
+        local tree = tree_project()
+        assert(luautypes.write(`{tree}/{luautypes.FOLDER}`, tree))
+        assert(fs.write(`{tree}/ok.luau`, source))
+        eq({ analyze(tree, "ok.luau") }, { "", 0 })
+
+        -- A project without luau/dev/luautypes.luau reports the unknown require
+        local plain = project()
+        assert(fs.write(`{plain}/ok.luau`, source))
+        local out, code = analyze(plain, "ok.luau")
+        eq(code, 1)
+        ok(out:find("Unknown require", 1, true), out)
+        ok(out:find("Unknown type 'extra.Mark'", 1, true), out)
+
+        -- Remove the directories
+        fs.remove(tree, { recursive = true })
+        fs.remove(plain, { recursive = true })
+    end)
 
     test("luau-analyze reports a wrong call to a native function", function()
         -- Write a strict file that passes a number where run takes a list of words

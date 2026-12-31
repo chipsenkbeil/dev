@@ -1357,6 +1357,27 @@ test("luau_analyze writes the dev declarations when the .luaurc sets the alias",
     fs.remove(root, { recursive = true })
 end)
 
+test(
+    "luau_analyze writes the tree modules in a project that holds luau/dev/luautypes.luau",
+    function()
+        -- Lay out a project with a small tree and the alias, and run a stub analyzer
+        local root = support.tempdir()
+        assert(fs.mkdir(`{root}/luau/dev`, { parents = true }))
+        assert(fs.write(`{root}/luau/dev/luautypes.luau`, "return {}\n"))
+        assert(fs.write(`{root}/luau/dev/extra.luau`, "return {}\n"))
+        assert(fs.write(`{root}/.luaurc`, '{ "aliases": { "dev": "./.dev/types" } }'))
+        local failed = analyze_in(root, "")
+
+        -- Expect the tree module on disk and no built-in module the tree lacks
+        eq(failed, {})
+        ok(fs.is_file(`{root}/.dev/types/extra.luau`), "extra.luau was not written")
+        eq(fs.exists(`{root}/.dev/types/command.luau`), false)
+
+        -- Remove the directory
+        fs.remove(root, { recursive = true })
+    end
+)
+
 test("analyze_findings drops a finding in a file of the generated folder", function()
     local out = table.concat({
         "/work/.dev/types/board/check.luau(4,1): TypeError: Cyclic dependencies",
