@@ -32,7 +32,7 @@ return {
             run = function()
                 if #ci.args ~= 1 then
                     error(
-                        "Name the release tag after --, as in: ci run .ci/verify.lua --local -- v0.1.0"
+                        "Name the release tag after --, as in: ci run .ci/verify.lua --tree local -- v0.1.0"
                     )
                 end
                 if ci.target:find("^windows") then

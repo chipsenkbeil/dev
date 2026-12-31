@@ -2509,7 +2509,7 @@ if os.which("jj") then
         assert(fs.write(`{logs}/ps.json`, artifacts))
         local ci = table.concat({
             "#!/bin/sh",
-            [[[ "$*" != "--json --version" ] || { echo '{"protocol":132}'; exit 0; }]],
+            [[[ "$*" != "--json --version" ] || { echo "{\"protocol\":${CI_PROTOCOL:-132}}"; exit 0; }]],
             'echo "$*" >> "$LOGS/ci"',
             'case "$*" in *"run --list"*) exit 0 ;; esac',
             'dir=""',
@@ -2596,6 +2596,24 @@ if os.which("jj") then
 
         -- Expect the run to carry the caller's label
         eq(assert(fs.read(`{logs}/agent`), "read failed"), "dotfiles/shipper\n")
+    end)
+
+    test("board check and release pass the tree flag to a protocol 150 client", function()
+        -- Ship a ticked card against a protocol 150 client
+        local root, home, logs = releasing(TAGGED_RELEASE, ARTIFACTS)
+        local id = release_card(root, home, "First", { "It works" })
+        tick(root, home, id)
+        local out, code = ship_with(root, home, logs, nil, { CI_PROTOCOL = "150" })
+        eq(code, 0, out)
+
+        -- Expect the pipeline started with the tree flag and not the local flag
+        local ran = assert(fs.read(`{logs}/ci`), "read failed")
+        local dir = assert(fs.read(`{logs}/dir`), "read failed"):match("^[^\n]+")
+        eq(
+            ran:match("[^\n]*run platforms[^\n]*"),
+            `-C {dir} run platforms --tree local --follow --priority -- v1.2.3`
+        )
+        ok(not ran:find("--local", 1, true), ran)
     end)
 
     test("ship pushes the tag once, after the pull, and publishes that run's artifacts", function()

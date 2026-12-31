@@ -1393,6 +1393,27 @@ test("a fetch command picks the target for this host's OS and architecture", fun
     eq(log, FETCH_LOG:format(root, "linux-x86-rust", "x86_64", root, root, root, "linux-x86-rust"))
 end)
 
+test("dev remote and the client verb pass the tree flag to a protocol 150 client", function()
+    -- Run a job remote at protocol 150 and at the protocol just below it
+    local root, base = setup()
+    local out, code, log = dev(root, base, { "--remote", "test" }, { CI_PROTOCOL = "150" })
+    eq(code, 0, out)
+    eq(log, "ci -C " .. root .. " [run] [--tree] [local] [--follow] [--job] [test] [--]\n")
+    out, code, log = dev(root, base, { "--remote", "test" }, { CI_PROTOCOL = "149" })
+    eq(code, 0, out)
+    eq(log, "ci -C " .. root .. " [run] [--local] [--follow] [--job] [test] [--]\n")
+
+    -- Fetch a file at protocol 150 and below it
+    root, base = fetch_setup()
+    out, code, log = dev(root, base, { "show" }, { CI_PROTOCOL = "150" })
+    eq(code, 0, out)
+    ok(log:find("[run] [client] [--tree] [local] [--detach] [--job]", 1, true), log)
+    ok(not log:find("[--local]", 1, true), log)
+    out, code, log = dev(root, base, { "show" }, { CI_PROTOCOL = "149" })
+    eq(code, 0, out)
+    ok(log:find("[run] [client] [--local] [--detach] [--job]", 1, true), log)
+end)
+
 test("a fetch command under --local or default local runs here with no fetch", function()
     -- Run here under the local flag and the variable
     local root, base = fetch_setup()

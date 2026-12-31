@@ -177,11 +177,13 @@ local function start(root: string, spec: command.Fetch, opts: Opts): (string, st
         root,
         "run",
         pipeline,
-        "--local",
-        "--detach",
-        "--job",
-        spec.job .. ":" .. target,
     }
+    for _, word in ipairs(ciclient.local_tree()) do
+        argv[#argv + 1] = word
+    end
+    for _, word in ipairs({ "--detach", "--job", spec.job .. ":" .. target }) do
+        argv[#argv + 1] = word
+    end
     if arch then
         argv[#argv + 1] = "--arch"
         argv[#argv + 1] = arch

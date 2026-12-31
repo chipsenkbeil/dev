@@ -10,7 +10,7 @@ return {
             run = function()
                 if #ci.args == 0 then
                     error(
-                        "Name the test paths after --, as in: ci run macos --local -- tests/dev/confirm.bats"
+                        "Name the test paths after --, as in: ci run macos --tree local -- tests/dev/confirm.bats"
                     )
                 end
                 local paths = {}

@@ -1295,7 +1295,8 @@ git had not recorded, the op log and the other workspaces.
   `RUN_LIST_PROTOCOL` (145). `project_update` says whether the client has
   `ci project update`, from `PROJECT_UPDATE_PROTOCOL` (146) up, and
   `reachable` says whether the protocol can be read without ending the run.
-  `duration` and `ttl` give a time flag the unit
+  `local_tree` answers `--tree local` from `TREE_PROTOCOL` (150) up and
+  `--local` below it. `duration` and `ttl` give a time flag the unit
   ci needs (`dev help boxes`). `split_targets` answers from the same read
   whether the protocol is `SPLIT_TARGETS_PROTOCOL` (143) or above, which is
   when `dev machine` reads the targets from `ci target ls`. `machine_words`

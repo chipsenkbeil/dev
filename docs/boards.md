@@ -4382,7 +4382,7 @@ board.check.source_tree_rows.` Under `--expect-fail` the sentence is only
 printed. A run with no `source_tree`, or a null one, is compared by its `tree`
 as above. Every row runs with `DEV_CHECK_TREE` set to the full git tree
 id of the commit the check records, which a staging row passes to `ci run
---source-tree`.
+--tree ID`.
 
 With `attach_patch` set to `true` under `[board.check]`, `check` first attaches
 the commit it records to each card it carries, as `COMMIT.patch` with COMMIT the
@@ -6206,8 +6206,9 @@ The release pipeline:
   which `dev release tag --next` prints without pushing anything. When no row
   printed one, `ship` exits 1, publishes nothing and moves no card.
 - `ci` has no tag event, so `ship` starts the pipeline by name with
-  `ci -C WORKSPACE run NAME --local --follow --priority -- TAG`, where
-  WORKSPACE is the pinned workspace at the shipped commit. The run uploads that
+  `ci -C WORKSPACE run NAME --tree local --follow --priority -- TAG`, where
+  WORKSPACE is the pinned workspace at the shipped commit. A ci client below
+  protocol 150 gets `--local` in place of `--tree local`. The run uploads that
   workspace's tree, never the project root's, and needs no pushed tag. The
   pipeline reads the tag from
   `ci.args`, builds the release binary on each platform with it, tests it and

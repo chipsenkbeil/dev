@@ -27,6 +27,7 @@ test("dev picks every ci form by the client protocol for the module at 132", fun
     eq(ciclient.new_forms(), false)
     eq(ciclient.run_list(), "--list")
     eq(ciclient.project_flag(), "--repo")
+    eq(ciclient.local_tree(), { "--local" })
 
     -- Hand whole hours over bare and a duration as its hours, rounded up
     eq({ ciclient.ttl("8") }, { "8" })

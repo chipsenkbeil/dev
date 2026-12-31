@@ -415,7 +415,8 @@ function M.ci_runner(run: Run, opts: CiRunnerOpts): number
     end
     local mode = run.detach and "--detach" or "--follow"
     local name = env_label(run.root)
-    local words = { "--local", mode }
+    local words = ciclient.local_tree()
+    words[#words + 1] = mode
     for _, entry in ipairs(jobs) do
         words[#words + 1] = "--job"
         words[#words + 1] = entry

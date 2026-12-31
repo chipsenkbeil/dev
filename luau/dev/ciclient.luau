@@ -38,6 +38,12 @@ M.SPLIT_TARGETS_PROTOCOL = 143
 ---`--keep`, `__complete boxes` is `__complete machines` and the settings table is `[machine]`.
 M.MACHINE_PROTOCOL = 150
 
+---The first ci protocol that takes `--tree local|pushed|ID`.
+---
+---It replaced `--local`, `--pushed` and `--source-tree`, and a client from it on refuses the old
+---flags. Every client below it refuses `--tree`.
+M.TREE_PROTOCOL = 150
+
 local SECONDS_PER_HOUR = 3600
 ---Seconds in each duration unit.
 local UNIT_SECONDS: { [string]: number } = { s = 1, m = 60, h = SECONDS_PER_HOUR, d = 86400 }
@@ -107,6 +113,29 @@ function M.run_list(): string
         return "ls"
     end
     return "--list"
+end
+
+---Name the words that run the local tree for a client of one protocol.
+---
+---The pick reads nothing, so a caller that holds a protocol asks this and `local_tree` asks it for
+---the client's own.
+---@param known the client's protocol
+---@return `--tree` and `local` from `TREE_PROTOCOL` on, `--local` below it
+function M.tree_words(known: number): { string }
+    if known >= M.TREE_PROTOCOL then
+        return { "--tree", "local" }
+    end
+    return { "--local" }
+end
+
+---Pick the words that run the local tree.
+---
+---The read follows the rule of `new_forms`: one read per process, and a failed read ends the run.
+---@return the words of `tree_words` for the client's protocol
+function M.local_tree(): { string }
+    local known: number = protocol or read_protocol()
+    protocol = known
+    return M.tree_words(known)
 end
 
 ---Say whether the ci client has `ci project update`.

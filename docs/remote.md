@@ -266,10 +266,11 @@ local run.
 
 A missing `ci` on PATH prints a warning with the install hint and exits 1.
 
-The command it runs is:
+The command it runs is the one below, with `--local` in place of `--tree local`
+for a ci client below protocol 150:
 
 ```
-ci -C <root> run --local --follow --job <job> -- <args>
+ci -C <root> run --tree local --follow --job <job> -- <args>
 ```
 
 ### Several jobs for one verb
@@ -415,9 +416,11 @@ turned it back: `ci run ls` then runs a pipeline named `ls`. dev reads the
 client's protocol once per process from `ci --json --version` and lists jobs
 with `ci run ls` from protocol 134 up to 144, else with `ci run --list`. It
 never tries one form and falls back to the other. A read that fails ends the
-run with an error naming the command and its output. Card 4651446f removes the
-old forms after ci LIVE 86, and `dev help boxes` lists every form dev picks this
-way.
+run with an error naming the command and its output. The same read picks the
+words for the local tree: `--tree local` from protocol 150, which took the
+place of three older tree flags, and `--local` below it. Card 4651446f removes
+the old forms after ci LIVE 86, and `dev help boxes` lists every form dev picks
+this way.
 
 ## Job timeout
 

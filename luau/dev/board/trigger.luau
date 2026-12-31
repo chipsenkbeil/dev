@@ -239,10 +239,19 @@ local function runs_pipeline(row: string, doc: Pipeline): boolean
         return false
     end
     local listed_path = doc.pipeline or ""
+    local skip = false
     for i = at + 1, #words do
         local word = words[i]
+        if skip then
+            skip = false
+            continue
+        end
         if word == "--" then
             return false
+        end
+        if word == "--tree" then
+            skip = true
+            continue
         end
         local path = (word:gsub("^%./", ""))
         if

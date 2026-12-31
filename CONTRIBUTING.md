@@ -366,8 +366,8 @@ the release binary with `cargo build --release --locked` (`cargo zigbuild` on
 Linux musl) for FreeBSD, Windows and both macOS targets too, runs
 `dev release test` on each one it can run, and saves each binary as the
 artifact `dev-TAG-TRIPLE`. The aarch64 macOS binary is cross-built on the
-Intel Mac and never run there. Run it with `ci run platforms --local -- TAG`,
-where TAG defaults to a placeholder.
+Intel Mac and never run there. Run it with `ci run platforms --tree local --
+TAG`, where TAG defaults to a placeholder.
 
 A card proves a platform change by adding that command as one of its check
 rows. A card that touches platform code carries the `platform-only` label.
@@ -378,8 +378,8 @@ The `windows-lint` job in `.ci/trunk.lua` runs `cargo clippy --locked
 --all-targets --all-features -- -D warnings` on the `windows-rust` target, so
 the `cfg(windows)` code that Linux never compiles gets linted. The trunk and
 nightly triggers start it, and a red run files a red card. A card that changes
-Windows-only Rust code adds the row `ci run trunk --local --job windows-lint`
-and the `platform-only` label.
+Windows-only Rust code adds the row
+`ci run trunk --tree local --job windows-lint` and the `platform-only` label.
 
 A green `dev board ship` cuts the next patch tag, and only after the release
 pipeline passed. `dev release tag --next` is the last row of `checks` under
@@ -409,7 +409,7 @@ job runs while ci has no Apple Silicon machine. Each job runs
 holds `.dev/commands`.
 
 ```
-ci run .ci/verify.lua --local -- vX.Y.Z
+ci run .ci/verify.lua --tree local -- vX.Y.Z
 ```
 
 The command downloads `SHA256SUMS` and the asset for its machine. It exits 1
