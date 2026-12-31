@@ -88,6 +88,12 @@ elif [ "$1" = ssh ] && [ "$2" = ls ]; then
         echo '{"protocol":1,"things":[],"notes":[]}'
         exit 0
     fi
+elif [ "$1" = host ] && [ "$2" = ls ]; then
+    sub=host.ls
+    if [ ! -f "$FX/$sub.json" ]; then
+        echo '{"machines":[],"connectables":[],"connectable_notes":[]}'
+        exit 0
+    fi
 fi
 if [ "$sub" = show ] && [ ! -f "$FX/show.json" ]; then
     for src in resume create; do
@@ -757,6 +763,16 @@ FAKE_TTY=1 FAKE_PICK=host-a box connect
 assert_eq "connectables alone fill the picker when there are no boxes" "$(calls)" "ci box ls --json
 ci ssh config
 ci ssh ls --json
+ssh ci-host-a"
+reset
+fx ls "$(lsdoc "$RUNNING")"
+fx host.ls '{"machines":[],"connectables":[{"name":"host-a","machine":"host-a","kind":"bare","address":"10.0.0.5","user":"chip","state":"running"}],"connectable_notes":[]}'
+CI_PROTOCOL=150 FAKE_TTY=1 FAKE_PICK=host-a box connect
+assert_eq "at protocol 150 the picker lists the hosts of host ls with their kind and user" "$(cat "$ITEMS")" "picker title=Connect to a box auto=true
+myproject-k3x	myproject-k3x	running	$TARGET	myproject	$RUN_LEFT
+host-a	host-a	running	bare	host-a	chip"
+assert_eq "at protocol 150 a host runs ssh ci-NAME after machine ls and host ls" "$(calls)" "ci machine ls --json
+ci host ls --json
 ssh ci-host-a"
 reset
 fx ls "$(lsdoc "$RUNNING")"

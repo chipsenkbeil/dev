@@ -1,5 +1,6 @@
 --!strict
 local box = require("@dev/cmd/box")
+local ciclient = require("@dev/ciclient")
 local dev_os = require("@dev/os")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
@@ -206,7 +207,7 @@ type Connectable = {
     name: string,
     ---the machine it runs on
     machine: string?,
-    ---what it is, always `host` for the rows dev keeps
+    ---what it is, `host` from `ci ssh ls` and `incus`, `tart` or `bare` from `ci host ls`
     kind: string?,
     ---the login name
     user: string?,
@@ -219,7 +220,7 @@ type ConnectablesOpts = {
     strict: boolean,
 }
 
----Print what ci said when `ci ssh config` or `ci ssh ls` failed, as one line.
+---Print what ci said when a connectable listing call failed, as one line.
 ---@param raw ci's output
 local function connect_failed(raw: string)
     local out = raw:gsub("\n+$", "")
@@ -283,16 +284,33 @@ local function capture_ci(argv: { string }): (string, number)
     return out, code
 end
 
+---What ci listed as connectable.
+type Listing = {
+    ---the connectable rows, still untyped
+    entries: { unknown },
+    ---what ci said about the listing
+    notes: { string },
+}
+
+---Print what ci said about a failed listing, then end the run with its code when `strict` is set.
+---@param raw ci's output
+---@param code exit status of the call
+---@param opts how to treat a failure
+local function listing_failed(raw: string, code: number?, opts: ConnectablesOpts)
+    connect_failed(raw)
+    if opts.strict then
+        dev_os.exit(code or Exit.FAILED)
+    end
+end
+
 ---Write ci's ssh_config and list the hosts of `ci ssh ls`, apart from boxes and sessions.
 ---
 ---A ci with no `ssh config` exits 2, which shows boxes only, with one note. An
 ---older ci that reads `config` as a box name exits 1 with `no box config`,
 ---which counts the same.
----Any other failure prints ci's message as one line, then ends the run with
----ci's code when `strict` is set and lists boxes only otherwise.
 ---@param opts how to treat a failure
----@return the connectables, in ci's order
-local function connectables(opts: ConnectablesOpts): { Connectable }
+---@return the host rows and ci's notes, nil when the listing is missing or failed
+local function ssh_listing(opts: ConnectablesOpts): Listing?
     local raw, code = capture_ci({ "ci", "ssh", "config" })
     local old_ci = code == 1 and raw:find(OLD_CI_MESSAGE, 1, true) ~= nil
     if code == 0 then
@@ -300,37 +318,76 @@ local function connectables(opts: ConnectablesOpts): { Connectable }
     end
     if code == NO_CONNECT or old_ci then
         command.note("This ci has no ssh command, so only the boxes are listed.")
-        return {}
+        return nil
     end
     if code ~= 0 then
-        connect_failed(raw)
-        if opts.strict then
-            dev_os.exit(code or Exit.FAILED)
-        end
-        return {}
+        listing_failed(raw, code, opts)
+        return nil
     end
     local doc: unknown = json.decode((raw:gsub("\n+$", "")))
     if type(doc) ~= "table" then
         command.die("The `ci ssh ls` command printed no document.")
     end
-    for _, note in ipairs(shape.words(shape.field(doc, "notes"))) do
+    local hosts: { unknown } = {}
+    for _, entry in ipairs(shape.items(shape.field(doc, "things"))) do
+        if shape.field(entry, "kind") == "host" then
+            hosts[#hosts + 1] = entry
+        end
+    end
+    return { entries = hosts, notes = shape.words(shape.field(doc, "notes")) }
+end
+
+---List the connectable hosts of `ci host ls --json`, which also writes ci's ssh_config.
+---
+---An empty `connectables` with a note in `connectable_notes` means ci could not ask, and
+---the notes reach the user like any other.
+---@param opts how to treat a failure
+---@return the host rows and ci's notes, nil when the call failed
+local function host_listing(opts: ConnectablesOpts): Listing?
+    local raw, code = capture_ci({ "ci", "host", "ls", "--json" })
+    if code ~= 0 then
+        listing_failed(raw, code, opts)
+        return nil
+    end
+    local doc: unknown = json.decode((raw:gsub("\n+$", "")))
+    if type(doc) ~= "table" then
+        command.die("The `ci host ls` command printed no document.")
+    end
+    return {
+        entries = shape.items(shape.field(doc, "connectables")),
+        notes = shape.words(shape.field(doc, "connectable_notes")),
+    }
+end
+
+---List the connectable hosts, in ci's order.
+---
+---From `SSH_PROTOCOL` they come from `ci host ls --json`, with no config call. Below it
+---dev writes the config and reads `ci ssh ls --json`.
+---Any failure prints ci's message as one line, then ends the run with ci's code
+---when `strict` is set and lists boxes only otherwise.
+---@param opts how to treat a failure
+---@return the connectables, in ci's order
+local function connectables(opts: ConnectablesOpts): { Connectable }
+    local listing = if ciclient.ssh_leaf() then host_listing(opts) else ssh_listing(opts)
+    if listing == nil then
+        return {}
+    end
+    for _, note in ipairs(listing.notes) do
         command.note("Ci said: " .. plain(note))
     end
     local found: { Connectable } = {}
-    for _, entry in ipairs(shape.items(shape.field(doc, "things"))) do
-        if shape.field(entry, "kind") == "host" then
-            local name = shape.text(shape.field(entry, "name"))
-            if name ~= nil and safe_name(name) then
-                found[#found + 1] = {
-                    name = name,
-                    machine = shape.text(shape.field(entry, "machine")),
-                    kind = shape.text(shape.field(entry, "kind")),
-                    user = shape.text(shape.field(entry, "user")),
-                    state = shape.text(shape.field(entry, "state")),
-                }
-            else
-                command.note("Skipping a connectable with an invalid name.")
-            end
+    for _, entry in ipairs(listing.entries) do
+        local name = shape.text(shape.field(entry, "name"))
+        if name ~= nil and safe_name(name) then
+            found[#found + 1] = {
+                name = name,
+                machine = shape.text(shape.field(entry, "machine")),
+                kind = shape.text(shape.field(entry, "kind")),
+                user = shape.text(shape.field(entry, "user")),
+                state = shape.text(shape.field(entry, "state")),
+            }
+        else
+            command.note("Skipping a connectable with an invalid name.")
         end
     end
     local listed: { [string]: boolean } = {}

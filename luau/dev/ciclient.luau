@@ -44,6 +44,12 @@ M.MACHINE_PROTOCOL = 150
 ---flags. Every client below it refuses `--tree`.
 M.TREE_PROTOCOL = 150
 
+---The first ci protocol whose `ci ssh` is a leaf that takes a machine, session or host name.
+---
+---From it on, `ci ssh config` and `ci ssh ls` look for a thing named `config` or `ls`. ci writes
+---its ssh config after `ci machine` and `ci host ls`, and `ci host ls` lists the connectable hosts.
+M.SSH_PROTOCOL = 150
+
 local SECONDS_PER_HOUR = 3600
 ---Seconds in each duration unit.
 local UNIT_SECONDS: { [string]: number } = { s = 1, m = 60, h = SECONDS_PER_HOUR, d = 86400 }
@@ -176,6 +182,16 @@ function M.machine_words(): boolean
     local known: number = protocol or read_protocol()
     protocol = known
     return known >= M.MACHINE_PROTOCOL
+end
+
+---Say whether `ci ssh` is a leaf that takes a name, with no `config` or `ls` subcommand.
+---
+---One read per process, and a failed read ends the run.
+---@return whether the client's protocol is `SSH_PROTOCOL` or above
+function M.ssh_leaf(): boolean
+    local known: number = protocol or read_protocol()
+    protocol = known
+    return known >= M.SSH_PROTOCOL
 end
 
 ---Give a time flag a value with a unit, which both clients take.

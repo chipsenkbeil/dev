@@ -250,7 +250,9 @@ A box name is 1 to 40 of `a-z`, `0-9` and `-`, else exit 2.
 
 `ci ssh config` writes a Host block for every box and every connectable host
 into `~/.local/state/ci/ssh_config` (`$XDG_STATE_HOME/ci/ssh_config`), with the
-host key file and strict checking.
+host key file and strict checking. From client protocol 150 there is no such
+command: `ci ssh` takes a name, and ci rewrites the file after `ci machine` and
+`ci host ls`.
 
 For plain `ssh <box>` to work, `~/.ssh/config` needs an `Include` of that file
 as its first line, before any `Host *`:
@@ -303,22 +305,25 @@ The host setup can mark a machine or an instance as connectable: an Incus
 instance, a tart VM, the Mac host or example-box. `dev connect` reaches them
 too, and it never talks to Incus or accepts a host key on first use.
 
-After listing boxes it runs `ci ssh config`, then reads `ci ssh ls --json` and
-keeps its host rows. The picker shows the connectables after the boxes, one row
-each with the name, state, kind, machine and login user.
+After listing boxes it reads the hosts from `ci host ls --json`, which also
+refreshes ci's ssh config. A client below protocol 150 runs `ci ssh config`
+first, then reads `ci ssh ls --json` and keeps its host rows. The picker shows
+the connectables after the boxes, one row each with the name, state, kind,
+machine and login user.
 
 ```
 dev connect host-a
 ```
 
 `dev connect NAME` takes a box or a connectable. A box name goes the way above,
-without asking `ci ssh config` or `ci ssh ls`. Any other name that ci lists as
-a connectable runs `ssh ci-NAME`, which relays through the hub and checks the
-host key ci pinned.
+without asking for the hosts. Any other name that ci lists as a connectable
+runs `ssh ci-NAME`, which relays through the hub and checks the host key ci
+pinned.
 
-A ci that has no `ssh config` command makes dev list boxes only, with one note.
-Any other ci failure prints ci's message as one line and the picker still
-offers the boxes, while a name that is no box exits with ci's code.
+A client below protocol 150 whose ci has no `ssh config` command makes dev list
+boxes only, with one note. Any other ci failure prints ci's message as one line
+and the picker still offers the boxes, while a name that is no box exits with
+ci's code.
 
 ## Errors
 
@@ -507,10 +512,12 @@ like dev machine rm ci-example -y.
   host.
 - `projects`: a list of `{name, path}` objects from ci, and dev shows the
   names.
-- `ci ssh config`: writes a Host block per box into
+- `ci ssh config` writes a Host block per box into
   `~/.local/state/ci/ssh_config`, which `~/.ssh/config` includes as its first
-  line. It takes the ssh options from `[machine] ssh_options` in the ci
-  config, `~/.config/ci/config.toml` (`[box]` below protocol 150).
+  line. From protocol 150 ci rewrites that file itself after `ci machine` and
+  `ci host ls`, so the command exists only below it. It takes the ssh options
+  from `[machine] ssh_options` in the ci config, `~/.config/ci/config.toml`
+  (`[box]` below protocol 150).
 - box name: must match `^[a-z0-9-]{1,40}$`, else exit 2.
 - times: computed in Lua from the RFC 3339 stamps, so macOS and Linux agree.
 - `dev --remote`: refuses every `machine` subcommand.
@@ -565,46 +572,56 @@ host keys and allocates a terminal.
 ### Connectables in detail
 
 `dev connect` also reaches what the host setup marks as connectable (Incus
-instances, tart VMs, the Mac host, example-box), through `ci ssh`. After
-`ci machine ls --json` it runs `ci ssh config`. That writes a `Host` block per
-box and host into ci's ssh_config include, and the blocks of hosts run
+instances, tart VMs, the Mac host, example-box). From client protocol 150,
+after `ci machine ls --json` dev runs `ci host ls --json`, which holds the
+connectable hosts beside the load table. Both calls refresh the `Host` blocks of
+ci's ssh_config include, so dev makes no config call and no `ci ssh` call to
+list. A failed refresh is only a warning from ci. The blocks of hosts run
 `ci ssh proxy NAME` as their ProxyCommand.
 
-dev then runs `ci ssh ls --json`, read as
+dev reads two keys of the document and ignores the rest. `connectables` is an
+array of `{name, machine, kind, address, user, state}`, where `kind` is `incus`,
+`tart` or `bare` and `state` is `null` for a host of the machine file.
+`connectable_notes` is an array of strings. A hub that cannot list the hosts
+still exits 0, with `connectables` empty and the error in `connectable_notes`,
+so dev prints those notes like any other and never reads an empty list as
+"there are no hosts". It takes the boxes from `ci machine ls --json`.
+
+Below protocol 150 dev runs `ci ssh config`, then `ci ssh ls --json`, read as
 `{protocol, things:[{name, kind, machine, state, address, user}], notes}`. The
 `kind` is `box`, `session` or `host`, and rows are ordered boxes, sessions,
-hosts. dev keeps only the rows of kind `host` and takes the boxes from
-`ci machine ls --json`.
+hosts. dev keeps only the rows of kind `host`.
 
 The picker shows the connectables after the boxes and before the new-box item.
 A row is name, state, kind, machine and user, and `dev connect NAME` takes
 either.
 
-- A name that ci lists as a box takes the box path above and never calls
-  `ci ssh config` or `ci ssh ls`.
-- A name that is no box asks `ci ssh ls`. When ci lists the name, dev execs
+- A name that ci lists as a box takes the box path above and never asks for
+  the hosts.
+- A name that is no box asks for the hosts. When ci lists the name, dev execs
   `ssh ci-<name>` (`ssh <name>` when the name already starts with `ci-`, which
   ci uses as its own alias) through `dev.os` exec with no shell.
 - ci's ProxyCommand and pinned known_hosts decide the host key, and `--ssh`
   changes nothing.
 
-Each string in `notes` goes to standard error as "Ci said: <note>". A host
-whose name is not 1 to 40 of `a-z`, `0-9` and `-` is skipped with the note
-"Skipping a connectable with an invalid name.". A host whose `ci-` alias is the
-name of another connectable is skipped with the note "Skipping <name>, because
-its alias <alias> is the name of another connectable.".
+Each note, `notes` or `connectable_notes`, goes to standard error as "Ci said:
+<note>". A host whose name is not 1 to 40 of `a-z`, `0-9` and `-` is skipped
+with the note "Skipping a connectable with an invalid name.". A host whose
+`ci-` alias is the name of another connectable is skipped with the note
+"Skipping <name>, because its alias <alias> is the name of another
+connectable.".
 
-A ci that lacks either command exits 2 from `ssh config` or `ssh ls`. That
-makes dev list boxes only, with the note "This ci has no ssh command, so only
-the boxes are listed.".
+A client below protocol 150 whose ci lacks either command exits 2 from
+`ssh config` or `ssh ls`. That makes dev list boxes only, with the note "This
+ci has no ssh command, so only the boxes are listed.".
 
-Any other non-zero exit prints ci's `error.message` (or the first line of its
-standard error that starts with `error:`, else the first line) as one line,
-"Ci said: <message>". The picker then still offers the boxes, and a name that
-is no box exits with ci's code. On success ci's standard error goes through to
-the terminal unchanged. When dev cannot make a temporary file for that standard
-error, it prints "Cannot make a temporary path for the standard error of ci. Ci
-will write it to the terminal." and runs ci anyway.
+Any other non-zero exit, of `ci host ls` included, prints ci's `error.message`
+(or the first line of its standard error that starts with `error:`, else the
+first line) as one line, "Ci said: <message>". The picker then still offers the
+boxes, and a name that is no box exits with ci's code. On success ci's standard
+error goes through to the terminal unchanged. When dev cannot make a temporary
+file for that standard error, it prints "Cannot make a temporary path for the
+standard error of ci. Ci will write it to the terminal." and runs ci anyway.
 
 `tests/lua/connect_test.luau` and `tests/dev/box_test.sh` run all of it against
 a fake `ci` and `ssh`.

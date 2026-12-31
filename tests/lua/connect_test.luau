@@ -12,6 +12,9 @@ local LISTING =
 local CONNECTABLES =
     [[{"protocol":1,"things":[{"name":"b1","machine":"example-box","kind":"box","address":"10.0.0.1","user":"dev","state":"running"},{"name":"s1","machine":"example-box","kind":"session","address":"10.0.0.2","user":"dev","state":"running"},{"name":"vm1","machine":"example-box","kind":"host","address":"10.0.0.9","user":"dev","state":"running"},{"name":"-oProxyCommand=x","machine":"m","kind":"host","address":"a","user":"u","state":"running"}],"notes":["example-box is slow"]}]]
 
+local HOST_LS =
+    [[{"machines":[],"connectables":[{"name":"vm1","machine":"example-box","kind":"incus","address":"10.0.0.9","user":"dev","state":"running"},{"name":"-oProxyCommand=x","machine":"m","kind":"bare","address":"a","user":"u","state":"running"}],"connectable_notes":["example-box could not be read"]}]]
+
 local function executable(path, body)
     assert(fs.write(path, body))
     assert(os.run({ "chmod", "755", path }) == 0, "chmod failed")
@@ -22,14 +25,20 @@ local function sandbox()
     local root = support.sandbox({}, {})
     assert(fs.write(root .. "/ls.json", LISTING))
     assert(fs.write(root .. "/ssh.ls.json", CONNECTABLES))
+    assert(fs.write(root .. "/host.ls.json", HOST_LS))
 
     -- Stand in for ci with a script that logs its call and answers from those files
     executable(
         root .. "/bin/ci",
         table.concat({
             "#!/bin/sh",
-            'if [ "$*" = "--json --version" ]; then echo \'{"protocol":132}\'; exit 0; fi',
+            [[if [ "$*" = "--json --version" ]; then printf '{"protocol":%s}\n' "${CI_PROTOCOL:-132}"; exit 0; fi]],
             'echo "ci $*" >> "' .. root .. '/calls"',
+            'if [ "$1" = host ] && [ "$2" = ls ]; then',
+            '  [ ! -f "' .. root .. '/host.ls.err" ] || cat "' .. root .. '/host.ls.err" >&2',
+            '  cat "' .. root .. '/host.ls.json"',
+            '  exit "$(cat "' .. root .. '/host.ls.rc" 2>/dev/null || echo 0)"',
+            "fi",
             'if [ "$1" = ssh ] && [ "$2" = config ]; then',
             '  [ ! -f "' .. root .. '/ssh.config.err" ] || cat "' .. root .. '/ssh.config.err" >&2',
             '  exit "$(cat "' .. root .. '/ssh.config.rc" 2>/dev/null || echo 0)"',
@@ -431,6 +440,140 @@ test("a failing ci ssh config prints the first of several error lines", function
     -- Print the first error line only
     ok(out:find("Ci said: error: first", 1, true), out)
     ok(not out:find("error: second", 1, true), out)
+
+    -- Remove the project
+    fs.remove(root, { recursive = true })
+end)
+
+test("a protocol 150 client lists hosts from host ls and makes no ssh call", function()
+    -- Connect to a host by name at protocol 150
+    local root = sandbox()
+    local out, code = support.dev(root, { "connect", "vm1" }, env({ CI_PROTOCOL = "150" }))
+    eq(code, 0)
+
+    -- Read the boxes, then the hosts, and make no ssh or config call
+    eq(calls(root), "ci machine ls --json\nci host ls --json\nssh ci-vm1\n")
+
+    -- Relay ci's note and skip the invalid name
+    ok(out:find("Ci said: example-box could not be read", 1, true), out)
+    ok(out:find("Skipping a connectable with an invalid name.", 1, true), out)
+
+    -- Remove the project
+    fs.remove(root, { recursive = true })
+end)
+
+test("a protocol 150 picker row holds the state, kind, machine and user of a host", function()
+    -- Open the picker at protocol 150
+    local root = sandbox()
+    local _, code = support.dev(
+        root,
+        { "connect", "--ssh" },
+        env({ CI_PROTOCOL = "150", FAKE_TTY = "1", FAKE_PICK = "b1", PICK_LOG = root .. "/picks" })
+    )
+    eq(code, 0)
+
+    -- Offer the host with the user ci gave
+    local picks = fs.read(root .. "/picks") or ""
+    ok(picks:find("\nvm1\tvm1\trunning\tincus\texample-box\tdev\n", 1, true), picks)
+
+    -- Remove the project
+    fs.remove(root, { recursive = true })
+end)
+
+test("a protocol 150 client keeps the old ssh config and ssh ls calls below it, at 149", function()
+    -- Connect to a host by name at protocol 149
+    local root = sandbox()
+    local out, code = support.dev(root, { "connect", "vm1" }, env({ CI_PROTOCOL = "149" }))
+    eq(code, 0)
+
+    -- Write the config, list through ssh ls and never ask host ls
+    eq(calls(root), "ci box ls --json\nci ssh config\nci ssh ls --json\nssh ci-vm1\n")
+
+    -- Relay the note of ssh ls
+    ok(out:find("Ci said: example-box is slow", 1, true), out)
+
+    -- Remove the project
+    fs.remove(root, { recursive = true })
+end)
+
+test("a failing host ls prints ci message and keeps the boxes", function()
+    -- Make host ls fail with a message
+    local root = sandbox()
+    assert(fs.write(root .. "/host.ls.err", "hub down\n"))
+    assert(fs.write(root .. "/host.ls.rc", "1\n"))
+
+    -- Open the picker at protocol 150
+    local out, code = support.dev(
+        root,
+        { "connect", "--ssh" },
+        env({ CI_PROTOCOL = "150", FAKE_TTY = "1", FAKE_PICK = "b1", PICK_LOG = root .. "/picks" })
+    )
+    eq(code, 0)
+
+    -- Relay the message once and still offer the box
+    local _, said = out:gsub("Ci said: hub down", "")
+    eq(said, 1)
+    local picks = fs.read(root .. "/picks") or ""
+    ok(picks:find("\nb1\tb1\t", 1, true), picks)
+    eq(picks:find("\nvm1\t", 1, true), nil)
+
+    -- Remove the project
+    fs.remove(root, { recursive = true })
+end)
+
+test("a failing host ls ends a named connect with the code of ci", function()
+    -- Make host ls fail with code 7
+    local root = sandbox()
+    assert(fs.write(root .. "/host.ls.err", "hub down\n"))
+    assert(fs.write(root .. "/host.ls.rc", "7\n"))
+
+    -- Connect to a host by name at protocol 150
+    local out, code = support.dev(root, { "connect", "vm1" }, env({ CI_PROTOCOL = "150" }))
+
+    -- Keep ci's code, relay its message and exec no ssh
+    eq(code, 7)
+    ok(out:find("Ci said: hub down", 1, true), out)
+    eq(calls(root):find("ssh ci-", 1, true), nil)
+
+    -- Remove the project
+    fs.remove(root, { recursive = true })
+end)
+
+test("a host ls that could not ask prints its notes before the miss", function()
+    -- Make host ls list no host and say why
+    local root = sandbox()
+    assert(
+        fs.write(
+            root .. "/host.ls.json",
+            [[{"machines":[],"connectables":[],"connectable_notes":["the hub could not list the connectable hosts"]}]]
+        )
+    )
+
+    -- Connect to a name nothing has
+    local out, code = support.dev(root, { "connect", "vm1" }, env({ CI_PROTOCOL = "150" }))
+
+    -- Print ci's note, then the usual miss
+    eq(code, 3)
+    ok(out:find("Ci said: the hub could not list the connectable hosts", 1, true), out)
+    ok(out:find("No box is named vm1.", 1, true), out)
+    eq(calls(root):find("ssh ci-", 1, true), nil)
+
+    -- Remove the project
+    fs.remove(root, { recursive = true })
+end)
+
+test("a host ls that prints no document ends the run with an error", function()
+    -- Make host ls print a number
+    local root = sandbox()
+    assert(fs.write(root .. "/host.ls.json", "1"))
+
+    -- Connect to a host by name at protocol 150
+    local out, code = support.dev(root, { "connect", "vm1" }, env({ CI_PROTOCOL = "150" }))
+
+    -- Name the call and exec no ssh
+    ok(code ~= 0, tostring(code))
+    ok(out:find("The `ci host ls` command printed no document.", 1, true), out)
+    eq(calls(root):find("ssh ci-", 1, true), nil)
 
     -- Remove the project
     fs.remove(root, { recursive = true })
