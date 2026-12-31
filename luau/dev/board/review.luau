@@ -128,6 +128,52 @@ function M.resolve(root: string, rev: string): (Rev?, string?)
     return git_rev(root, rev)
 end
 
+local WORKSPACE_CHANGE_TEMPLATE = 'name ++ " " ++ target.commit_id() ++ " " ++ target.change_id()'
+    .. ' ++ " " ++ if(target.empty(), "empty", "full") ++ "\\n"'
+
+export type WorkspaceChange = {
+    ---the full commit id of the workspace's working copy
+    commit: string,
+    ---the change id of the working copy
+    change: string,
+}
+
+---Read the change the workspace named for a card holds in a jj project.
+---@param root the project root
+---@param short the card's short id
+---@param card_of maps a workspace name to the card id it names
+---@return the working-copy commit and change, nil with no workspace, several, an empty working copy or a git project
+function M.workspace_change(
+    root: string,
+    short: string,
+    card_of: (name: string) -> string
+): WorkspaceChange?
+    if vcs.backend(root) ~= vcs.JJ then
+        return nil
+    end
+    local base = vcs.base(root, vcs.JJ, { quiet = true })
+    local out, code = os.capture(
+        vcs.with(base, "workspace", "list", "-T", WORKSPACE_CHANGE_TEMPLATE),
+        { stderr = "null" }
+    )
+    if code ~= 0 then
+        return nil
+    end
+    local found: { WorkspaceChange } = {}
+    local empty = false
+    for line in out:gmatch("[^\n]+") do
+        local name, commit, change, state = line:match("^(%S+) (%x+) (%a+) (%a+)$")
+        if name and commit and change and card_of(name) == short then
+            found[#found + 1] = { commit = commit, change = change }
+            empty = state == "empty"
+        end
+    end
+    if #found ~= 1 or empty then
+        return nil
+    end
+    return found[1]
+end
+
 ---Write the comment that records a review.
 ---@param kind one of `KINDS`
 ---@param by the reviewer's name

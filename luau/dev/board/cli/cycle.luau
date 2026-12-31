@@ -445,6 +445,7 @@ function M.review(backend: core.Backend, opts: command.Opts, args: command.Args)
         return failure(command.vcs_sentence(message or "", root))
     end
     local recorded: string?
+    local seen: { [string]: boolean } = {}
     for _, comment in ipairs(past) do
         local reviewed = review.parse(comment.body)
         local checked = if reviewed then nil else check.parse(comment.body)
@@ -453,9 +454,29 @@ function M.review(backend: core.Backend, opts: command.Opts, args: command.Args)
         elseif checked and checked.mode ~= check.Mode.EXPECT_FAIL then
             recorded = checked.change
         end
+        if recorded then
+            seen[recorded] = true
+        end
+    end
+    local current = review.workspace_change(root, short, land.workspace_card)
+    if current and rev.change ~= review.NO_CHANGE and rev.change ~= current.change then
+        local where = `Card {short} holds change {current.change} `
+            .. `at commit {current.commit} in its workspace.`
+        local case: string
+        if land.holds(root, rev.commit, land.TRUNK_REVSET) then
+            case = `Commit {rev.commit} is on trunk, not in the change of card {short}.`
+        elseif seen[rev.change] then
+            case = `Commit {rev.commit} is of change {rev.change}, `
+                .. `which the records on card {short} name, but the work moved to a new change.`
+        else
+            case = `Commit {rev.commit} is of change {rev.change}, `
+                .. `another change than the one of card {short}.`
+        end
+        return failure(`{case} {where} Review commit {current.commit}.`)
     end
     if
-        recorded
+        not current
+        and recorded
         and recorded ~= rev.change
         and recorded ~= review.NO_CHANGE
         and rev.change ~= review.NO_CHANGE

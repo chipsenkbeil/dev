@@ -2260,6 +2260,166 @@ if has_jj then
         eq(code, 1, out)
         ok(out:find("`dev board check` at this commit", 1, true), out)
     end)
+
+    local function card_workspace(work)
+        -- Make a jj repo whose trunk is a pushed master bookmark
+        local root, home = setup()
+        local bare = support.tempdir()
+        must(os.run({ "git", "init", "--bare", "-q", "-b", "master", bare }, { stdout = "null" }))
+        must(
+            os.run({ "jj", "git", "init", root }, { stdout = "null", stderr = "null", env = IDENT })
+        )
+        jj(root, "git", "remote", "add", "origin", bare)
+        jj(root, "commit", "-m", "base")
+        jj(root, "bookmark", "create", "master", "-r", "@-")
+        jj(root, "git", "push", "--remote", "origin", "--bookmark", "master")
+        local id = card_in(root, home)
+        local function commit_of(rev, at)
+            return jj(at or root, "log", "-r", rev, "--no-graph", "-T", "commit_id")
+        end
+        local function change_of(rev, at)
+            return jj(at or root, "log", "-r", rev, "--no-graph", "-T", "change_id")
+        end
+
+        -- Give a record or a workspace to the card, as the case asks
+        local state = { id = id, home = home, root = root, trunk = commit_of("master") }
+        state.commit_of = commit_of
+        state.change_of = change_of
+        function state.review(rev)
+            return dev(root, home, {
+                "board",
+                "review",
+                id,
+                "--kind",
+                "code",
+                "--by",
+                "r",
+                "--rev",
+                rev,
+                "--verdict",
+                "clean",
+            })
+        end
+        function state.add_workspace(prefix)
+            local name = if prefix then prefix .. "-" .. id else id
+            local path = assert(fs.realpath(support.tempdir())) .. "/" .. name
+            jj(root, "workspace", "add", "--name", name, "-r", "master", path)
+            if work then
+                assert(fs.write(path .. "/work.txt", "two\n"), "write failed")
+                jj(path, "describe", "-m", "feat: work")
+            end
+            state.path = path
+        end
+        return state
+    end
+
+    test(
+        "review at trunk or another change is refused when the workspace holds the card",
+        function()
+            -- Give the card a workspace with a described change
+            local card = card_workspace(true)
+            card.add_workspace()
+            local held = card.commit_of("@", card.path)
+            local change = card.change_of("@", card.path)
+
+            -- Refuse a trunk commit and name the change and commit of the workspace
+            local out, code = card.review(card.trunk)
+            eq(code, 1, out)
+            ok(out:find("is on trunk", 1, true), out)
+            ok(out:find(change, 1, true), out)
+            ok(out:find(held, 1, true), out)
+            eq(#comments(card.home), 0)
+
+            -- Refuse a commit of another change, naming the same commit
+            jj(card.root, "new", "master", "-m", "other")
+            out, code = card.review(card.commit_of("@"))
+            eq(code, 1, out)
+            ok(out:find("another change", 1, true), out)
+            ok(out:find(held, 1, true), out)
+            eq(#comments(card.home), 0)
+        end
+    )
+
+    test("review at an earlier commit of the workspace change is recorded", function()
+        -- Rewrite the change of the workspace so its first commit is a predecessor
+        local card = card_workspace(true)
+        card.add_workspace()
+        local earlier = card.commit_of("@", card.path)
+        jj(card.path, "describe", "-m", "feat: work again")
+        local current = card.commit_of("@", card.path)
+        ok(earlier ~= current, "describe kept the commit")
+
+        -- Record a review at the predecessor and at the current commit
+        local out, code = card.review(earlier)
+        eq(code, 0, out)
+        out, code = card.review(current)
+        eq(code, 0, out)
+        eq(#comments(card.home), 2)
+    end)
+
+    test("review says the work moved when the records name an abandoned change", function()
+        -- Record a review of a change, then give the card a workspace with a new one
+        local card = card_workspace(true)
+        jj(card.root, "new", "master", "-m", "old work")
+        local old = card.commit_of("@")
+        local out, code = card.review(old)
+        eq(code, 0, out)
+        card.add_workspace()
+        local held = card.commit_of("@", card.path)
+
+        -- Refuse the old change as moved and name the workspace commit
+        out, code = card.review(old)
+        eq(code, 1, out)
+        ok(out:find("moved to a new change", 1, true), out)
+        ok(out:find(held, 1, true), out)
+        eq(#comments(card.home), 1)
+
+        -- Record the workspace change although the newest record names another
+        out, code = card.review(held)
+        eq(code, 0, out)
+        eq(#comments(card.home), 2)
+    end)
+
+    test("review falls back to the records when the workspace holds no work", function()
+        -- Give the card a workspace whose working-copy commit is empty
+        local card = card_workspace(false)
+        card.add_workspace()
+
+        -- Record a first review at a trunk commit and refuse another change after it
+        local out, code = card.review(card.trunk)
+        eq(code, 0, out)
+        jj(card.root, "new", "master", "-m", "other")
+        out, code = card.review(card.commit_of("@"))
+        eq(code, 1, out)
+        ok(out:find("`dev board check` at this commit", 1, true), out)
+    end)
+
+    test("review falls back to the records when two workspaces name the card", function()
+        -- Give the card two workspaces that both hold work
+        local card = card_workspace(true)
+        card.add_workspace()
+        card.add_workspace("r")
+
+        -- Record a first review at trunk and refuse another change by the records
+        local out, code = card.review(card.trunk)
+        eq(code, 0, out)
+        jj(card.root, "new", "master", "-m", "other")
+        out, code = card.review(card.commit_of("@"))
+        eq(code, 1, out)
+        ok(out:find("`dev board check` at this commit", 1, true), out)
+    end)
+
+    test("review finds the workspace of a name with text and a dash before the card", function()
+        -- Name the only workspace r-CARD
+        local card = card_workspace(true)
+        card.add_workspace("r")
+
+        -- Refuse a trunk commit by the workspace rule
+        local out, code = card.review(card.trunk)
+        eq(code, 1, out)
+        ok(out:find("is on trunk", 1, true), out)
+        eq(#comments(card.home), 0)
+    end)
 end
 
 local SEATS_ID = "11111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa"

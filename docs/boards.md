@@ -4853,6 +4853,24 @@ The flags:
 - REV is a jj revset in a jj project and a git revision in a git one. It must
   name exactly one commit, so a revset of many commits, a word that starts with
   `-` and a name that resolves to nothing are refused (exit 1).
+- In a jj project, REV must be a commit of the card's change. The card's change
+  is the one the working copy of the workspace named for the card holds, found
+  by the name `dev ws new` gives it (`CARD`, or text and a dash before it). It
+  counts only when exactly one workspace has that name and its working copy
+  holds work.
+- A commit of another change is refused (exit 1) with no comment and no seat.
+  The message names the card's change and the commit of its workspace, and says
+  to review that commit. Its first sentence says which case it is, in this
+  order: the commit is on trunk, the records on the card name its change (the
+  work moved to a new change), or it is another change.
+- Every commit of the card's change passes, an earlier one included. jj keeps
+  the change id across a rewrite, and `land` judges an earlier commit by its
+  interdiff.
+- With no such workspace, or an empty working copy, the card's records rule
+  instead. REV is refused when its change is not the one the newest review or
+  run check on the card names, and the message points at `dev board check`
+  at that commit to re-point the card. A git project keeps no change id and
+  checks neither.
 - NAME is an agent name as `take --as` takes.
 
 Who may record:
