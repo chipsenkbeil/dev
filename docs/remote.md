@@ -386,9 +386,8 @@ land command, so it never reads `<repo>/land/<card>`. Its recheck, compile and
 always rows run as check runs and carry the check label.
 
 A run that keeps the caller's `DEV_AGENT` also passes it as `ci run --by NAME`,
-so the asker shows in the argv and no longer depends on env inheritance. The
-flag needs a ci client at protocol 108 or newer. A check run and a run with a
-generated label pass no `--by`.
+so the asker shows in the argv and no longer depends on env inheritance. A
+check run and a run with a generated label pass no `--by`.
 
 A repo's own release command exports `DEV_CI_COMMAND=release` and `DEV_CI_CARD`
 before it calls `dev --remote`.
@@ -410,24 +409,20 @@ no `--priority`.
 
 ## The ci client's forms
 
-ci deploy 86 (protocol 134) renamed `ci run --list` to `ci run ls` with no
-alias, and every installed client before it speaks protocol 132. Protocol 145
-turned it back: `ci run ls` then runs a pipeline named `ls`. dev reads the
-client's protocol once per process from `ci --json --version` and lists jobs
-with `ci run ls` from protocol 134 up to 144, else with `ci run --list`. It
-never tries one form and falls back to the other. A read that fails ends the
-run with an error naming the command and its output. The same read picks the
-words for the local tree: `--tree local` from protocol 150, which took the
-place of three older tree flags, and `--local` below it. Card 4651446f removes
-the old forms after ci LIVE 86, and `dev help boxes` lists every form dev picks
-this way.
+dev lists jobs with `ci run --list` and reads a project's runs with
+`ci ps --project`, for every client, with no protocol read. dev reads the
+client's protocol once per process from `ci --json --version` only to pick the
+words for the local tree, `--tree local` from protocol 150, which took the
+place of three older tree flags, and `--local` below it. It never tries one
+form and falls back to the other. A read that fails ends the run with an error
+naming the command and its output. `dev help boxes` lists every form dev picks.
 
 ## Job timeout
 
 To bound a remote run the way a `dev board check` row is, the ci runner adds
 `--timeout DURATION` to `ci run`, before the `--`, when
 `dev --remote --job-timeout 1h test` is given. A bare number such as `3600`
-goes as seconds (`3600s`), which ci at protocol 134 requires, and any other
+goes as seconds (`3600s`), which ci requires, and any other
 duration goes as it is. `--job-timeout` without
 `--remote`, with no duration, or with a duration that starts with `-`, such as
 `--`, is a usage error and runs nothing. A plain `dev --remote` run passes no

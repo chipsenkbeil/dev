@@ -221,7 +221,7 @@ confirm_lines() {
     cat >"$stubs/ci" <<'STUB'
 #!/bin/sh
 if [ "$*" = "--json --version" ]; then
-    printf '%s\n' '{"protocol":132}'
+    printf '%s\n' '{"protocol":147}'
     exit 0
 fi
 sleep 0.5

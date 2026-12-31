@@ -9,7 +9,7 @@ local support = require("./support")
 
 local COMMIT = ("a"):rep(40)
 
-test("a ci client that gives no protocol lands, and a line says nothing was looked up", function()
+test("a ci client that fails every call lands, and a line says nothing was looked up", function()
     -- Make a git repo with the remote that names the forge
     local root = assert(fs.realpath(support.tempdir()))
     assert(os.run({ "git", "-C", root, "init", "-q" }, { stdout = "null" }) == 0, "git init")

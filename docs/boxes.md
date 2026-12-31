@@ -19,32 +19,22 @@ dev machine rm myproject-k3x -y --no-archive
 
 ## Which ci forms dev uses
 
-ci deploy 86 (protocol 134) renamed commands and flags with no alias, and
-every client installed before it speaks protocol 132. dev reads the client's
-protocol once per process from `ci --json --version` and picks one form for
-every call by it, never by trying one form and falling back. Protocol 134 or
-above gets the new forms, except that protocol 145 lists jobs with
-`ci run --list` again. There `ci run ls` runs a pipeline named `ls`:
+A ci hub refuses a client below protocol 147, so dev speaks one form to every
+client below protocol 150, with no protocol read for it:
 
-| dev calls | protocol 132 | protocol 134 to 144 | protocol 145 or above |
-|---|---|---|---|
-| list jobs | `ci run --list` | `ci run ls` | `ci run --list` |
-| make a box | `ci box create` | `ci box new` | `ci box new` |
-| remove a box | `ci box delete` | `ci box rm` | `ci box rm` |
-| a project's runs | `ci ps --repo` | `ci ps --project` | `ci ps --project` |
-
-`dev machine targets` and `dev machine new` read what a box can run in two
-forms. No client below protocol 134 is left, so dev has no form for one. From
-protocol 143, `ci box targets` prints the shapes document alone:
-
-| dev calls | protocol 134 to 142 | protocol 143 or above |
-|---|---|---|
-| the targets | `ci box targets --json`, first line | `ci target ls --json` |
-| the shapes | `ci box targets --json`, second line | `ci box targets --json` |
+| dev calls | every client below protocol 150 |
+|---|---|
+| list jobs | `ci run --list` |
+| make a box | `ci box new` |
+| remove a box | `ci box rm` |
+| a project's runs | `ci ps --project` |
+| the targets | `ci target ls --json` |
+| the shapes | `ci box targets --json` |
 
 From protocol 150, ci calls the group `machine` and refuses `ci box` with no
-alias. dev picks these words by the same protocol read, and a client below 150
-keeps every form above:
+alias. dev reads the client's protocol once per process from
+`ci --json --version` and picks these words by it, never by trying one form and
+falling back:
 
 | dev calls | below protocol 150 | protocol 150 or above |
 |---|---|---|
@@ -63,9 +53,9 @@ config that holds the ssh options is `[machine] ssh_options` from protocol 150
 and `[box] ssh_options` below it. dev never reads it.
 
 A read that fails, or whose answer holds no protocol, ends the run with an
-error naming the command and its output. Card 4651446f removes the old forms
-after ci LIVE 86. `dev machine new` and `dev machine rm` replace the old
-`create` and `delete` subcommands with no alias, whatever the client.
+error naming the command and its output. `dev machine new` and
+`dev machine rm` replace the old `create` and `delete` subcommands with no
+alias, whatever the client.
 
 ## Listing and targets
 
@@ -121,13 +111,11 @@ directory name. `--arch` takes `x86_64` or `aarch64` and goes to
 `x86_64`.
 
 The lifetime is 4 hours unless you pass `--ttl HOURS` or `--keep`. `--ttl`
-takes a whole number of hours. A client at protocol 134 or above refuses a
-bare number, so dev hands it a duration such as `8h`, and it also takes a
-duration with its own unit, such as `90m`, which dev passes as given and ci
-rounds up to whole hours. An older client takes the hours bare, so dev turns
-a duration such as `90m` into its hours, rounded up. `--wait` follows the same
-rule as `--job-timeout`: a bare number goes as seconds. `--ttl` with `--keep`
-exits 2.
+takes a whole number of hours. ci refuses a bare number, so dev hands it a
+duration such as `8h`, and it also takes a duration with its own unit, such as
+`90m`, which dev passes as given and ci rounds up to whole hours. `--wait`
+follows the same rule as `--job-timeout`: a bare number goes as seconds.
+`--ttl` with `--keep` exits 2.
 
 `--priority` goes to `ci machine new` as it is and queues the box ahead of
 normal jobs. Use it for a kept box that a release waits on. It needs ci at
@@ -369,19 +357,17 @@ Every box is named by ci, and dev takes the host only from the box's
   - `--json` prints ci's document byte for byte and draws nothing.
 - `targets [--json]`: reads the targets and the shapes, then prints one block
   per machine.
-  - From protocol 143 it reads `ci target ls --json`, then `ci machine sizes
-    --json` for the shapes and the room (`ci box targets --json` below
-    protocol 150). From protocol 134 to 142 it reads
-    `ci box targets --json` alone, whose first line holds the targets and
-    whose second line holds the shapes. It never reads the text.
+  - It reads `ci target ls --json`, then `ci machine sizes --json` for the
+    shapes and the room (`ci box targets --json` below protocol 150). It never
+    reads the text.
   - Each block holds the machine name and its room (`8 GiB free · 2 more
     boxes`, from `machines[].new_box_room_gib` and the hub cap, `unreachable`
     for a machine ci could not ask). A table follows with TARGET, OS (`Linux`,
     `Windows`, `macOS`), IMAGE, MIN SHAPE and NOW.
-  - From 143, `target ls` has one row for each machine that offers each
-    target, and dev builds the targets from them and the shapes. It keeps a
-    target that has an entry in a shape and the machines that entry names.
-  - From 143, OS is the word before the first `-` of the row's `agent`
+  - `target ls` has one row for each machine that offers each target, and dev
+    builds the targets from them and the shapes. It keeps a target that has an
+    entry in a shape and the machines that entry names.
+  - OS is the word before the first `-` of the row's `agent`
     (`linux-x86_64 (nix, rev 0123456789ab)` is `Linux`) and IMAGE is the row's
     `image`, which is ci's verdict (`ok`), not the name of an image. MIN SHAPE
     is the least shape whose entry for the target has `below_min` false, else
@@ -389,16 +375,12 @@ Every box is named by ci, and dev takes the host only from the box's
     shape's entry has `fits: start` and no `drained`, `held` or `usable:
     false` on its row, else the reason of the entry, or the row's `drained`
     or `held` text, dim.
-  - Before 143, MIN SHAPE is `min_shape`, else the shape with the least
-    memory. NOW is `✓ fits` when `can_take_box_now`, else `reason` dim.
   - `--json` prints ci's targets document unchanged, which is the whole of
-    `ci target ls --json` from 143 and the first line of `ci box targets
-    --json` before it, without the shapes document.
+    `ci target ls --json`, without the shapes document.
 - `new [--target T] [--shape S] [--arch ARCH] [--by LABEL] [--ttl HOURS or
   --keep] [--priority] [--wait DURATION] [PROJECT...]`: makes a box with
-  `ci machine new` (`ci box new` below protocol 150, `ci box create` below
-  protocol 134) and prints its line. From protocol 150 `--shape S` goes to ci
-  as `--size S`.
+  `ci machine new` (`ci box new` below protocol 150) and prints its line. From
+  protocol 150 `--shape S` goes to ci as `--size S`.
   - On a terminal (standard input and output are both terminals) with no
     `--target`, it asks which target to run (`What should the <project> box
     run?`). Rows are `<target>  <OS> · <image>  from <min shape>  @ <machines>`
@@ -409,8 +391,8 @@ Every box is named by ci, and dev takes the host only from the box's
     ci's `reason`.
   - With no `--shape`, it then asks which shape, from the shapes document of
     `ci machine sizes --target T --json` (`Pick a shape for T on
-    <machine>`). From 143 dev first finds T among the rows of `ci target ls`
-    by target or alias, and passes the row's target name to ci. Rows are
+    <machine>`). dev first finds T among the rows of `ci target ls` by target
+    or alias, and passes the row's target name to ci. Rows are
     `<name>  <cpu> CPU  <memory_gib> GiB  <notes>`, and the cursor starts on
     `default: true`. A `warning` shows beside a pickable row.
   - A shape row is greyed with the reason for `below_min` (`below T's
@@ -462,7 +444,7 @@ Every box is named by ci, and dev takes the host only from the box's
   - A box that is not running exits with ci's 6, and a ci error prints as
     dev machine tools install: <message>.
 - `rm [BOX] [-y] [--no-archive]`: runs `ci machine rm` (`ci box rm` below
-  protocol 150, `ci box delete` below protocol 134). It asks on `/dev/tty`,
+  protocol 150). It asks on `/dev/tty`,
   with the consequence wrapped to the terminal width on lines above the
   question.
   - The consequence is `Its projects are archived first.` then

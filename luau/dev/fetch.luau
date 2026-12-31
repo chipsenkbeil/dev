@@ -122,10 +122,9 @@ local function start(root: string, spec: command.Fetch, opts: Opts): (string, st
         run_env = run_env or {}
         run_env.CI_DEFAULT_TARGET = default
     end
-    local list_word = ciclient.run_list()
     local errfile = fs.mktemp({ prefix = "dev-fetch" })
     local listing, listed = os.capture(
-        { "ci", "-C", root, "run", list_word, "--all", "--json" },
+        { "ci", "-C", root, "run", "--list", "--all", "--json" },
         { stderr = errfile, env = list_env }
     )
     local detail = errfile and fs.read(errfile) or ""
@@ -135,7 +134,7 @@ local function start(root: string, spec: command.Fetch, opts: Opts): (string, st
     if listed ~= 0 then
         detail = detail:gsub("%s+$", "")
         local reason = if detail ~= "" then ` The error was: {detail}.` else ""
-        local message = `The command \`ci run {list_word} --all\` failed.{reason} {LOCAL_HINT}`
+        local message = `The command \`ci run --list --all\` failed.{reason} {LOCAL_HINT}`
         return command.die(message), ""
     end
     local pipeline: string?

@@ -19,19 +19,9 @@ local STUB = table.concat({
     '    fail) echo "ci is broken" >&2; exit 7 ;;',
     '    bad) echo "not json"; exit 0 ;;',
     "    esac",
-    '    printf \'{"protocol":%s}\\n\' "${CI_PROTOCOL:-132}"',
+    '    printf \'{"protocol":%s}\\n\' "${CI_PROTOCOL:-147}"',
     "    ;;",
-    '"run --list"|"run ls")',
-    "    form=$2",
-    '    protocol="${CI_PROTOCOL:-132}"',
-    '    if [ "$form" = ls ] && { [ "$protocol" -lt 134 ] || [ "$protocol" -ge 145 ]; }; then',
-    '        echo "error: no pipeline named ls" >&2',
-    "        exit 2",
-    "    fi",
-    '    if [ "$form" = --list ] && [ "$protocol" -ge 134 ] && [ "$protocol" -lt 145 ]; then',
-    '        echo "error: unexpected argument --list" >&2',
-    "        exit 2",
-    "    fi",
+    '"run --list")',
     '    printf \'%s\\n\' "$*" >>"$STUB_LOG.list"',
     '    if [ "$3" = --all ] && [ "${CI_STUB_UNPINNED:-}" = 1 ]; then',
     '        printf \'{"jobs":[{"name":"client","targets":["%s"]}],\' "${CI_DEFAULT_TARGET:-ci-default}"',
@@ -2031,35 +2021,31 @@ local function lines_of(path: string): { string }
     return lines
 end
 
-test("dev picks every ci form by the client protocol for the job listings", function()
-    -- List jobs with --list at protocol 132, ls from 134 to 144 and --list again from 145
-    local forms = {
-        ["132"] = "run --list",
-        ["134"] = "run ls",
-        ["144"] = "run ls",
-        ["145"] = "run --list",
-        ["146"] = "run --list",
-    }
-    for protocol, form in pairs(forms) do
-        local root, base = setup()
-        local out, code = dev(root, base, { "--remote", "test" }, { CI_PROTOCOL = protocol })
-        eq(code, 0, out)
-        eq(lines_of(base .. "/log.list"), { form .. " --json" })
+test(
+    "dev picks the one ci form for every client below protocol 150 for the job listings",
+    function()
+        -- List jobs with --list for each client
+        for _, protocol in ipairs({ "147", "149" }) do
+            local root, base = setup()
+            local out, code = dev(root, base, { "--remote", "test" }, { CI_PROTOCOL = protocol })
+            eq(code, 0, out)
+            eq(lines_of(base .. "/log.list"), { "run --list --json" })
 
-        -- List every pipeline for a fetch command the same way
-        root, base = fetch_setup()
-        out, code = dev(root, base, { "show" }, { CI_PROTOCOL = protocol })
-        eq(code, 0, out)
-        eq(lines_of(base .. "/log.list"), { form .. " --all --json" })
+            -- List every pipeline for a fetch command the same way
+            root, base = fetch_setup()
+            out, code = dev(root, base, { "show" }, { CI_PROTOCOL = protocol })
+            eq(code, 0, out)
+            eq(lines_of(base .. "/log.list"), { "run --list --all --json" })
+        end
     end
-end)
+)
 
-test("dev reads the ci protocol once per process", function()
+test("dev lists jobs with one form and reads the ci protocol once for the tree words", function()
     -- Make two listing calls in one run, one for the default and one for the runner
     local root, base = setup()
-    local out, code = dev(root, base, { "test" }, { CI_PROTOCOL = "134" })
+    local out, code = dev(root, base, { "test" }, { CI_PROTOCOL = "149" })
     eq(code, 0, out)
-    eq(lines_of(base .. "/log.list"), { "run ls --json", "run ls --json" })
+    eq(lines_of(base .. "/log.list"), { "run --list --json", "run --list --json" })
     eq(lines_of(base .. "/log.version"), { "version" })
 end)
 
@@ -2070,13 +2056,13 @@ test("dev stops with the ci command and its output when the protocol read fails"
     eq(code, 1)
     ok(out:find("The command `ci --json --version` gave no protocol.", 1, true), out)
     ok(out:find("It exited 7", 1, true), out)
-    eq(lines_of(base .. "/log.list"), {})
+    eq(lines_of(base .. "/log.list"), { "run --list --json" })
 
     -- Refuse an answer that holds no protocol
     out, code = dev(root, base, { "--remote", "test" }, { CI_STUB_VERSION = "bad" })
     eq(code, 1)
     ok(out:find("It exited 0 and printed: not json", 1, true), out)
-    eq(lines_of(base .. "/log.list"), {})
+    eq(lines_of(base .. "/log.list"), { "run --list --json" })
 end)
 
 test("dev passes every ci time flag a duration with a unit for the run timeout", function()

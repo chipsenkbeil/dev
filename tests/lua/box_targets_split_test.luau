@@ -12,7 +12,7 @@ local STUB = table.concat({
     'dir=$(dirname "$0")',
     'echo "$*" >>"$dir/calls"',
     'case "$*" in',
-    "--json\\ --version) echo '{\"protocol\":143}' ;;",
+    "--json\\ --version) echo '{\"protocol\":147}' ;;",
     '"target ls --json") cat "$dir/target_ls" ;;',
     '*) cat "$dir/shapes" ;;',
     "esac",
@@ -45,7 +45,7 @@ end
 
 local function calls(bin)
     -- The protocol is read once per process, so only the first test sees its call
-    return (assert(fs.read(bin .. "/calls")):gsub("^%-%-json %-%-version\n", ""))
+    return (assert(fs.read(bin .. "/calls")):gsub("%-%-json %-%-version\n", "", 1))
 end
 
 test("a target named by an alias picks its rows and passes its own name to box targets", function()

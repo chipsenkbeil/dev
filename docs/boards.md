@@ -2846,11 +2846,9 @@ agents that work the board for a fix forward. dev keeps no list of those
 pipelines. It runs `ci -C DIR run --list --all --json`, which prints one JSON
 object per pipeline, and keeps each one whose `on` table sets `trunk` or
 `nightly`. For each it runs `ci -C ROOT ps -a --project BOARD --pipeline NAME
---json -n 50`, which names the project by the board's name. A client from
-protocol 134 up to 144 gets `run ls` in the first call, and a client below 134
-gets `run --list` and `--repo`, picked by the client's protocol (`dev help
-boxes`, which forms dev uses). Each call has a 20 second limit, and dev holds
-no credential for them.
+--json -n 50`, which names the project by the board's name. Every client gets
+these two forms (`dev help boxes`, which forms dev uses). Each call has a 20
+second limit, and dev holds no credential for them.
 
 - DIR is a scratch copy of the `.ci` files as trunk holds them, so the list
   never depends on how old the working copy is. A pipeline that landed on

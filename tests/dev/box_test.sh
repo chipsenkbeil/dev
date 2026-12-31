@@ -33,10 +33,10 @@ cat >"$STUBS/ci" <<'STUB'
 #!/bin/sh
 if [ "$*" = "--json --version" ]; then
     echo "version" >>"$LOG.version"
-    printf '{"protocol":%s}\n' "${CI_PROTOCOL:-132}"
+    printf '{"protocol":%s}\n' "${CI_PROTOCOL:-147}"
     exit 0
 fi
-protocol="${CI_PROTOCOL:-132}"
+protocol="${CI_PROTOCOL:-147}"
 group=$1
 verb=$2
 case "$1" in
@@ -48,15 +48,13 @@ case "$1 $2" in
 "machine move") verb=retag ;;
 esac
 case "$group $verb" in
-"box new" | "box rm" | "box targets") [ "$protocol" -ge 134 ] || exit 2 ;;
-"box create" | "box delete") [ "$protocol" -lt 134 ] || exit 2 ;;
-"target ls") [ "$protocol" -ge 143 ] || exit 2 ;;
+"box create" | "box delete") exit 2 ;;
 esac
 prev=""
 for arg in "$@"; do
     case "$prev:$arg" in
-    --ttl:*[!0-9]*) [ "$protocol" -ge 134 ] || exit 2 ;;
-    --ttl:*) [ "$protocol" -lt 134 ] || exit 2 ;;
+    --ttl:*[!0-9]*) ;;
+    --ttl:*) exit 2 ;;
     esac
     case "$1:$arg" in
     box:--size | machine:--shape) exit 2 ;;
@@ -77,7 +75,7 @@ elif [ "$group $verb" = "box rm" ]; then
     sub=delete
 elif [ "$group $verb" = "target ls" ]; then
     sub=target_ls
-elif [ "$group $verb" = "box targets" ] && [ "$protocol" -ge 143 ]; then
+elif [ "$group $verb" = "box targets" ]; then
     sub=shapes
 fi
 if [ "$1" = ssh ] && [ "$2" = config ]; then
@@ -107,7 +105,6 @@ if [ "$sub" = show ] && [ ! -f "$FX/show.json" ]; then
 fi
 [ ! -f "$FX/$sub.err" ] || cat "$FX/$sub.err" >&2
 [ ! -f "$FX/$sub.json" ] || cat "$FX/$sub.json"
-[ "$verb" != targets ] || [ "$protocol" -ge 143 ] || [ ! -f "$FX/shapes.json" ] || cat "$FX/shapes.json"
 exit "$(cat "$FX/$sub.rc" 2>/dev/null || echo 0)"
 STUB
 for tool in et ssh; do
@@ -255,22 +252,16 @@ out="$(box machine ls extra 2>&1)"
 assert_eq "ls rejects an argument" "$?" "2"
 
 reset
-fx targets '{"ok":true,"targets":[]}'
-fx shapes "$SHAPES_DOC"
-assert_eq "targets --json at protocol 134 prints the targets document only" "$(CI_PROTOCOL=134 box machine targets --json)" "$(cat "$FX/targets.json")"
-assert_eq "targets at protocol 134 makes the one box targets call" "$(calls)" "ci box targets --json"
-
-reset
 fx target_ls "$TARGETS_DOC"
 fx shapes "$SHAPES_DOC"
-assert_eq "targets --json at protocol 143 prints the target ls document only" "$(CI_PROTOCOL=143 box machine targets --json)" "$(cat "$FX/target_ls.json")"
-assert_eq "targets at protocol 143 reads target ls, then box targets" "$(calls)" "ci target ls --json
+assert_eq "targets --json prints the target ls document only" "$(box machine targets --json)" "$(cat "$FX/target_ls.json")"
+assert_eq "targets reads target ls, then box targets" "$(calls)" "ci target ls --json
 ci box targets --json"
 
 reset
 fx shapes "$SHAPES_DOC"
 fx target_ls '{"ok":false,"error":{"code":"no_server","message":"cannot reach the server"}}' 3
-out="$(CI_PROTOCOL=143 box machine targets --json 2>&1)"
+out="$(box machine targets --json 2>&1)"
 assert_eq "targets exits with ci's code" "$?" "3"
 assert_contains "targets names the failing request's error" "$out" "dev machine targets: cannot reach the server"
 assert_not_contains "a succeeding document is not echoed" "$out" "default_shape"
@@ -294,24 +285,24 @@ reset
 fx create "$(doc "$(mkbox myproject-k3x running '["myproject"]' "$NEW_OFF" null)")"
 out="$(DEV_AGENT=dotfiles/runner/x inproj machine new)"
 assert_eq "create prints the summary" "$out" "Created myproject-k3x · $TARGET @ example-box · medium · $NEW_LEFT · dev connect myproject-k3x"
-assert_eq "create inside a project defaults --project to its basename" "$(calls)" "ci box create --by dotfiles/runner/x --json -- myproject"
+assert_eq "create inside a project defaults --project to its basename" "$(calls)" "ci box new --by dotfiles/runner/x --json -- myproject"
 reset
 fx create "$(doc "$KEPT")"
 out="$(inproj machine new --target windows-vm-dev --shape large --by agent:s1 --keep a b)"
-assert_eq "create with explicit projects skips the default" "$(calls)" "ci box create --target windows-vm-dev --shape large --by agent:s1 --keep --json -- a b"
+assert_eq "create with explicit projects skips the default" "$(calls)" "ci box new --target windows-vm-dev --shape large --by agent:s1 --keep --json -- a b"
 assert_contains "create shows kept and no projects" "$out" "Created scratch-a1b · $TARGET @ example-box · medium · kept · dev connect scratch-a1b"
 reset
 DEV_AGENT=dotfiles/runner/x box machine new >/dev/null 2>&1
-assert_eq "create outside a project passes no project" "$(calls)" "ci box create --by dotfiles/runner/x --json"
+assert_eq "create outside a project passes no project" "$(calls)" "ci box new --by dotfiles/runner/x --json"
 reset
 DEV_AGENT=dotfiles/runner/x box machine new --ttl 6 >/dev/null 2>&1
-assert_eq "create passes --ttl in bare hours at protocol 132" "$(calls)" "ci box create --by dotfiles/runner/x --ttl 6 --json"
+assert_eq "create passes --ttl in hours with an h" "$(calls)" "ci box new --by dotfiles/runner/x --ttl 6h --json"
 reset
 DEV_AGENT=dotfiles/runner/x box machine new --wait 30m >/dev/null 2>&1
-assert_eq "create passes --wait" "$(calls)" "ci box create --by dotfiles/runner/x --wait 30m --json"
+assert_eq "create passes --wait" "$(calls)" "ci box new --by dotfiles/runner/x --wait 30m --json"
 reset
 DEV_AGENT=dotfiles/runner/x box machine new --by agent:s2 >/dev/null 2>&1
-assert_eq "create passes --by over DEV_AGENT" "$(calls)" "ci box create --by agent:s2 --json"
+assert_eq "create passes --by over DEV_AGENT" "$(calls)" "ci box new --by agent:s2 --json"
 reset
 out="$(box machine new 2>&1 </dev/null)"
 assert_eq "create with no DEV_AGENT or terminal fails" "$?" "1"
@@ -363,7 +354,7 @@ DASH="$TMP/-dash"
 mkdir -p "$DASH/.git"
 fx create "$(doc "$KEPT")"
 out="$(cd "$DASH" && DEV_AGENT=dotfiles/runner/x PATH="$STUBS:$BASE_PATH" "$DEV" machine new 2>&1)"
-assert_eq "create skips a default project that starts with a dash" "$(calls)" "ci box create --by dotfiles/runner/x --json"
+assert_eq "create skips a default project that starts with a dash" "$(calls)" "ci box new --by dotfiles/runner/x --json"
 assert_contains "the skipped default is warned about" "$out" "Not using -dash as the default project"
 reset
 NOHOST="$(jq -c '.tailnet_name = null | .state = "creating" | .expires_at = null' <<<"$RUNNING")"
@@ -395,16 +386,13 @@ assert_eq "stop output" "$out" "stopped ci-abc, deleted in $(((STOP_OFF + 86399)
 reset
 fx resume "$(doc "$RUNNING")"
 out="$(box machine resume myproject-k3x --ttl 2)"
-assert_eq "resume argv" "$(calls)" "ci box resume myproject-k3x --ttl 2 --json"
+assert_eq "resume argv" "$(calls)" "ci box resume myproject-k3x --ttl 2h --json"
 assert_eq "resume output" "$out" "resumed myproject-k3x ($TARGET, medium, myproject), $RUN_LEFT, host myproject-k3x"
 
 reset
 fx extend "$(doc "$RUNNING")"
 box machine extend myproject-k3x --ttl 8 >/dev/null 2>&1
-assert_eq "extend --ttl argv" "$(calls)" "ci box extend myproject-k3x --ttl 8 --json"
-reset
-CI_PROTOCOL=134 box machine extend myproject-k3x --ttl 8 >/dev/null 2>&1
-assert_eq "extend --ttl argv at protocol 134" "$(calls)" "ci box extend myproject-k3x --ttl 8h --json"
+assert_eq "extend --ttl argv" "$(calls)" "ci box extend myproject-k3x --ttl 8h --json"
 reset
 box machine extend myproject-k3x --keep >/dev/null 2>&1
 assert_eq "extend --keep argv" "$(calls)" "ci box extend myproject-k3x --keep --json"
@@ -461,12 +449,12 @@ else
     assert_eq "ci is not called by a refused delete" "$(calls)" ""
 fi
 out="$(box machine rm ci-abc -y)"
-assert_eq "delete -y argv" "$(calls)" "ci box delete ci-abc --json"
+assert_eq "delete -y argv" "$(calls)" "ci box rm ci-abc --json"
 assert_eq "delete -y output" "$out" "Deleted ci-abc · archive /var/lib/devbox-archive/x.tar.gz"
 reset
 fx delete "$(doc "$(jq -c '.state = "deleted"' <<<"$STOPPED")")"
 out="$(box machine rm ci-abc -y --no-archive)"
-assert_eq "delete --no-archive argv" "$(calls)" "ci box delete ci-abc --no-archive --json"
+assert_eq "delete --no-archive argv" "$(calls)" "ci box rm ci-abc --no-archive --json"
 assert_eq "delete --no-archive output" "$out" "Deleted ci-abc · no archive"
 
 # --- the machine words of protocol 150 ---
@@ -559,7 +547,7 @@ RUN
         else
             assert_eq "answering y exits 0" "$rc" "0"
             assert_eq "answering y deletes" "$(calls)" "ci box ls --json
-ci box delete ci-abc --json"
+ci box rm ci-abc --json"
         fi
     done
     cat >"$TMP/delete150.sh" <<RUN
@@ -709,7 +697,7 @@ fx ls "$(lsdoc "$RUNNING")"
 fx create "$(doc "$(mkbox myproject-n3w running '["myproject"]' "$NEW_OFF" null)")"
 fx target_ls "$TARGETS_DOC"
 fx shapes "$SHAPES_DOC"
-out="$(CI_PROTOCOL=143 FAKE_TTY=1 FAKE_PICK="__new__ $TARGET medium" inproj connect)"
+out="$(FAKE_TTY=1 FAKE_PICK="__new__ $TARGET medium" inproj connect)"
 assert_eq "the new-box item runs the create pickers, creates for the project then attaches" "$(calls)" "ci box ls --json
 ci ssh config
 ci ssh ls --json
@@ -726,7 +714,7 @@ fx ls "$(lsdoc)"
 fx create "$(doc "$RUNNING")"
 fx target_ls "$TARGETS_DOC"
 fx shapes "$SHAPES_DOC"
-CI_PROTOCOL=143 FAKE_TTY=1 FAKE_PICK="__new__ $TARGET medium" inproj connect >/dev/null
+FAKE_TTY=1 FAKE_PICK="__new__ $TARGET medium" inproj connect >/dev/null
 assert_contains "inside a project with no boxes the picker still asks" "$(cat "$ITEMS")" "picker title=Connect to a box auto=false"
 reset
 fx ls "$(lsdoc "$RUNNING")"

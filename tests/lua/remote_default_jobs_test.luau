@@ -7,7 +7,7 @@ local fs = require("@dev/fs")
 local remote = require("@dev/remote")
 local support = require("./support")
 
-test("default_jobs lists nothing when the ci client gives no protocol", function()
+test("default_jobs lists nothing when the ci client fails every call", function()
     -- Put a ci on the path that fails every call
     local root = assert(fs.realpath(support.tempdir()))
     local bin = assert(fs.realpath(support.tempdir()))

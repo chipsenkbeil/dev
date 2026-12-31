@@ -664,7 +664,7 @@ if [ "$1" = -C ]; then
     shift 2
 fi
 case "$1 ${2:-}" in
-"--json --version") printf '{"protocol":132}\n' ;;
+"--json --version") printf '{"protocol":147}\n' ;;
 "run --list"*) printf '{"jobs":[{"name":"lint","targets":["%s"]},{"name":"test","targets":["%s"]},{"name":"widget-save","targets":["%s"]},{"name":"check","targets":["%s"]},{"name":"gadget","targets":["%s"]}]}\n' "$JOB_TARGET" "$JOB_TARGET" "$JOB_TARGET" "$JOB_TARGET" "$JOB_TARGET" ;;
 run*)
     printf 'ci -C %s' "$root" >>"$STUB_LOG"

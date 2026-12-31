@@ -133,11 +133,8 @@ end
 ---@param root the project root
 ---@return the job names in `ci` order, nil when `ci` cannot list them
 function M.default_jobs(root: string): { string }?
-    if not ciclient.reachable() then
-        return nil
-    end
     local out, code = dev_os.capture(
-        { "ci", "-C", root, "run", ciclient.run_list(), "--json" },
+        { "ci", "-C", root, "run", "--list", "--json" },
         { stderr = "null" }
     )
     local doc: unknown = code == 0 and json.decode(out)
@@ -161,9 +158,8 @@ end
 ---@param pipeline a pipeline under `.ci/`, else the default one
 ---@param hint text added to the error line of a failed listing
 function M.has_job(root: string, job: string, pipeline: string?, hint: string?): boolean
-    local list_word = ciclient.run_list()
     local errfile = fs.mktemp({ prefix = "dev-remote" })
-    local list = { "ci", "-C", root, "run", list_word }
+    local list = { "ci", "-C", root, "run", "--list" }
     if pipeline then
         list[#list + 1] = pipeline
     end
@@ -178,7 +174,7 @@ function M.has_job(root: string, job: string, pipeline: string?, hint: string?):
     if code ~= 0 or type(jobs) ~= "table" then
         detail = detail:gsub("%s+$", "")
         stderr:write(
-            `The command \`ci run {list_word}\` failed.`,
+            "The command `ci run --list` failed.",
             detail ~= "" and (" The error was: " .. detail .. ".") or "",
             hint and (" " .. hint) or "",
             "\n"

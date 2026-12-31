@@ -92,7 +92,7 @@ local COMMANDS = {
         "Install tools on which box?",
         "tools install run-a --json",
     },
-    { { "machine", "rm", "-y" }, "Delete which box?", "delete run-a --json" },
+    { { "machine", "rm", "-y" }, "Delete which box?", "rm run-a --json" },
 }
 
 for _, case in ipairs(COMMANDS) do
@@ -203,9 +203,9 @@ test("rm prints the final line with the archive", function()
     fs.remove(root, { recursive = true })
 end)
 
-test("dev picks every ci form by the client protocol for box rm", function()
+test("dev picks the one ci form for every client below protocol 150 for box rm", function()
     -- Delete a box through each client
-    for protocol, word in pairs({ ["132"] = "delete", ["134"] = "rm" }) do
+    for _, protocol in ipairs({ "147", "149" }) do
         local root = sandbox()
         local out, code = support.dev(
             root,
@@ -214,8 +214,8 @@ test("dev picks every ci form by the client protocol for box rm", function()
         )
         eq(code, 0, out)
 
-        -- Ask ci for the word that client knows
-        ok(read(root, "log"):find("box " .. word .. " run-a", 1, true), read(root, "log"))
+        -- Ask ci for rm, which the fake refuses as delete
+        eq(read(root, "log"), "box rm run-a --json\n")
         fs.remove(root, { recursive = true })
     end
 end)
@@ -275,21 +275,17 @@ end)
 test("connect runs the two create pickers when it makes a box", function()
     -- Offer one target and one shape
     local root = sandbox()
-    local TARGETS =
-        [[{"ok":true,"targets":[{"target":"linux-dev","os":"linux","machines":["example-box"],"image":"devbox","min_shape":null,"can_take_box_now":true,"reason":null}]}]]
+    local ROWS =
+        [[{"protocol":145,"commit":"0123456789ab","targets":[{"target":"linux-dev","aliases":[],"machine":"example-box","kind":"incus","arch":"x86_64","vm":true,"vm_pinned_only":false,"shapes":"medium*","image":"ok","reachable":null,"agent":"linux-x86_64 (nix, rev 0123456789ab)","attention":null,"drained":null,"held":null,"over_disk":null,"usable":true}]}]]
     local SHAPES =
         [[{"ok":true,"default_shape":"medium","shapes":[{"name":"medium","cpu":8,"memory_gib":16,"default":true,"targets":[{"target":"linux-dev","below_min":false,"machines":[{"machine":"example-box","fits":"start","reason":null,"warning":null}]}]}],"cap":{"running":1,"running_max":3,"memory_limits_gib":16,"memory_max_gib":32},"machines":[{"name":"example-box","running":1,"memory_limits_gib":16,"new_box_room_gib":8,"reachable":true}]}]]
-    assert(fs.write(root .. "/targets.json", TARGETS .. "\n"))
+    assert(fs.write(root .. "/target_ls.json", ROWS .. "\n"))
     assert(fs.write(root .. "/shapes.json", SHAPES .. "\n"))
     assert(fs.write(root .. "/create.json", ONE))
 
     -- Connect and pick a new box
     local project = root:match("([^/]+)/*$")
-    support.dev(
-        root,
-        { "connect", "--ssh" },
-        env(root, { FAKE_PICK = "__new__ linux-dev medium", CI_PROTOCOL = "134" })
-    )
+    support.dev(root, { "connect", "--ssh" }, env(root, { FAKE_PICK = "__new__ linux-dev medium" }))
 
     -- Create the box for the project with the picked target and shape
     local log = read(root, "log")

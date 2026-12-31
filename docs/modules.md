@@ -1285,7 +1285,7 @@ git had not recorded, the op log and the other workspaces.
   `luau-analyze` check first runs `ci project update` in the project root, which
   rewrites `.ci/types/ci.luau` and `.ci/types/.gitignore` and merges
   `.ci/.luaurc`, to make `require("@ci")` resolve. The command has no dry
-  run. With no ci on the PATH, or a ci client below protocol 146, the check
+  run. With no ci on the PATH, the check
   prints one line and leaves the `.ci` pipelines out of the analysis, and a
   repo with no `.luau` file under `.ci` never runs the command. A repo needs a
   dev that holds the module, so its `[dev] min_version` names the first release
@@ -1295,22 +1295,18 @@ git had not recorded, the op log and the other workspaces.
   two semantic versions through `@dev/semver`. `dev.cli` refuses a project
   whose `[dev] min_version` is newer (`dev help flags`).
 - `@dev/ciclient`: which command and flag forms the ci client speaks.
-  `new_forms` reads the client's protocol from `ci --json --version` once per
-  process and says whether it is `NEW_FORMS_PROTOCOL` (134) or above, and a
-  failed read ends the run with an error. `run_list` and `project_flag` pick
-  the word or flag, and `run_list` answers `ls` only from 134 up to
-  `RUN_LIST_PROTOCOL` (145). `project_update` says whether the client has
-  `ci project update`, from `PROJECT_UPDATE_PROTOCOL` (146) up, and
-  `reachable` says whether the protocol can be read without ending the run.
-  `local_tree` answers `--tree local` from `TREE_PROTOCOL` (150) up and
-  `--local` below it. `duration` and `ttl` give a time flag the unit
-  ci needs (`dev help boxes`). `split_targets` answers from the same read
-  whether the protocol is `SPLIT_TARGETS_PROTOCOL` (143) or above, which is
-  when `dev machine` reads the targets from `ci target ls`. `machine_words`
-  answers the same way for `MACHINE_PROTOCOL` (150), from which `dev machine`
-  calls `ci machine` and not `ci box`, `sizes` and not `targets`, `--size`
-  and not `--shape`, `move` and not `retag`, a lifetime word on `extend` and
-  `ci __complete machines` (`dev help boxes`).
+  `machine_words` reads the client's protocol from `ci --json --version` once
+  per process and says whether it is `MACHINE_PROTOCOL` (150) or above, and a
+  failed read ends the run with an error. From it, `dev machine` calls
+  `ci machine` and not `ci box`, `sizes` and not `targets`, `--size` and not
+  `--shape`, `move` and not `retag`, a lifetime word on `extend` and
+  `ci __complete machines` (`dev help boxes`). `reachable` says whether the
+  protocol can be read without ending the run. `local_tree` answers
+  `--tree local` from `TREE_PROTOCOL` (150) up and `--local` below it.
+  `duration` and `ttl` give a time flag the unit ci needs, with no protocol
+  read. `ssh_leaf` answers whether the client's protocol is `SSH_PROTOCOL` (150)
+  or above. Every other form is the one a client at the hub's floor speaks, so
+  dev picks nothing for it.
 - `@dev/host`: `kernel` and `arch`, the one place that reads the host's
   kernel and machine, and `Kernel`, the names `kernel` answers with
   (`DARWIN`, `LINUX` and `WINDOWS`). `DEV_HOST_KERNEL` and `DEV_HOST_ARCH`

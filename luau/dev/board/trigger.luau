@@ -1,7 +1,6 @@
 --!strict
 local check = require("@dev/board/check")
 local land = require("@dev/board/land")
-local ciclient = require("@dev/ciclient")
 local fs = require("@dev/fs")
 local json = require("@dev/json")
 local os = require("@dev/os")
@@ -123,7 +122,7 @@ end
 ---@return readable false when ci could not be reached or its output not read
 local function listed(root: string): ({ Pipeline }, boolean)
     local out, code = os.capture_timed(
-        { CI_COMMAND, "-C", root, "run", ciclient.run_list(), "--all", "--json" },
+        { CI_COMMAND, "-C", root, "run", "--list", "--all", "--json" },
         READ_SECONDS
     )
     if code ~= 0 then
@@ -438,7 +437,7 @@ local function runs_of(root: string, repo: string, pipeline: string): ({ Run }, 
         root,
         "ps",
         "-a",
-        ciclient.project_flag(),
+        "--project",
         repo,
         "--pipeline",
         pipeline,

@@ -29,7 +29,7 @@ local function sandbox(listing, shown)
         root .. "/bin/ci",
         table.concat({
             "#!/bin/sh",
-            'if [ "$*" = "--json --version" ]; then echo \'{"protocol":132}\'; exit 0; fi',
+            'if [ "$*" = "--json --version" ]; then echo \'{"protocol":147}\'; exit 0; fi',
             'printf "ci %s\\n" "$*" >>"' .. root .. '/calls"',
             'if [ "$2" = show ]; then cat "'
                 .. root

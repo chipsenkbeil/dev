@@ -14,7 +14,7 @@ local GERRIT = "ssh://c@g:29418/dotfiles"
 local STUB = table.concat({
     "#!/bin/sh",
     'dir=$(dirname "$0")',
-    '[ "$*" != "--json --version" ] || { echo \'{"protocol":132}\'; exit 0; }',
+    '[ "$*" != "--json --version" ] || { echo \'{"protocol":147}\'; exit 0; }',
     'echo "$*" >>"$dir/calls"',
     'case "$*" in',
     '*"ps -a"*) cat "$dir/all.json" ;;',
@@ -100,7 +100,7 @@ test("change_run_problem refuses a failed run and names the run and its failed j
     ok(problem:find("test:windows:1, test:linux-x86-rust:1", 1, true), problem)
     ok(problem:find("--ignore-change-run REASON", 1, true), problem)
     eq(seen, nil)
-    ok(calls(bin):find("ps -a --repo dotfiles -n 1000 --json", 1, true), calls(bin))
+    ok(calls(bin):find("ps -a --project dotfiles -n 1000 --json", 1, true), calls(bin))
 end)
 
 test("change_run_problem judges the newest run of the commit and no other commit's run", function()

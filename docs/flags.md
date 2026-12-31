@@ -37,7 +37,7 @@ also count after it.
 - `--job-timeout DURATION`: with `--remote`, add `--timeout DURATION` to the
   `ci run`, which bounds the run. A bare number such as `3600` goes to ci as
   seconds (`3600s`), and a duration with a unit such as `4h` goes as it is,
-  so ci at protocol 134 takes it. Alone, with no duration, or
+  so ci takes it. Alone, with no duration, or
   with a duration that starts with `-`, it is a usage error.
 - `-C DIR`: run as if dev started in `DIR`. dev enters `DIR` before
   any Luau runs, so the project root, the config and a `--remote` run all
@@ -295,8 +295,7 @@ Any other value is ``The `remote.default` setting must be "remote" or
 "local", not X.`` (exit 1).
 
 The default applies only to a command whose job `ci run --list --json` lists in
-the default pipeline (`ci run ls --json` on a client from protocol 134 up to
-144, which `dev help boxes` explains). It never applies to a command that
+the default pipeline. It never applies to a command that
 declares `remote: false` (see `# remote: false` above) or as root, which reads
 no config. A project with no `.ci/*.lua` or `.ci/*.luau` pipeline file has no
 job and ci is not asked, and a command the listing does not name runs here with

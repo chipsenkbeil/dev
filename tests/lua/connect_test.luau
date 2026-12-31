@@ -32,7 +32,7 @@ local function sandbox()
         root .. "/bin/ci",
         table.concat({
             "#!/bin/sh",
-            [[if [ "$*" = "--json --version" ]; then printf '{"protocol":%s}\n' "${CI_PROTOCOL:-132}"; exit 0; fi]],
+            [[if [ "$*" = "--json --version" ]; then printf '{"protocol":%s}\n' "${CI_PROTOCOL:-147}"; exit 0; fi]],
             'echo "ci $*" >> "' .. root .. '/calls"',
             'if [ "$1" = host ] && [ "$2" = ls ]; then',
             '  [ ! -f "' .. root .. '/host.ls.err" ] || cat "' .. root .. '/host.ls.err" >&2',

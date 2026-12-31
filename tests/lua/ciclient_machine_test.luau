@@ -25,11 +25,9 @@ test("a protocol 150 client speaks machine and an older client speaks box", func
     assert(os.run({ "chmod", "755", bin .. "/ci" }) == 0, "chmod failed")
     os.defaults.env = { PATH = bin .. ":" .. os.getenv("PATH") }
 
-    -- Ask for the machine words and the forms that came earlier, and count one read
+    -- Ask for the machine words and count one read
     eq(ciclient.MACHINE_PROTOCOL, 150)
     eq(ciclient.machine_words(), true)
-    eq(ciclient.new_forms(), true)
-    eq(ciclient.split_targets(), true)
     eq(fs.read(bin .. "/calls"), "--json --version\n")
     os.defaults.env = saved
 

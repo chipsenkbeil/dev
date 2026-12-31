@@ -350,11 +350,11 @@ local function sandbox(opts)
         root .. "/bin/ci",
         table.concat({
             "#!/bin/sh",
-            [[[ "$*" != "--json --version" ] || { echo "{\"protocol\":${CI_PROTOCOL:-132}}"; exit 0; }]],
+            [[[ "$*" != "--json --version" ] || { echo "{\"protocol\":${CI_PROTOCOL:-147}}"; exit 0; }]],
             'echo "$*" >>"$ROOT/ci_calls"',
             '[ ! -e "$ROOT/ci_down" ] || exit 1',
             'case "$*" in',
-            '*"run --list"*|*"run ls"*)',
+            '*"run --list"*)',
             '    if [ "$1" = -C ] && [ -d "$2/.ci" ]; then cat "$2"/.ci/*; exit 0; fi',
             [[    cat "$ROOT/ci_pipelines" 2>/dev/null || echo '{"name":"trunk","on":{"change":false,"nightly":true,"trunk":true}}']],
             "    exit 0",

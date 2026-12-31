@@ -707,7 +707,7 @@ end
 ---Create a box and print its summary.
 ---@param opts what to create
 function M.create(opts: CreateOpts): Box
-    local args = { if ciclient.new_forms() then "new" else "create" }
+    local args = { "new" }
     append_flag(args, "--target", opts.target)
     append_flag(args, if ciclient.machine_words() then "--size" else "--shape", opts.shape)
     append_flag(args, "--arch", opts.arch)
@@ -1363,13 +1363,21 @@ local function targets_of(rows: { TargetRow }, shapes: { Shape }): { Target }
     return targets
 end
 
----Read the box targets from a client at `SPLIT_TARGETS_PROTOCOL` or above.
+---Read what a box can run.
+---
+---The targets come from `ci target ls --json`, one row for each machine that offers each target,
+---and the sizes from the one document of the box group's sizes command. Dev builds each target
+---from its rows and the sizes. A failure ends the run with ci's code, after each failing request's
+---error message goes to standard error.
 ---@param sub the subcommand's name, for the messages
----@param target the target the shapes are limited to, by name or alias
+---@param opts the target the shapes are limited to, by name or alias
 ---@return the targets document, built from the rows
 ---@return the decoded shapes document
 ---@return both outputs, the rows' first
-local function split_targets(sub: string, target: string?): (TargetsDoc, ShapesDoc, string)
+function M.ci_targets(sub: string, opts: TargetsOpts?): (TargetsDoc, ShapesDoc, string)
+    -- Limit the shapes to the named target when there is one
+    local target = opts and opts.target
+
     -- Read the rows of every target
     local listed, listed_raw = ci_docs(sub, { "ci", "target", "ls", "--json" })
     local rows = field(listed[1], "targets")
@@ -1406,53 +1414,6 @@ local function split_targets(sub: string, target: string?): (TargetsDoc, ShapesD
     return { ok = true, targets = targets_of(kept, shapes.shapes or {}) },
         shapes,
         listed_raw .. shapes_raw
-end
-
----Run `ci box targets --json` on a client from protocol 134 up to the one before
----`SPLIT_TARGETS_PROTOCOL`, which prints the targets document and then the shapes document, one per
----line.
----@param sub the subcommand's name, for the messages
----@param target the target the shapes document is limited to
----@return the decoded targets document
----@return the decoded shapes document
----@return ci's output exactly as it printed it
-local function paired_targets(sub: string, target: string?): (TargetsDoc, ShapesDoc, string)
-    local TARGETS_DOCS = 2
-    local argv = { "ci", "box", "targets" }
-    if target then
-        argv[#argv + 1] = "--target"
-        argv[#argv + 1] = target
-    end
-    argv[#argv + 1] = "--json"
-    local docs, raw = ci_docs(sub, argv)
-    for i = 1, TARGETS_DOCS do
-        if field(docs[i], "ok") ~= true then
-            command.die("The command `ci box targets` printed no ok document.")
-        end
-    end
-
-    -- ci answered ok for both lines, which only a table can say, and each keeps its shape
-    return docs[1] :: TargetsDoc, docs[2] :: ShapesDoc, raw
-end
-
----Read what a box can run.
----
----A client at `SPLIT_TARGETS_PROTOCOL` or above gives the targets in `ci target ls --json`, one row
----for each machine that offers each target, and the shapes in `ci box targets --json`. Dev builds
----each target from its rows and the shapes. An older client prints both documents from
----`ci box targets --json`. A failure ends the run with ci's code, after each failing request's
----error message goes to standard error.
----@param sub the subcommand's name, for the messages
----@param opts the target the shapes document is limited to
----@return the decoded targets document
----@return the decoded shapes document
----@return ci's output exactly as it printed it
-function M.ci_targets(sub: string, opts: TargetsOpts?): (TargetsDoc, ShapesDoc, string)
-    local target = opts and opts.target
-    if ciclient.split_targets() then
-        return split_targets(sub, target)
-    end
-    return paired_targets(sub, target)
 end
 
 ---Sum up whether a target can take a box now, later or never.
@@ -1987,7 +1948,7 @@ function M.delete(opts: Flags, args: Words, ctx: command.Ctx): number
         end
     end
     M.need_ci()
-    local ci_args = { if ciclient.new_forms() then "rm" else "delete", name }
+    local ci_args = { "rm", name }
     append_flag(ci_args, "--no-archive", parsed.no_archive)
     ci_args[#ci_args + 1] = "--json"
     local deleted = M.one("rm", ci_args, { label = "Deleting " .. name })
