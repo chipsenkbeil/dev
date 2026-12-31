@@ -5,12 +5,13 @@ local command = require("@dev/command")
 local floor = require("@lib/devrepo/floor")
 local fs = require("@dev/fs")
 local lintset = require("@dev/lintset")
+local loaded, markdown = pcall(require, "@dev/lintset/markdown")
 local os = require("@dev/os")
 
 type Lint = lintset.Lint
 type Ctx = lintset.LintProjectCtx
 
-local DOC_COLUMNS = 80
+local DOC_COLUMNS = checks.DOC_COLUMNS
 local MODULE_LINES = 4000
 local FLOOR = "floor types"
 
@@ -72,22 +73,17 @@ local function check_bats(lint: Lint, root: string)
     end
 end
 
-local function synced_files(root: string): { [string]: boolean }
-    local synced = {}
-    for _, base in ipairs(checks.find(root, { ".dev/sync-base" }, { "*.base" })) do
-        synced[base:gsub("^%.dev/sync%-base/", ""):gsub("%.base$", "")] = true
-    end
-    return synced
-end
-
 local function check_docs(lint: Lint, root: string)
     lint:step("doc width")
-    local synced = synced_files(root)
+    if not loaded then
+        command.say("  Skipped the doc width check. This dev has no `@dev/lintset/markdown`.")
+        return
+    end
     for _, file in ipairs(checks.doc_files(root)) do
-        if synced[file] then
+        if markdown.skipped(root, file) then
             continue
         end
-        for _, number in ipairs(checks.long_lines(read(root, file), DOC_COLUMNS)) do
+        for _, number in ipairs(markdown.long_lines(read(root, file), DOC_COLUMNS)) do
             lint:fail(
                 "doc width",
                 `{file}:{number}: line wider than {DOC_COLUMNS} columns, wrap it`

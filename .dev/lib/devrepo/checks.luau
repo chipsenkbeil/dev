@@ -5,6 +5,9 @@ local glob = require("@dev/glob")
 
 local M = {}
 
+---The widest a prose line of a doc may be, which the width check enforces and the reflow fills to.
+M.DOC_COLUMNS = 80
+
 ---The directories whose Luau files the lint and format commands cover.
 local LUA_ROOTS = {
     "luau/dev",
@@ -122,28 +125,6 @@ end
 ---@return relative paths in byte order
 function M.doc_files(root)
     return M.find(root, { "docs", ".dev/help" }, { "*.md" })
-end
-
----Find the prose lines wider than a limit.
----
----Fenced code, table rows and lines that hold a URL are skipped.
----@param text contents of a Markdown file
----@param limit the widest a prose line may be, in columns
----@return line numbers of the findings
-function M.long_lines(text, limit)
-    local found = {}
-    local fenced = false
-    for number, line in ipairs(lines_of(text)) do
-        if line:match("^%s*```") then
-            fenced = not fenced
-        elseif not fenced and not line:match("^%s*|") and not line:find("://", 1, true) then
-            local _, continuations = line:gsub("[\128-\191]", "")
-            if #line - continuations > limit then
-                found[#found + 1] = number
-            end
-        end
-    end
-    return found
 end
 
 ---Find the lines that are a whole `[[ ... ]]` test, which never fails a test under bash 3.2.

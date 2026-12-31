@@ -103,7 +103,9 @@ The `lint` job of ci passes the words of the run to `dev lint`, each quoted, so
 
 - shellcheck, shfmt and the comment-spacing check over the bash roots
 - the bare-assertion check over the bats files
-- the line-width check over `docs` and `.dev/help`
+- the line-width check over `docs` and `.dev/help`, which calls
+  `long_lines` of `luau/dev/lintset/markdown.luau`, the function that
+  `dev fmt` reflows by
 - stylua and luau-analyze over the Luau files outside `.dev` and `.ci`, with
   the repo's `stylua.toml`, which sets the syntax to Luau
 - the floor types check: the `.dev` files that run under a dev not built from
@@ -130,8 +132,26 @@ the box or the laptop, with no ci run, and `dev --remote fmt` exits 2. It
 needs nightly rustfmt and stylua on PATH. The set runs cargo fmt on the
 dated nightly in `.dev/rust-nightly`, which ci's format checks read too, and
 stylua over `.dev` and `.ci`, then appends the period to each Luau doc summary
-that lacks one, which `dev lint` requires. Then `.dev/project/fmt.luau` runs
-stylua over the rest of the Luau files with the same config.
+that lacks one, which `dev lint` requires. Then `.dev/project/fmt.luau` refills
+the Markdown paragraphs that the doc width check fails and runs stylua over the
+rest of the Luau files with the same config.
+
+The reflow reads the same files the width check does: `docs` and `.dev/help`,
+less the docs that `dev sync` writes and `docs/commands`. It refills only a
+paragraph that holds a line `long_lines` reports, so a file that fits stays
+byte for byte. It fills with `text.wrap` to 80 columns, takes a code span and a
+link as one word, and leaves a line long when it holds only one such word. A
+word that would open another block at the start of a line, such as `-`, `1.` or
+`#`, stays on the line of the word before it. A list item keeps its marker and
+hangs its lines under its text: two columns for a dash item and the marker's
+width for a numbered one. A nested item hangs at its own indent, and a block
+quote repeats its `> ` prefix on every line, a lazy continuation line included.
+It never touches fenced and indented code, tables, headings, link reference
+definitions, HTML blocks, a setext heading or a line that ends in a hard break,
+and it refills around that line. A second run changes nothing. Under a dev
+that has no `@dev/lintset/markdown` the reflow and the doc width check each
+print a skip line and do nothing, to keep `dev fmt` and `dev lint` loading
+before a release carries the module.
 
 Two stylua releases can lay out the same file differently, so
 `.dev/stylua-version` pins one, as the version and the sha256 of the Linux
