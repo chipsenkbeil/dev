@@ -6,7 +6,8 @@ usage
 
 flags
   --name <string>  The project's name
-  --dry-run        Print what would be created
+  --dry-run        Print each file's line and write nothing
+  --force          Overwrite the files init owns, never a shared file or the version control
 
 Global flags:
   -v                      print each command before it runs, and debug log lines

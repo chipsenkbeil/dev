@@ -95,6 +95,73 @@ function M.write_section(root: string, name: string): (true?, string?)
     return true, nil
 end
 
+local function without_comment(line: string): string
+    local bare = line:gsub("%s*#.*$", "")
+    return (bare:gsub("%s+$", ""))
+end
+
+local function is_header(line: string): boolean
+    return without_comment(line):find("^%s*%[.*%]$") ~= nil
+end
+
+local function is_board_header(line: string): boolean
+    return without_comment(line):find("^%s*%[%s*board%s*%]$") ~= nil
+end
+
+local function is_owned_key(line: string): boolean
+    return line:find("^%s*backend%s*=") ~= nil or line:find("^%s*name%s*=") ~= nil
+end
+
+---Rewrite the `backend` and `name` keys of the `[board]` table in the project's config, keeping
+---every other key, every `[board.*]` subtable and every other table.
+---@param root the project root
+---@param name the board's name
+---@param dry whether nothing may be written
+---@return whether the keys were written, or would be on a dry run, nil when they were not
+---@return why they were not written
+function M.rewrite_section(root: string, name: string, dry: boolean): (true?, string?)
+    -- Read the config as it is
+    local path = root .. "/.dev/config.toml"
+    local existing = fs.read(path) or ""
+
+    -- Replace the two keys inside the table, and copy every other line as it is
+    local lines: { string } = {}
+    local found = false
+    local inside = false
+    for line in (existing .. "\n"):gmatch("([^\n]*)\n") do
+        if is_board_header(line) and not found then
+            found = true
+            inside = true
+            lines[#lines + 1] = line
+            lines[#lines + 1] = 'backend = "pomb"'
+            lines[#lines + 1] = "name = " .. string.format("%q", name)
+        elseif inside and is_header(line) then
+            inside = false
+            lines[#lines + 1] = line
+        elseif not (inside and is_owned_key(line)) then
+            lines[#lines + 1] = line
+        end
+    end
+    if not found then
+        return nil, "the file has no plain [board] table header"
+    end
+
+    -- Write the file only when it still parses with the new name
+    local text = table.concat(lines, "\n")
+    local tree = toml.parse(text)
+    local board = type(tree) == "table" and tree.board
+    if type(board) ~= "table" or board.name ~= name then
+        return nil, "the file would not parse with the new [board] table"
+    end
+    if not dry then
+        local ok, message = fs.write(path, text)
+        if not ok then
+            return nil, tostring(message)
+        end
+    end
+    return true, nil
+end
+
 ---Name this machine.
 ---@return the short hostname
 function M.host(): string

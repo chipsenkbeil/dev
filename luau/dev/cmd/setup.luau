@@ -29,29 +29,31 @@ type Run = {
     root: string,
     ---whether nothing may be written
     dry: boolean,
+    ---whether a file the command owns is overwritten
+    force: boolean,
     ---the project's name
     name: string,
     ---the command that adds a remote, `jj git remote add` or `git remote add`
     hint: string,
-    ---what was created, or would be
-    created: { string },
-    ---what was already there
-    skipped: { string },
     ---what is left for the owner
     human: { string },
 }
 
----What `write_luaurc`, `write_luarc` or `write_jobs` did to the file.
-export type Outcome = "created" | "skipped" | "left"
+---What `write_luaurc`, `write_luarc` or `write_jobs` did to the file. A file that was missing is
+---`created`, one that held other content and was changed is `refreshed`, and one that was not
+---changed is `kept` or `left`, with the reason in the second result.
+export type Outcome = "created" | "kept" | "refreshed" | "left"
 
-local function created(run: Run, item: string)
-    run.created[#run.created + 1] = item
-    command.say((run.dry and "would create: " or "created: ") .. item)
+local function created(item: string)
+    command.say("created: " .. item)
 end
 
-local function skipped(run: Run, item: string)
-    run.skipped[#run.skipped + 1] = item
-    command.say("skipped: " .. item)
+local function refreshed(item: string)
+    command.say("refreshed: " .. item)
+end
+
+local function kept(item: string, reason: string)
+    command.say(`kept: {item} ({reason})`)
 end
 
 local function leave(run: Run, item: string)
@@ -79,18 +81,18 @@ local function init_vcs(run: Run)
     local root = run.root
     if vcs.backend(root) == vcs.JJ then
         run.hint = "jj git remote add"
-        skipped(run, ".jj exists")
+        kept(".jj", "exists")
     elseif fs.is_file(root .. "/.git") then
         run.hint = "git remote add"
-        skipped(run, ".jj: this is a git worktree, colocate jj in the main checkout")
+        kept(".jj", "this is a git worktree, colocate jj in the main checkout")
     else
         if fs.exists(root .. "/.git") then
-            skipped(run, ".git exists")
+            kept(".git", "exists")
         else
             if not run.dry then
                 run_or_exit(run, { "git", "-C", root, "init", "-q" })
             end
-            created(run, ".git (git init)")
+            created(".git")
         end
         if os.which("jj") then
             run.hint = "jj git remote add"
@@ -101,10 +103,10 @@ local function init_vcs(run: Run)
                     { cwd = root, stdout = "null", stderr = "null" }
                 )
             end
-            created(run, ".jj (jj git init --colocate)")
+            created(".jj")
         else
             run.hint = "git remote add"
-            skipped(run, ".jj (jj not installed, git only)")
+            kept(".jj", "jj not installed, git only")
         end
     end
 end
@@ -113,18 +115,19 @@ end
 ---`.luaurc`, keeping every key already there.
 ---
 ---An existing file is read as plain JSON and written back as compact JSON. A file that holds
----comments is left as it is, and so is an alias the file already sets.
+---comments is left as it is, and so is a file that sets one of the two aliases to another value.
 ---@param root the project root
 ---@param dry whether nothing may be written
----@return one of `created`, `skipped` or `left`
----@return the reason a file was left, or the failure of the write, nil when it was not left
+---@return one of `created`, `kept`, `refreshed` or `left`
+---@return the reason a file was kept or left, or the failure of the write, nil otherwise
 function M.write_luaurc(root: string, dry: boolean): (Outcome, string?)
     local path = root .. "/.luaurc"
+    local existed = fs.exists(path)
     local doc: { [string]: unknown } = {}
     local aliases: { [string]: unknown } = {}
-    if fs.exists(path) then
+    if existed then
         local decoded: unknown = json.decode(fs.read(path) or "")
-        local left = ".luaurc is not plain JSON with an aliases object"
+        local left = "it is not plain JSON with an aliases object, or it holds comments"
         if type(decoded) ~= "table" then
             return "left", left
         end
@@ -142,17 +145,23 @@ function M.write_luaurc(root: string, dry: boolean): (Outcome, string?)
     end
     doc.aliases = aliases
 
-    -- Add each alias the file does not set
+    -- Leave the file when an alias is set to another value, and add each alias it does not set
     local added = false
-    local wanted: { [string]: string } = { lib = LIB_FOLDER, dev = luautypes.ALIAS }
-    for alias, folder in pairs(wanted) do
-        if aliases[alias] == nil then
-            aliases[alias] = folder
+    local wanted: { { string } } = { { "lib", LIB_FOLDER }, { "dev", luautypes.ALIAS } }
+    for _, pair in wanted do
+        local current = aliases[pair[1]]
+        if current ~= nil and current ~= pair[2] then
+            return "left", `the alias {pair[1]} is set to {tostring(current)}`
+        end
+    end
+    for _, pair in wanted do
+        if aliases[pair[1]] == nil then
+            aliases[pair[1]] = pair[2]
             added = true
         end
     end
     if not added then
-        return "skipped", nil
+        return "kept", "aliases lib and dev exist"
     end
     if not dry then
         local ok, message = fs.write(path, assert(json.encode(doc)) .. "\n")
@@ -160,28 +169,21 @@ function M.write_luaurc(root: string, dry: boolean): (Outcome, string?)
             return "left", tostring(message)
         end
     end
-    return "created", nil
+    return if existed then "refreshed" else "created", nil
 end
 
 local function init_luaurc(run: Run)
     local outcome, message = M.write_luaurc(run.root, run.dry)
     if outcome == "created" then
-        created(
-            run,
-            ".luaurc (aliases lib = " .. LIB_FOLDER .. ", dev = " .. luautypes.ALIAS .. ")"
-        )
-    elseif outcome == "skipped" then
-        skipped(run, ".luaurc aliases lib and dev exist")
+        created(".luaurc")
+    elseif outcome == "refreshed" then
+        refreshed(".luaurc")
     else
-        leave(
-            run,
-            "add the aliases lib = "
-                .. LIB_FOLDER
-                .. " and dev = "
-                .. luautypes.ALIAS
-                .. " to .luaurc, since "
-                .. tostring(message)
-        )
+        kept(".luaurc", tostring(message))
+        if outcome == "left" then
+            local aliases = `lib = {LIB_FOLDER} and dev = {luautypes.ALIAS}`
+            leave(run, `set the aliases {aliases} in .luaurc, since {tostring(message)}`)
+        end
     end
 end
 
@@ -193,17 +195,18 @@ end
 ---is, and so is an entry the list already holds, with or without a leading `./`.
 ---@param root the project root
 ---@param dry whether nothing may be written
----@return one of `created`, `skipped` or `left`
----@return the reason a file was left, or the failure of the write, nil when it was not left
+---@return one of `created`, `kept`, `refreshed` or `left`
+---@return the reason a file was kept or left, or the failure of the write, nil otherwise
 function M.write_luarc(root: string, dry: boolean): (Outcome, string?)
     -- Start from empty defaults, then read what an existing file holds
     local path = root .. "/.luarc.json"
+    local existed = fs.exists(path)
     local doc: { [string]: unknown } = {}
     local workspace: { [string]: unknown } = {}
     local library: { unknown } = {}
-    if fs.exists(path) then
+    if existed then
         local decoded: unknown = json.decode(fs.read(path) or "")
-        local left = ".luarc.json is not plain JSON with a workspace.library list"
+        local left = "it is not plain JSON with a workspace.library list, or it holds comments"
         if not json.is_object(decoded) then
             return "left", left
         end
@@ -245,7 +248,7 @@ function M.write_luarc(root: string, dry: boolean): (Outcome, string?)
         end
     end
     if not added then
-        return "skipped", nil
+        return "kept", `workspace.library holds {table.concat(LUARC_LIBRARY, " and ")}`
     end
 
     -- Write the merged file
@@ -255,37 +258,44 @@ function M.write_luarc(root: string, dry: boolean): (Outcome, string?)
             return "left", tostring(message)
         end
     end
-    return "created", nil
+    return if existed then "refreshed" else "created", nil
 end
 
 local function init_luarc(run: Run)
     local outcome, message = M.write_luarc(run.root, run.dry)
-    local folders = table.concat(LUARC_LIBRARY, " and ")
     if outcome == "created" then
-        created(run, `.luarc.json (workspace.library {folders})`)
-    elseif outcome == "skipped" then
-        skipped(run, `.luarc.json workspace.library holds {folders}`)
+        created(".luarc.json")
+    elseif outcome == "refreshed" then
+        refreshed(".luarc.json")
     else
-        leave(run, `add {folders} to workspace.library in .luarc.json, since {message}`)
+        kept(".luarc.json", tostring(message))
+        if outcome == "left" then
+            local folders = table.concat(LUARC_LIBRARY, " and ")
+            leave(run, `add {folders} to workspace.library in .luarc.json, since {message}`)
+        end
     end
 end
 
----Write the project's default pipeline to `.ci/jobs.lua`, and keep a file that is already there.
+---Write the project's default pipeline to `.ci/jobs.lua`. A file that is already there is kept,
+---and rewritten only when `force` is set.
 ---@param root the project root
 ---@param dry whether nothing may be written
 ---@param rust whether the project is a Rust one
 ---@param target the ci target the jobs run on, the placeholder when nil
----@return one of `created`, `skipped` or `left`
----@return the failure of the write, nil when it was not left
+---@param force whether a file that is already there is overwritten
+---@return one of `created`, `kept`, `refreshed` or `left`
+---@return the reason the file was kept, or the failure of the write, nil otherwise
 function M.write_jobs(
     root: string,
     dry: boolean,
     rust: boolean,
-    target: string?
+    target: string?,
+    force: boolean
 ): (Outcome, string?)
     local path = root .. "/.ci/jobs.lua"
-    if fs.exists(path) then
-        return "skipped", nil
+    local existed = fs.exists(path)
+    if existed and not force then
+        return "kept", "exists"
     end
     if not dry then
         local made, made_message = fs.mkdir(root .. "/.ci", { parents = true })
@@ -297,24 +307,40 @@ function M.write_jobs(
             return "left", tostring(message)
         end
     end
-    return "created", nil
+    return if existed then "refreshed" else "created", nil
 end
 
 local function init_jobs(run: Run)
     local rust = project.detect_type(run.root) == project.Kind.RUST
-    local outcome, message = M.write_jobs(run.root, run.dry, rust, pipelines.target(rust))
+    local outcome, message =
+        M.write_jobs(run.root, run.dry, rust, pipelines.target(rust), run.force)
     if outcome == "created" then
-        created(run, ".ci/jobs.lua")
-    elseif outcome == "skipped" then
-        skipped(run, ".ci/jobs.lua exists")
+        created(".ci/jobs.lua")
+    elseif outcome == "refreshed" then
+        refreshed(".ci/jobs.lua")
     else
-        leave(run, `write .ci/jobs.lua, since {tostring(message)}`)
+        kept(".ci/jobs.lua", tostring(message))
+        if outcome == "left" then
+            leave(run, `write .ci/jobs.lua, since {tostring(message)}`)
+        end
     end
 end
 
+local function refresh_board_section(run: Run)
+    local item = ".dev/config.toml [board]"
+    local wrote, message = setup.rewrite_section(run.root, run.name, run.dry)
+    if not wrote then
+        kept(item, tostring(message))
+        leave(run, `rewrite the [board] table of .dev/config.toml by hand, since {message}`)
+        return
+    end
+    refreshed(item)
+end
+
 local function init_board_section(run: Run)
-    if setup.has_section(run.root) then
-        skipped(run, ".dev/config.toml [board] exists")
+    local exists = setup.has_section(run.root)
+    if exists and not run.force then
+        kept(".dev/config.toml [board]", "exists")
         return
     end
     if not setup.valid_name(run.name) then
@@ -323,6 +349,10 @@ local function init_board_section(run: Run)
             `{run.name} is not a board name, so init wrote no [board] section. `
                 .. "Add one to .dev/config.toml with a name of 1 to 100 characters."
         )
+        return
+    end
+    if exists then
+        refresh_board_section(run)
         return
     end
     if not run.dry then
@@ -334,7 +364,7 @@ local function init_board_section(run: Run)
             command.die("Cannot write .dev/config.toml. " .. text.sentence(tostring(message)))
         end
     end
-    created(run, ".dev/config.toml [board]")
+    created(".dev/config.toml [board]")
 end
 
 local function remote_names(run: Run): { string }
@@ -351,7 +381,7 @@ end
 local function init_remotes(run: Run)
     local remotes = remote_names(run)
     if has(remotes, "origin") then
-        skipped(run, "remote origin exists")
+        command.say("remote origin exists")
     else
         local configured = config.user("github.owner")
         local owner = "OWNER"
@@ -419,17 +449,12 @@ local function init_board_hint(run: Run)
 end
 
 local function summarize(run: Run)
-    command.say("\nSummary" .. (run.dry and " (dry run, nothing written)" or ""))
-    local sections: { { label: string, items: { string } } } = {
-        { label = "Created:", items = run.created },
-        { label = "Skipped:", items = run.skipped },
-    }
-    if #run.human > 0 then
-        sections[#sections + 1] = { label = "Left for you:", items = run.human }
+    if run.dry then
+        command.say("\nDry run, nothing written.")
     end
-    for _, section in ipairs(sections) do
-        command.say(section.label)
-        for _, item in ipairs(section.items) do
+    if #run.human > 0 then
+        command.say("\nLeft for you:")
+        for _, item in ipairs(run.human) do
             command.say("  " .. item)
         end
     end
@@ -437,8 +462,10 @@ end
 
 ---Seed a project with version control, remotes and a board hint.
 ---
----It takes `--name` and `--dry-run`. Anything already in the project is
----skipped, and a dry run prints `would create:` lines and writes nothing.
+---It takes `--name`, `--dry-run` and `--force`. It prints one `created:`, `kept:` or `refreshed:`
+---line for each file. A file it owns is kept when it exists and rewritten with `--force`, and a
+---shared file is merged or left as it is, whatever `--force` says. A dry run prints the same
+---lines and writes nothing.
 ---@param opts the flags
 ---@param ctx the command's context
 ---@return 0
@@ -450,9 +477,8 @@ function M.run(opts: command.Opts, ctx: command.Ctx): number
         root = root,
         dry = opts.dry_run == true,
         name = if name and name ~= "" then name else fs.basename(root),
+        force = opts.force == true,
         hint = "git remote add",
-        created = {},
-        skipped = {},
         human = {},
     }
     command.say("init " .. run.name .. ": dry run " .. (run.dry and "1" or "0"))

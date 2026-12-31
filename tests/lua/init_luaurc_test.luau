@@ -42,7 +42,7 @@ test("init merges the lib and dev aliases into an existing .luaurc", function()
     assert(fs.write(root .. "/.luaurc", '{ "globals": ["arg"], "aliases": { "other": "x" } }\n'))
 
     -- Write the file
-    eq(setup.write_luaurc(root, false), "created")
+    eq(setup.write_luaurc(root, false), "refreshed")
 
     -- Keep what was there and add the two aliases
     local doc = json.decode(assert(fs.read(root .. "/.luaurc")))
@@ -53,35 +53,46 @@ test("init merges the lib and dev aliases into an existing .luaurc", function()
     fs.remove(root, { recursive = true })
 end)
 
-test("init keeps a lib alias a project already set and adds dev", function()
-    -- Start from a file that sets the lib alias
+test("init adds the dev alias beside a lib alias that already has the right value", function()
+    -- Start from a file that sets the lib alias to the value init writes
     local root = support.tempdir()
-    assert(fs.write(root .. "/.luaurc", '{ "aliases": { "lib": "src" } }\n'))
+    assert(fs.write(root .. "/.luaurc", '{ "aliases": { "lib": "./.dev/lib" } }\n'))
 
     -- Write the file
-    eq(setup.write_luaurc(root, false), "created")
+    eq(setup.write_luaurc(root, false), "refreshed")
 
-    -- Keep the lib alias as it was
-    eq(aliases_of(root), { lib = "src", dev = "./.dev/types" })
+    -- Keep the lib alias and add dev
+    eq(aliases_of(root), { lib = "./.dev/lib", dev = "./.dev/types" })
 
     -- Remove the directory
     fs.remove(root, { recursive = true })
 end)
 
-test("init keeps a lib alias of .dev/lib a project already set", function()
-    -- Start from a file that sets the lib alias without the leading ./
-    local root = support.tempdir()
-    assert(fs.write(root .. "/.luaurc", '{ "aliases": { "lib": ".dev/lib" } }\n'))
+---The `.luaurc` files init leaves as they are, with the alias each one clashes on.
+local CLASH = {
+    { case = "lib", alias = "lib", text = '{ "aliases": { "lib": "src" } }\n' },
+    { case = "lib without ./", alias = "lib", text = '{ "aliases": { "lib": ".dev/lib" } }\n' },
+    { case = "dev", alias = "dev", text = '{ "aliases": { "dev": "types" } }\n' },
+}
 
-    -- Write the file
-    eq(setup.write_luaurc(root, false), "created")
+for _, clash in CLASH do
+    test(`init leaves a .luaurc whose {clash.case} alias is another value and names it`, function()
+        -- Start from the file
+        local root = support.tempdir()
+        assert(fs.write(root .. "/.luaurc", clash.text))
 
-    -- Keep the lib alias as it was
-    eq(aliases_of(root), { lib = ".dev/lib", dev = "./.dev/types" })
+        -- Write the file and leave it
+        local outcome, message = setup.write_luaurc(root, false)
+        eq(outcome, "left")
+        ok(message:find(`the alias {clash.alias} is set to`, 1, true), message)
 
-    -- Remove the directory
-    fs.remove(root, { recursive = true })
-end)
+        -- Add no alias and keep the file as it was
+        eq(assert(fs.read(root .. "/.luaurc")), clash.text)
+
+        -- Remove the directory
+        fs.remove(root, { recursive = true })
+    end)
+end
 
 if os.which("luau-analyze") then
     test("a strict file requiring @lib/x type-checks clean under the init .luaurc", function()
@@ -111,14 +122,14 @@ if os.which("luau-analyze") then
     end)
 end
 
-test("init skips a .luaurc that sets both aliases", function()
+test("init keeps a .luaurc that sets both aliases to the values it writes", function()
     -- Start from a file that sets both aliases
     local root = support.tempdir()
-    local text = '{ "aliases": { "lib": "src", "dev": "types" } }\n'
+    local text = '{ "aliases": { "lib": "./.dev/lib", "dev": "./.dev/types" } }\n'
     assert(fs.write(root .. "/.luaurc", text))
 
-    -- Write the file and skip it
-    eq(setup.write_luaurc(root, false), "skipped")
+    -- Write the file and keep it
+    eq(setup.write_luaurc(root, false), "kept")
 
     -- Leave the file as it was
     eq(assert(fs.read(root .. "/.luaurc")), text)
@@ -136,7 +147,7 @@ test("init leaves a .luaurc it cannot read as plain JSON", function()
     -- Write the file and leave it
     local outcome, message = setup.write_luaurc(root, false)
     eq(outcome, "left")
-    ok(message:find("plain JSON", 1, true), message)
+    ok(message:find("holds comments", 1, true), message)
 
     -- Leave the file as it was
     eq(assert(fs.read(root .. "/.luaurc")), text)

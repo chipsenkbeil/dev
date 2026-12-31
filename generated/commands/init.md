@@ -11,4 +11,5 @@ dev init [flags]
 **Flags**
 
 - `--name <string>`: The project's name
-- `--dry-run`: Print what would be created
+- `--dry-run`: Print each file's line and write nothing
+- `--force`: Overwrite the files init owns, never a shared file or the version control

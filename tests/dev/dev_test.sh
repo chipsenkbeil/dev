@@ -398,7 +398,7 @@ if ! PATH=/usr/bin:/bin command -v jj >/dev/null 2>&1; then
     git -C "$nojj" init -q
     out="$(cd "$nojj" && env HOME="$nojj" PATH=/usr/bin:/bin "$DEV" builtin:init 2>&1)"
     assert_eq "init without jj exits 0" "$?" "0"
-    assert_contains "init without jj skips jj and says why" "$out" "skipped: .jj (jj not installed, git only)"
+    assert_contains "init without jj keeps jj out and says why" "$out" "kept: .jj (jj not installed, git only)"
     assert_contains "init without jj prints the git remote command" "$out" "run: git remote add origin git@github.com:OWNER/nojj.git"
     assert_eq "init without jj creates no .jj" "$([ -e "$nojj/.jj" ] || echo absent)" "absent"
 else

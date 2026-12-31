@@ -45,8 +45,8 @@ test("init skips a second write and leaves the file byte-identical", function()
     eq(setup.write_luarc(root, false), "created")
     local text = assert(fs.read(root .. "/.luarc.json"))
 
-    -- Write it again and skip it
-    eq(setup.write_luarc(root, false), "skipped")
+    -- Write it again and keep it
+    eq(setup.write_luarc(root, false), "kept")
     eq(assert(fs.read(root .. "/.luarc.json")), text)
 
     -- Remove the directory
@@ -64,7 +64,7 @@ test("init merges the two folders into an existing .luarc.json", function()
     assert(fs.write(root .. "/.luarc.json", text))
 
     -- Write the file
-    eq(setup.write_luarc(root, false), "created")
+    eq(setup.write_luarc(root, false), "refreshed")
 
     -- Keep what was there and add the two folders
     local doc = doc_of(root)
@@ -82,7 +82,7 @@ test("init adds a workspace to a file that has none", function()
     assert(fs.write(root .. "/.luarc.json", '{ "runtime": { "version": "Lua 5.4" } }\n'))
 
     -- Write the file
-    eq(setup.write_luarc(root, false), "created")
+    eq(setup.write_luarc(root, false), "refreshed")
 
     -- Keep the key and add the library
     local doc = doc_of(root)
@@ -100,7 +100,7 @@ test("init reads a leading ./ as the same library entry", function()
     assert(fs.write(root .. "/.luarc.json", text))
 
     -- Write the file
-    eq(setup.write_luarc(root, false), "created")
+    eq(setup.write_luarc(root, false), "refreshed")
 
     -- Keep the entry as written and add .dev/lib
     eq(doc_of(root).workspace.library, { "./.dev/types/luals", LIB })
@@ -120,8 +120,8 @@ test("init skips a .luarc.json that lists both folders and keeps it as it is", f
     }, "\n")
     assert(fs.write(root .. "/.luarc.json", text))
 
-    -- Write the file and skip it
-    eq(setup.write_luarc(root, false), "skipped")
+    -- Write the file and keep it
+    eq(setup.write_luarc(root, false), "kept")
 
     -- Leave the file as it was
     eq(assert(fs.read(root .. "/.luarc.json")), text)
@@ -160,7 +160,7 @@ for name, text in LEFT do
     end)
 end
 
-test("init run writes .luarc.json, skips a rerun and prints a left file's entries", function()
+test("init run writes .luarc.json, keeps it on a rerun and prints a left file's entries", function()
     -- Run init on a fresh project
     local root = assert(fs.realpath(support.tempdir()))
     local script = string.format(
@@ -178,8 +178,8 @@ test("init run writes .luarc.json, skips a rerun and prints a left file's entrie
     ok(run_init():find("created: .luarc.json", 1, true))
     local text = assert(fs.read(root .. "/.luarc.json"))
 
-    -- Rerun it and skip the file
-    ok(run_init():find("skipped: .luarc.json", 1, true))
+    -- Rerun it and keep the file
+    ok(run_init():find("kept: .luarc.json (workspace.library holds", 1, true))
     eq(assert(fs.read(root .. "/.luarc.json")), text)
 
     -- Start from a file with a comment and rerun

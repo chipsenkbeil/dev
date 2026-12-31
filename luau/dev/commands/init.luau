@@ -9,7 +9,12 @@ return command({
     requires = { "workspace" },
     flags = {
         { name = "name", kind = "string", help = "The project's name" },
-        { name = "dry-run", kind = "boolean", help = "Print what would be created" },
+        { name = "dry-run", kind = "boolean", help = "Print each file's line and write nothing" },
+        {
+            name = "force",
+            kind = "boolean",
+            help = "Overwrite the files init owns, never a shared file or the version control",
+        },
     },
     run = function(opts: command.Opts, _: command.Args, ctx: command.Ctx)
         return setup.run(opts, ctx)

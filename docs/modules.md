@@ -770,15 +770,22 @@ screen) while a step is live.
   tables of the jj cheatsheet and filters them by a query, and whose verb
   `sync` fetches every remote and rebases onto trunk, or with `--new` starts
   a change on it.
-- `@dev/cmd/setup`: `init` with `--name` and `--dry-run`. It sets up version
-  control, the default pipeline `.ci/jobs.lua`, the `[board]` section of
-  `.dev/config.toml` named for the project and the `origin` remote hint,
-  prints the `would create:`, `created:` and `skipped:` lines and the summary,
-  then the Pomb board hint and its note that Pomb refused the token, and skips
-  what exists. It writes no lint file, style guide, README or `.editorconfig`,
-  takes no `--type` and sets up no Gerrit project. The board hint reads
-  `[board.pomb] url` (after `POMB_URL`) and `token` from the user config and
-  is skipped when either is unset. None of the keys has a default.
+- `@dev/cmd/setup`: `init` with `--name`, `--dry-run` and `--force`. It sets up
+  version control, the default pipeline `.ci/jobs.lua`, the `.luaurc` and
+  `.luarc.json` entries, the `[board]` section of `.dev/config.toml` named for
+  the project and the `origin` remote hint. It prints one `created:`, `kept:`
+  or `refreshed:` line for each file, with the reason after `kept:`, then the
+  files left for the owner, the Pomb board hint and its note that Pomb refused
+  the token. A run can be repeated: a file it owns (`.ci/jobs.lua` and the
+  `backend` and `name` keys of `[board]`) is kept when it exists, and `--force`
+  rewrites it. A shared file (`.luaurc`, `.luarc.json`, the rest of
+  `.dev/config.toml`, `.git` and `.jj`) gets what init needs and keeps the
+  rest, or is kept as it is when it holds comments or sets an alias to another
+  value, whatever `--force` says. `--dry-run` prints the same lines and writes
+  nothing. It writes no generated file, lint file, style guide, README or
+  `.editorconfig`, takes no `--type` and sets up no Gerrit project. The board
+  hint reads `[board.pomb] url` (after `POMB_URL`) and `token` from the user
+  config and is skipped when either is unset. None of the keys has a default.
 
 ### Board
 

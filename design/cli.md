@@ -49,7 +49,7 @@ This folder is no help topic. The pages of `docs/` are what `dev help` shows.
 | `land` | `dev board land` for carded work, `dev vcs land` for a repository with no board. No `land` at the top |
 | `jj` | gone. A helper meant only for `jj` lives with the user's own dotfiles. A helper that applies to every source control becomes a `dev vcs` subcommand |
 | `ci` | gone. Use `ci` directly. Open: an agent allowed only `dev` then needs `ci logs` allowed, which is a change to the limits file and needs approval when it comes up |
-| `init` `sync` `tools` `embed` | under `dev project`. `tools` moves last, with 62 files naming it |
+| `init` `sync` `tools` `embed` | under `dev project`, where `sync` becomes `update`. `tools` moves last, with 62 files naming it |
 | `upgrade` `config` `doctor` `completion` | under `dev self` |
 | `luautypes` | gone: dev refreshes the declarations on every run |
 | `guide` | gone, with the `guide` program in dotfiles. A plain search in `dev help` takes its place |
@@ -61,6 +61,14 @@ This folder is no help topic. The pages of `docs/` are what `dev help` shows.
 Short forms at the top each name one leaf: `pull`, `push`, `upgrade` and
 `connect`. The command spec has no field for that today, so an alias mechanism
 is needed.
+
+`dev project init` follows the shared project init rules (the cli skill,
+"Project init, update and upgrade"). It can be rerun. It creates a file it
+owns and keeps it unless `--force` is given. It merges a shared file such as
+`.luaurc`, or leaves one it cannot merge and says why. It prints one created,
+kept or refreshed line per file, and `--dry-run` prints the same lines and
+writes nothing. `dev project update` is the refresh-only form, and `upgrade`
+installs the latest release of the binary.
 
 Already there and under-documented: `dev builtin:NAME` runs the built-in under
 an override and `dev global:NAME` skips a project's override. An override's
