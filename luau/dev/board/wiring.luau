@@ -1950,6 +1950,17 @@ local function land_conditions(backend: core.Backend, card: core.Card, who: Land
         "The code and style reviews are clean at the commit.",
         conditions.review_evidence(who.comments)
     )
+    conditions.add(
+        ledger,
+        conditions.KIND.TICKS,
+        land.tick_problems(who.comments, card.outcomes, state, {
+            short = card.id:sub(1, core.MIN_PREFIX),
+            root = root_of(backend),
+            carried = ledger.reviews_carried,
+        }),
+        "Every ticked outcome was ticked at the patch to land.",
+        conditions.tick_evidence(card.outcomes, who.comments)
+    )
     test_review_conditions(ledger, {
         root = root_of(backend),
         comments = who.comments,
@@ -2825,6 +2836,14 @@ local function settle(opts: SettleOpts): clock.Result?
     local waiver = land.review_waiver(root_of(backend), card.checks)
     local problems = land.missing_reviews(opts.comments, state, root_of(backend), waiver)
     for _, line in ipairs(land.refused_reviews(opts.comments, state, root_of(backend))) do
+        problems[#problems + 1] = line
+    end
+    for _, line in
+        ipairs(land.tick_problems(opts.comments, card.outcomes, state, {
+            short = short,
+            root = root_of(backend),
+        }))
+    do
         problems[#problems + 1] = line
     end
     local unproven = land.checks_problem(opts.comments, state, card.checks)

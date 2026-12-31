@@ -563,11 +563,56 @@ test("note refuses a body that begins with the dev-land-rows prefix", function()
     eq(#comments(home), 0)
 end)
 
-test("a tick writes a dev-tick record naming who ticked", function()
-    local root, home = git_root()
+test("a tick writes a dev-tick record naming who ticked and the commit", function()
+    local root, home, head = git_root()
     local id = card_in(root, home)
     must(dev(root, home, { "board", "outcome", id, "--tick", "1", "--as", "dotfiles/verifier" }))
+    eq(
+        comments(home)[1].body,
+        "dev-tick: by=dotfiles/verifier outcome=1 commit=" .. head .. " change=-"
+    )
+end)
+
+test("a tick in a git tree with uncommitted changes names no commit", function()
+    -- Dirty the tree so the commit cannot be named
+    local root, home = git_root()
+    local id = card_in(root, home)
+    assert(fs.write(root .. "/dirty.txt", "x\n"))
+
+    -- Tick and expect a record with no commit
+    must(dev(root, home, { "board", "outcome", id, "--tick", "1", "--as", "dotfiles/verifier" }))
     eq(comments(home)[1].body, "dev-tick: by=dotfiles/verifier outcome=1")
+end)
+
+test("tickers names the ticker of a record with and without a commit", function()
+    -- Load the module that reads the records
+    local core = require("@dev/board/core")
+
+    -- Read one old record and one that names a commit
+    local names = core.tickers({
+        { body = "dev-tick: by=r/builder/c outcome=1" },
+        { body = "dev-tick: by=r/verifier/c outcome=2 commit=abc123 change=-" },
+    })
+    eq(names, { ["r/builder/c"] = true, ["r/verifier/c"] = true })
+end)
+
+test("parse_tick reads a record with and without a commit", function()
+    -- Load the module that writes and reads the record
+    local core = require("@dev/board/core")
+
+    -- Read a record that names a commit and change
+    local rev = { commit = "abc123", change = "xyz" }
+    eq(
+        core.parse_tick(core.tick_record("r/verifier/c", 3, rev)),
+        { by = "r/verifier/c", outcome = 3, commit = "abc123", change = "xyz" }
+    )
+
+    -- Read a record from before the commit was named
+    eq(core.parse_tick("dev-tick: by=r/v outcome=2"), { by = "r/v", outcome = 2 })
+
+    -- Read nothing from another comment or a malformed record
+    eq(core.parse_tick("dev-review: by=r outcome=2"), nil)
+    eq(core.parse_tick("dev-tick: by=r outcome=2 commit=zz change=x"), nil)
 end)
 
 test("a take with DEV_AGENT unset claims nothing, so no claimant reviews itself", function()

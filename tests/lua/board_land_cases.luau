@@ -4720,9 +4720,10 @@ if has_jj then
         local project = jj_project()
         local id = verified_card(project)
 
-        -- Change its work and record a fresh check
+        -- Change its work, record a fresh check and tick again
         assert(fs.write(project.root .. "/work.txt", "two\n"), "write failed")
         must(dev(project, { "board", "check", id }))
+        tick_all(project, id)
 
         -- Refuse for want of a recheck at the landing commit
         refused(project, id, { "earlier commit than", "dev board review --kind recheck" })
@@ -4733,6 +4734,63 @@ if has_jj then
             local out, code = dev(project, { "board", "land", id })
             eq(code == 0, of == "style", out)
         end
+    end)
+
+    test("land refuses a tick made at another patch until the outcomes are ticked again", function()
+        -- Verify a card, change its work and cover the change with a check and rechecks
+        local project = jj_project()
+        local id = verified_card(project)
+        assert(fs.write(project.root .. "/work.txt", "two\n"), "write failed")
+        must(dev(project, { "board", "check", id }))
+        for _, of in ipairs({ "code", "style" }) do
+            must(record_review(project, id, { kind = "recheck", of = of }))
+        end
+
+        -- Refuse for the ticks, naming the outcome, the commit and the command
+        refused(project, id, {
+            "Outcome 1 was ticked at commit",
+            "which holds another patch than commit " .. head(project.root):sub(1, 12),
+            "dev board outcome " .. id .. " --tick 1 --as verifier",
+        })
+
+        -- Tick again at the landing commit and land
+        tick_all(project, id)
+        local landed, code = dev(project, { "board", "land", id })
+        eq(code, 0, landed)
+    end)
+
+    test("land counts a tick made at an earlier commit with an identical patch", function()
+        -- Verify a card, then rewrite its commit with the same patch
+        local project = jj_project()
+        local id = verified_card(project)
+        local ticked_at = head(project.root)
+        jj(project.root, "describe", "-m", "feat: work, reworded")
+        ok(head(project.root) ~= ticked_at, "the describe must rewrite the commit")
+
+        -- Land it with no new tick
+        local out, code = dev(project, { "board", "land", id })
+        eq(code, 0, out)
+    end)
+
+    test("a move to Done refuses a tick made at another patch", function()
+        -- Verify a card, change its work and cover the change with a check and rechecks
+        local project = jj_project()
+        local id = verified_card(project)
+        assert(fs.write(project.root .. "/work.txt", "two\n"), "write failed")
+        must(dev(project, { "board", "check", id }))
+        for _, of in ipairs({ "code", "style" }) do
+            must(record_review(project, id, { kind = "recheck", of = of }))
+        end
+
+        -- Refuse the move to Done for the ticks, naming the command
+        local out, code = dev(project, { "board", "move", id, support.COLUMN_NAME.DONE })
+        eq(code, 1, out)
+        ok(out:find("Outcome 1 was ticked at commit", 1, true), out)
+        ok(
+            out:find("dev board outcome " .. id:sub(1, 8) .. " --tick 1 --as verifier", 1, true),
+            out
+        )
+        ok(column_of(project.home, id) ~= support.COLUMN_NAME.DONE)
     end)
 
     test("land rebases onto trunk under the turn when trunk has moved", function()
@@ -5490,6 +5548,7 @@ if has_jj then
             local id = verified_card(project)
             assert(fs.write(project.root .. "/work.txt", "two\n"), "write failed")
             must(dev(project, { "board", "check", id }))
+            tick_all(project, id)
             for _, of in ipairs(ofs) do
                 must(record_review(project, id, { kind = "recheck", of = of }))
             end
@@ -5804,6 +5863,7 @@ if has_jj then
 
         -- Review it afresh and land it
         approve_reviews(project, id)
+        tick_all(project, id)
         local landed, code = dev(project, { "board", "land", id }, { LAND_TRUNK = LAND_TRUNK_KEEP })
         eq(code, 0, landed)
 
@@ -7777,6 +7837,9 @@ if has_jj then
         trunk_moves(project, { ["docs.txt"] = "docs\n" })
         rebase_onto_trunk(project.root)
 
+        -- Tick the outcomes again at the commit that lands
+        tick_all(project, id)
+
         -- Answer the seats at the first commit when its patch is the one that lands
         if opts.final_shared == LAST_EDIT then
             for _, kind in ipairs(review.REQUIRED_KINDS) do
@@ -8280,9 +8343,10 @@ if has_jj then
         tick_all(project, id)
         approve_reviews(project, id)
 
-        -- Change a file and check the new commit
+        -- Change a file, check the new commit and tick the outcomes there
         assert(fs.write(project.root .. "/other.txt", "other\n"), "write failed")
         must(dev(project, { "board", "check", id }))
+        tick_all(project, id)
 
         -- Hand back the card and the commit checked
         return id, head(project.root)
@@ -8342,6 +8406,7 @@ if has_jj then
         -- Move trunk and rebase onto it
         trunk_moves(project, { ["docs.txt"] = "docs\n" })
         rebase_onto_trunk(project.root)
+        tick_all(project, id)
 
         -- Refuse for the seat that approved the earlier commit
         local short = reviewed_at:sub(1, 12)
@@ -11052,6 +11117,60 @@ local function as_jj_records(project)
     assert(fs.write(support.board_file(project.home, "mine"), json.encode(doc)), "write failed")
 end
 
+test("land.git.counts a tick made at an earlier commit with an identical patch", function()
+    -- Approve a card, then reword its commit with the same patch
+    local project = git_project()
+    local id = project.id
+    git_approve(project)
+    local ticked_at = git_rev(project.root, "HEAD")
+    support.git(project.root, "commit", "-q", "--amend", "-m", "feat: work, reworded")
+    ok(git_rev(project.root, "HEAD") ~= ticked_at, "the amend must rewrite the commit")
+
+    -- Land it with no new tick
+    local out, code = git_dev(project, { "board", "land", id })
+    eq(code, 0, out)
+    eq(column_of(project.home, id), board.DEFAULT_NAMES.done)
+end)
+
+test("land.git.refuses a tick made at another patch, naming the outcome and the command", function()
+    -- Approve a card, then change its patch
+    local project = git_project()
+    local id = project.id
+    git_approve(project)
+    local ticked_at = git_rev(project.root, "HEAD"):sub(1, 12)
+    assert(fs.write(project.root .. "/work.txt", "two\n"), "write failed")
+    support.git(project.root, "commit", "-q", "-a", "--amend", "--no-edit")
+
+    -- Land it and see the refusal name both commits and the command
+    local out, code = git_dev(project, { "board", "land", id })
+    eq(code, 1, out)
+    ok(out:find("Outcome 1 was ticked at commit " .. ticked_at, 1, true), out)
+    ok(out:find("than commit " .. git_rev(project.root, "HEAD"):sub(1, 12), 1, true), out)
+    ok(out:find("dev board outcome " .. id:sub(1, 8) .. " --tick 1 --as verifier", 1, true), out)
+    ok(column_of(project.home, id) ~= board.DEFAULT_NAMES.done)
+end)
+
+test("land.git.refuses a rerun that settles a card whose tick names no commit", function()
+    -- Approve a card, strip the commit from its tick records and push its commit to trunk
+    local project = git_project()
+    local id = project.id
+    git_approve(project)
+    local doc = board_doc(project.home)
+    for _, card in ipairs(doc.cards) do
+        for _, comment in ipairs(card.comments or {}) do
+            comment.body = comment.body:gsub("^(dev%-tick: [^\n]-) commit=%x+ change=%S+$", "%1")
+        end
+    end
+    assert(fs.write(support.board_file(project.home, "mine"), json.encode(doc)), "write failed")
+    support.git(project.root, "push", "-q", "origin", "HEAD:master")
+
+    -- Rerun land and see the refusal
+    local out, code = git_dev(project, { "board", "land", id })
+    eq(code, 1, out)
+    ok(out:find("in a record that names no commit", 1, true), out)
+    ok(column_of(project.home, id) ~= board.DEFAULT_NAMES.done)
+end)
+
 test("land.git.lands a card whose records name a jj change at an identical patch", function()
     -- Approve a card, rewrite its records as a jj workspace wrote them and move trunk
     local project = git_project()
@@ -11113,6 +11232,44 @@ test("carry_proof.git carries jj records into a rebased commit", function()
         end
     end
     eq(records, 3)
+end)
+
+test("tick_problems judges the newest record of each ticked outcome", function()
+    -- Build a state and two done outcomes
+    local state = { commit = "bbbbbbbbbbbbbbbb", change = "wwww" }
+    local opts = { short = "c1", carried = nil }
+    local both = { { name = "a", done = true }, { name = "b", done = true } }
+
+    -- Name a record with no commit and a record of another change
+    local problems = land.tick_problems({
+        { body = "dev-tick: by=v outcome=1" },
+        { body = "dev-tick: by=w outcome=2 commit=aaaaaaaaaaaaaaaa change=zzzz" },
+    }, both, state, opts)
+    eq(#problems, 2)
+    ok(problems[1]:find("Outcome 1 was ticked by v in a record that names no commit", 1, true))
+    ok(problems[2]:find("Outcome 2 was ticked at commit aaaaaaaaaaaa", 1, true))
+    ok(problems[2]:find("`dev board outcome c1 --tick 2 --as w`", 1, true), problems[2])
+
+    -- Judge nothing for an owner's tick or an outcome that is not ticked
+    eq(land.tick_problems({}, both, state, opts), {})
+    eq(
+        land.tick_problems(
+            { { body = "dev-tick: by=v outcome=1" } },
+            { { name = "a", done = false } },
+            state,
+            opts
+        ),
+        {}
+    )
+
+    -- Count the newest record, which names the carried commit
+    eq(
+        land.tick_problems({
+            { body = "dev-tick: by=v outcome=1" },
+            { body = "dev-tick: by=v outcome=1 commit=cccccccccccccccc change=wwww" },
+        }, { both[1] }, state, { short = "c1", carried = "cccccccccccccccc" }),
+        {}
+    )
 end)
 
 return {}

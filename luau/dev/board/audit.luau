@@ -55,12 +55,9 @@ local function card_ticks(card: core.Card, comments: { core.Comment }, floor: nu
     local open: { [string]: Tick } = {}
     for _, comment in ipairs(comments) do
         local at = box.parse_time(comment.at)
-        local name, written
-        if comment.body:sub(1, #core.TICK_PREFIX) == core.TICK_PREFIX then
-            name, written =
-                comment.body:sub(#core.TICK_PREFIX + 1):match("^ by=(%S+) outcome=(%d+)$")
-        end
-        local number = tonumber(written)
+        local record = core.parse_tick(comment.body)
+        local name = record and record.by
+        local number = record and record.outcome
         if name and number and at and guards.is_lead(name, false) then
             local tick: Tick = {
                 id = card.id:sub(1, core.MIN_PREFIX),

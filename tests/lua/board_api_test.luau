@@ -51,6 +51,7 @@ local PROVE_SCRIPT = command(table.concat({
     "local ctx = ...",
     'local board = require("@dev/board")',
     'local check = require("@dev/board/check")',
+    'local core = require("@dev/board/core")',
     'local review = require("@dev/board/review")',
     'local scm = require("@dev/scm")',
     "",
@@ -66,6 +67,7 @@ local PROVE_SCRIPT = command(table.concat({
     'for _, kind in ipairs({ "code", "style" }) do',
     '    assert(found.backend:note(card.card.id, review.record(kind, "r/" .. kind, state, "clean")))',
     "end",
+    'assert(found.backend:note(card.card.id, core.tick_record("r/verifier", 1, state)))',
     "",
 }, "\n"))
 

@@ -830,9 +830,9 @@ test(
 
         -- The builder's comments among the lander's
         local comments = {
-            { agent = "dotfiles/builder", at = "2026-12-29T19:02:11Z" },
-            { agent = "dotfiles/builder", at = "2026-12-29T20:13:09Z" },
-            { agent = "dotfiles/lander", at = "2026-12-29T20:20:00Z" },
+            { agent = "dotfiles/builder", at = "2026-12-29T19:02:11Z", body = "" },
+            { agent = "dotfiles/builder", at = "2026-12-29T20:13:09Z", body = "" },
+            { agent = "dotfiles/lander", at = "2026-12-29T20:20:00Z", body = "" },
         }
 
         -- The refusal names the claimant and the three moments
@@ -866,7 +866,7 @@ test("a land refusal for a claim with no trace names only the claimant", functio
     -- Only the sentence that names the claimant comes back
     local problems = wiring.card_problems(backend, card, {
         name = "dotfiles/lander",
-        comments = { { agent = "dotfiles/lander", at = "2026-12-29T20:20:00Z" } },
+        comments = { { agent = "dotfiles/lander", at = "2026-12-29T20:20:00Z", body = "" } },
     })
     eq(problems, {
         "It is claimed by dotfiles/builder, and only that claimant lands it, "

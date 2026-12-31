@@ -516,6 +516,14 @@ local function proof_refusal(
         for _, line in ipairs(land.refused_reviews(comments, state, root)) do
             problems[#problems + 1] = line
         end
+        for _, line in
+            ipairs(land.tick_problems(comments, card.outcomes, state, {
+                short = card.id:sub(1, core.MIN_PREFIX),
+                root = root,
+            }))
+        do
+            problems[#problems + 1] = line
+        end
         local unproven = land.checks_problem(comments, state, card.checks or {})
         if unproven then
             problems[#problems + 1] = unproven

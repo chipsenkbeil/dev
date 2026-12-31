@@ -19,6 +19,7 @@ M.KIND = {
     TRIGGER = "trigger",
     FREEZE = "freeze",
     REVIEWS = "reviews",
+    TICKS = "ticks",
     TEST_REVIEW = "test_review",
     CREDENTIAL = "credential",
     SEATS = "seats",
@@ -107,7 +108,7 @@ function M.add(
     local carried: string? = nil
     if kind == M.KIND.CHECK then
         carried = ledger.carried
-    elseif kind == M.KIND.REVIEWS or kind == M.KIND.SEATS then
+    elseif kind == M.KIND.REVIEWS or kind == M.KIND.SEATS or kind == M.KIND.TICKS then
         carried = ledger.reviews_carried
     end
     if #lines == 0 then
@@ -242,7 +243,8 @@ function M.seat_evidence(seats: { core.Seat }): { [string]: unknown }
     return { seats = listed }
 end
 
----Describe each outcome of the card with whether it is ticked and who ticked it last.
+---Describe each outcome of the card with whether it is ticked, who ticked it last and at which
+---commit.
 ---@param outcomes the card's outcomes
 ---@param comments the card's comments, oldest first
 ---@return evidence one entry per outcome
@@ -250,23 +252,22 @@ function M.tick_evidence(
     outcomes: { core.Outcome },
     comments: { core.Comment }
 ): { [string]: unknown }
-    local tickers: { [string]: string } = {}
+    local ticks: { [number]: core.Tick } = {}
     for _, comment in ipairs(comments) do
-        if (comment.body or ""):sub(1, #core.TICK_PREFIX) == core.TICK_PREFIX then
-            local by, number =
-                comment.body:sub(#core.TICK_PREFIX + 1):match("^ by=(%S+) outcome=(%d+)$")
-            if by and number then
-                tickers[number] = by
-            end
+        local tick = core.parse_tick(comment.body)
+        if tick then
+            ticks[tick.outcome] = tick
         end
     end
     local listed: { { [string]: unknown } } = {}
     for index, outcome in ipairs(outcomes) do
+        local tick = if outcome.done then ticks[index] else nil
         listed[#listed + 1] = {
             outcome = index,
             name = outcome.name,
             ticked = outcome.done,
-            by = if outcome.done then tickers[tostring(index)] else nil,
+            by = tick and tick.by,
+            commit = tick and tick.commit,
         }
     end
     return { outcomes = listed }

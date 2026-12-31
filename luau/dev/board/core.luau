@@ -1986,12 +1986,58 @@ local RESERVED_PREFIXES = {
     M.HOLD_PREFIX,
 }
 
+---The commit and change a tick record names.
+export type TickRev = {
+    ---the full commit id of the working copy the tick ran in
+    commit: string,
+    ---the change id in a jj project, `-` in a git one
+    change: string,
+}
+
 ---The body of the comment that keeps who ticked an outcome.
 ---@param name the ticker's name
 ---@param number the outcome's number as `dev board show` lists it
+---@param rev the working-copy commit and change the tick ran in, nil when none could be read
 ---@return the comment body
-function M.tick_record(name: string, number: number): string
-    return M.TICK_PREFIX .. " by=" .. name .. " outcome=" .. number
+function M.tick_record(name: string, number: number, rev: TickRev?): string
+    local body = M.TICK_PREFIX .. " by=" .. name .. " outcome=" .. number
+    if rev then
+        body ..= ` commit={rev.commit} change={rev.change}`
+    end
+    return body
+end
+
+---What a tick record says.
+export type Tick = {
+    ---the ticker's name
+    by: string,
+    ---the outcome's number
+    outcome: number,
+    ---the full commit id the tick named, nil in a record that names none
+    commit: string?,
+    ---the change id the tick named, nil in a record that names none
+    change: string?,
+}
+
+---Read a tick record from a comment body.
+---@param body the comment body
+---@return the record, nil when the body is no tick record
+function M.parse_tick(body: string): Tick?
+    if body:sub(1, #M.TICK_PREFIX) ~= M.TICK_PREFIX then
+        return nil
+    end
+    local rest = body:sub(#M.TICK_PREFIX + 1)
+    local by, outcome, commit, change =
+        rest:match("^ by=(%S+) outcome=(%d+) commit=(%x+) change=(%S+)$")
+    if not by then
+        by, outcome = rest:match("^ by=(%S+) outcome=(%d+)$")
+        commit, change = nil, nil
+    end
+    local number = if outcome then tonumber(outcome) else nil
+    if not by or not number then
+        return nil
+    end
+    return { by = by, outcome = number, commit = commit, change = change }
 end
 
 ---The names that ticked an outcome, read from the card's tick comments.
@@ -2000,11 +2046,9 @@ end
 function M.tickers(comments: { Comment }): { [string]: boolean }
     local names: { [string]: boolean } = {}
     for _, comment in ipairs(comments) do
-        if comment.body:sub(1, #M.TICK_PREFIX) == M.TICK_PREFIX then
-            local name = comment.body:sub(#M.TICK_PREFIX + 1):match("^ by=(%S+) outcome=%d+$")
-            if name then
-                names[name] = true
-            end
+        local tick = M.parse_tick(comment.body)
+        if tick then
+            names[tick.by] = true
         end
     end
     return names

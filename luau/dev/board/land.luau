@@ -868,11 +868,11 @@ end
 ---@return the outcome number, nil when the body is no tick record
 ---@return the ticker's name
 local function tick_outcome(body: string): (string?, string?)
-    if body:sub(1, #core.TICK_PREFIX) ~= core.TICK_PREFIX then
+    local tick = core.parse_tick(body)
+    if not tick then
         return nil, nil
     end
-    local ticker, outcome = body:sub(#core.TICK_PREFIX + 1):match("^ by=(%S+) outcome=(%d+)$")
-    return outcome, ticker
+    return tostring(tick.outcome), tick.by
 end
 
 export type SharedReview = {
@@ -963,6 +963,66 @@ function M.shared_credentials(comments: { core.Comment }, state: check.State): {
         shared[#shared + 1] = tick
     end
     return shared
+end
+
+export type TickProblemsOpts = {
+    ---the card's short id, which the command in each line names
+    short: string,
+    ---the project root, which lets an identical earlier patch count
+    root: string?,
+    ---the commit whose reviews carry over to the commit, nil when none do
+    carried: string?,
+}
+
+---List the ticked outcomes that no tick at the landing patch backs.
+---
+---A tick counts where a review counts: its newest `dev-tick:` record names a commit of the change
+---that is the landing commit, an earlier one with the same patch or the carried one. A record that
+---names no commit never counts. An outcome ticked with no record at all is the owner's and is not
+---judged, and neither is an outcome that is not ticked.
+---@param comments the card's comments, oldest first
+---@param outcomes the card's outcomes
+---@param state the commit that would land
+---@param opts the card, the project root and the carried commit
+---@return problems one line per ticked outcome whose tick does not count
+function M.tick_problems(
+    comments: { core.Comment },
+    outcomes: { core.Outcome },
+    state: check.State,
+    opts: TickProblemsOpts
+): { string }
+    local newest: { [number]: core.Tick } = {}
+    for _, comment in ipairs(comments) do
+        local tick = core.parse_tick(comment.body)
+        if tick then
+            newest[tick.outcome] = tick
+        end
+    end
+    local same = same_patch(opts.root, state)
+    local problems: { string } = {}
+    for number, outcome in ipairs(outcomes) do
+        local tick = newest[number]
+        if not (outcome.done and tick) then
+            continue
+        end
+        local commit, change = tick.commit, tick.change
+        if commit and change and of_change({ change = change }, state) then
+            if commit == opts.carried or same(commit) then
+                continue
+            end
+        end
+        local again = `Tick it again from the card's workspace with `
+            .. `\`dev board outcome {opts.short} --tick {number} --as {tick.by}\`.`
+        local landing = M.short(state.commit)
+        if commit then
+            problems[#problems + 1] = `Outcome {number} was ticked at commit {M.short(commit)}, `
+                .. `which holds another patch than commit {landing}. {again}`
+        else
+            problems[#problems + 1] = `Outcome {number} was ticked by {tick.by} in a record `
+                .. `that names no commit, so it proves nothing about commit {landing}. {again}`
+        end
+    end
+    return problems
 end
 
 ---List the kinds whose newest recheck at a commit, an identical earlier one or the carried one is

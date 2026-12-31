@@ -737,7 +737,8 @@ function M.invoke(sub: string, spec_ctx: command.Ctx): number
     if result.message then
         local note = sub == "note" and (opts.edit ~= nil or opts.delete ~= nil)
         local queued = result.queue
-        local form_skips = sub == "outcome" and (opts.convert or opts.delete ~= nil)
+        local named_tick = opts.tick ~= nil and shape.text(opts.as) ~= nil
+        local form_skips = sub == "outcome" and (opts.convert or opts.delete ~= nil or named_tick)
         if
             not queued
             and QUEUE_RULES[sub]

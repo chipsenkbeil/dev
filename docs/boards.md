@@ -1751,8 +1751,10 @@ or `verification` action, so tick those outcomes one at a time with
 
 `--as` is read only after `--tick`, `--delete` and `--convert`. On the other
 forms it is ordinary text, so `--untick N --as X` is exit 2 for its extra words.
-A queued tick keeps the name it resolved, so a later sync records the same
-ticker.
+A tick with a name is never queued, like `check` and `review`. It names the
+commit of the working copy it runs in, and a replay would run in whatever folder
+the next board command found. When Pomb cannot be reached it exits 1 and writes
+nothing, and an `--untick` still queues.
 
 `outcome CARD --delete N --reason TEXT [--as NAME]` removes the Nth outcome
 (`DELETE /api/tasks/{id}/subtasks/{sub_id}` on Pomb) from a card in a column
@@ -2374,11 +2376,11 @@ queued.
 A timeout or a gateway error may come after Pomb applied the change. For those,
 only a command that is safe to repeat is queued:
 
-- queued: `move`, `size`, `label`, `link`, `edit` and `outcome` with `--tick` or
-  `--untick`.
+- queued: `move`, `size`, `label`, `link`, `edit` and `outcome` with `--untick`
+  or with `--tick` and no name.
 - failed instead of risking a duplicate: `add`, `note`, an `outcome` append,
   `outcome --rename` (a replay would note the new text as the old) and
-  `outcome --convert`.
+  `outcome --convert`. A tick with a name is never queued (see outcome).
 
 A read is never queued. A GET answered 502, 503 or 504 is sent again after 2 and
 then 4 seconds before it fails, within one 6 second budget per dev process (see
@@ -5061,8 +5063,9 @@ the order land judges them, are `column`, `claimant`, `outcomes` (each outcome
 with its tick and who ticked it), `commit`, `description` (the number of prose
 hits in the commit text), `standalone`, `template`, `trigger`,
 `freeze`, `reviews` (the newest review and recheck of each kind with its
-verdict and commit), `test_review`, `credential`, `seats` (each seat with its
-holder, verdict and revision), `rechecks`, `check` (each row with its result
+verdict and commit), `ticks` (each outcome with its tick, who ticked it and the
+commit it was ticked at), `test_review`, `credential`, `seats` (each seat with
+its holder, verdict and revision), `rechecks`, `check` (each row with its result
 and ci run), `trunk`, `change_run`, `unanswered` and `check_definition`. A
 record that carried over from an earlier commit, the check, the reviews or the
 seats, also names that commit in `carried`. The `trunk` record appears only when
@@ -5155,11 +5158,11 @@ and the working copy holds nothing to land. Rerun `dev board land CARD` in the
 same workspace. With a single card, it reads the newest `run` check record
 and, when trunk holds that change (jj fetches trunk first, and git reads the
 remote-tracking branch, so it takes no second fetch), checks
-the reviews, the check and the checks rows at the recorded commit as a land
-does. It then writes the `done` note naming the trunk commit and moves the
-card, and it runs no land and pushes nothing. When trunk does not hold the
-change, it refuses and names the checked commit that trunk lacks. When the
-records fall short, it refuses as before.
+the reviews, the ticks, the check and the checks rows at the recorded commit
+as a land does. It then writes the `done` note naming the trunk commit and
+moves the card, and it runs no land and pushes nothing. When trunk does not
+hold the change, it refuses and names the checked commit that trunk lacks.
+When the records fall short, it refuses as before.
 
 A land can also stop after its push, before it writes its note, while the
 workspace still holds the copy from before the rebase. In a jj project, a rerun
@@ -5291,6 +5294,20 @@ lists each one that fails. A refusal can leave the change rebased onto trunk.
   recheck, and a last recheck of the kind that is minor or needs-work, still
   refuse. A recheck of another kind lifts nothing. A record with no verdict
   never refuses.
+- Every ticked outcome was ticked at the patch to land, so a tick counts where
+  a review counts. The newest `dev-tick:` record of the outcome names a commit
+  of the change that is the landing commit, an earlier one with an empty
+  interdiff (a merge-tree comparison in git), or the commit whose reviews carry
+  over. A record that names no commit never counts, and the records written
+  before the tick named one are such records. An outcome ticked with no record
+  at all is the owner's tick and is not judged, and an outcome that is not
+  ticked is the business of the first condition above. The refusal names each
+  outcome, the commit it was ticked at and the landing commit, and the command
+  that ticks it again, `dev board outcome CARD --tick N --as NAME`, run in the
+  card's workspace. A tick of a ticked outcome writes a new record, so no
+  untick comes first. Which outcomes a change touched is not judged: any patch
+  change asks for every tick again. `dev board move CARD done` and the rerun of
+  `land` that settles a change already on trunk refuse the same ticks.
 - When `[board.pomb] reviewer_token` or `verifier_token` is set on the landing
   machine, land refuses the newest review of each kind, a recheck counted by
   its `--of` kind, when that newest review is recorded on the credential that
@@ -6088,11 +6105,14 @@ Writes and queueing:
 - dev never calls Pomb's reorder subtasks, which is admin-only.
 - A local board keeps the same rows in the card's `outcomes`, refusing a stale
   fence as the other writes do.
-- The append, `--rename`, `--tick` and `--untick` are queued while Pomb is
-  unreachable. A timeout or gateway error queues only `--tick` and `--untick`,
-  which are safe to apply twice.
-- `--convert` and `--delete` are never queued. The append and `--convert` are
-  not safe to apply twice (N is read from the live card at replay time).
+- The append, `--rename`, `--untick` and a `--tick` with no name are queued
+  while Pomb is unreachable. A timeout or gateway error queues only `--tick`
+  and `--untick`, which are safe to apply twice.
+- `--convert`, `--delete` and a `--tick` with a name are never queued. The
+  append and `--convert` are not safe to apply twice (N is read from the live
+  card at replay time), and a named tick names the commit of the working copy
+  it ran in, which a replay from another folder would get wrong. Pomb being
+  unreachable is exit 1 for them.
 
 ### ship
 
@@ -6606,7 +6626,8 @@ The refusals run in this order:
 - The Ready, planning, Done and epic rules follow, each described below.
 - A move into Release or Done reads the working-copy commit and refuses with
   every problem `land` would name for the card's check record, its code and
-  style reviews and its unticked outcomes (exit 1). A card already in Release,
+  style reviews, its unticked outcomes and its ticks at another patch than the
+  commit (exit 1). A card already in Release,
   an epic, a card with the trunk-blocker label, a discard and the move `land`
   makes itself skip it, and so does a project with no jj or git checkout. So
   does a move into Done of a card with the no-change label, a spike or a
@@ -6994,12 +7015,17 @@ The claim note:
 The dev-tick record:
 
 - A successful `outcome --tick N` by a named ticker then writes a status note
-  `dev-tick: by=NAME outcome=N`, so the ticker's name outlives the tick, which
-  Pomb stores only as a done flag. `outcome --convert` writes one for each
-  outcome it ticks. When the note cannot be written the command exits 1,
-  says the outcome was ticked and queues nothing, even when Pomb is
-  unreachable, and a tick that would have moved the card to Verify leaves it in
-  Review.
+  `dev-tick: by=NAME outcome=N commit=COMMIT change=CHANGE`, so the ticker's
+  name outlives the tick, which Pomb stores only as a done flag. The commit and
+  change are the working copy the tick ran in, read as `check` reads them
+  (the change is `-` in a git project). When they cannot be read, as in a git
+  tree with uncommitted changes, a conflicted jj commit or a folder with no
+  repository, the record keeps only `dev-tick: by=NAME outcome=N` and names no
+  commit. Land refuses such a record (see the land conditions).
+  `outcome --convert` writes one for each outcome it ticks. When the note
+  cannot be written the command exits 1, says the outcome was ticked and
+  queues nothing, even when Pomb is unreachable, and a tick that would have
+  moved the card to Verify leaves it in Review.
 - `note` refuses the `dev-tick:` prefix as it does `dev-claim:`.
 - Lint reads these records to keep a card's builder and its verifier apart.
 
@@ -7446,12 +7472,14 @@ Queued commands:
   wording of the message: the password store timed out or is locked, or curl
   could not resolve or connect (exit 5, 6 or 7).
 - `move`, `size`, `label`, `link`, `edit`, `rename` and `outcome` with
-  `--tick` or `--untick` are safe to apply twice. For them a curl timeout, a
-  502, 503 or 504, or an answer that is not JSON also queues.
+  `--untick` or with `--tick` and no name are safe to apply twice. For them a
+  curl timeout, a 502, 503 or 504, or an answer that is not JSON also queues.
 - a curl timeout, a 502, 503 or 504, or an answer that is not JSON may follow
   a change that was applied. `add` and `note` would then be doubled, so they
   are not queued on it, and neither is an `outcome` append, `--rename` or
   `--convert`.
+- `outcome --tick` with a name is never queued. It names the commit of the
+  working copy it runs in.
 
 A queued command appends itself to the queue, prints
 `queued: Pomb unreachable, will sync` and exits 0. Usage errors, refusals and

@@ -443,41 +443,54 @@ test("outcome past the last subtask exits 1 and changes nothing", function()
     eq(requests(root):find("PATCH /", 1, true), nil)
 end)
 
-test("outcome queues a tick but not an append when the write cannot reach Pomb", function()
-    -- Make every subtask write fail
-    local root, home = sandbox({ export = BACKLOG_EXPORT, user = LEAD_USER })
-    override(root, { { path = "*/subtasks*", status = 502 } })
+test(
+    "outcome queues an untick but not a named tick or an append when Pomb is unreachable",
+    function()
+        -- Make every subtask write fail
+        local root, home = sandbox({ export = BACKLOG_EXPORT, user = LEAD_USER })
+        override(root, { { path = "*/subtasks*", status = 502 } })
 
-    -- Append an outcome and check it was not queued
-    local out, code = dev(root, home, { "board", "outcome", "11111111", "C works" })
-    eq(code, 1)
-    ok(out:find("Board unavailable", 1, true), out)
-    eq(fs.exists(queue_file(home)), false)
+        -- Append an outcome and check it was not queued
+        local out, code = dev(root, home, { "board", "outcome", "11111111", "C works" })
+        eq(code, 1)
+        ok(out:find("Board unavailable", 1, true), out)
+        eq(fs.exists(queue_file(home)), false)
 
-    -- Delete an outcome as the lead and check it was not queued
-    out, code = dev(
-        root,
-        home,
-        { "board", "outcome", "11111111", "--delete", "2", "--reason", "never possible" },
-        { agent = LEAD }
-    )
-    eq(code, 1)
-    ok(out:find("Board unavailable", 1, true), out)
-    eq(fs.exists(queue_file(home)), false)
+        -- Delete an outcome as the lead and check it was not queued
+        out, code = dev(
+            root,
+            home,
+            { "board", "outcome", "11111111", "--delete", "2", "--reason", "never possible" },
+            { agent = LEAD }
+        )
+        eq(code, 1)
+        ok(out:find("Board unavailable", 1, true), out)
+        eq(fs.exists(queue_file(home)), false)
 
-    -- Tick an outcome as a worker and check the tick was queued
-    out, code = dev(
-        root,
-        home,
-        { "board", "outcome", "11111111", "--tick", "1" },
-        { agent = "project-run/b" }
-    )
-    eq(code, 0)
-    eq(out, "queued: Pomb unreachable, will sync\n")
-    local queued = assert(fs.read(queue_file(home)))
-    ok(queued:find('"outcome"', 1, true) and queued:find('"--tick"', 1, true), queued)
-    ok(queued:find('"--as"', 1, true) and queued:find('"project-run/b"', 1, true), queued)
-end)
+        -- Tick an outcome as a worker and check the tick was refused and not queued
+        out, code = dev(
+            root,
+            home,
+            { "board", "outcome", "11111111", "--tick", "1" },
+            { agent = "project-run/b" }
+        )
+        eq(code, 1)
+        ok(out:find("Board unavailable", 1, true), out)
+        eq(fs.exists(queue_file(home)), false)
+
+        -- Untick an outcome and check the untick was queued
+        out, code = dev(
+            root,
+            home,
+            { "board", "outcome", "11111111", "--untick", "1" },
+            { agent = "project-run/b" }
+        )
+        eq(code, 0)
+        eq(out, "queued: Pomb unreachable, will sync\n")
+        local queued = assert(fs.read(queue_file(home)))
+        ok(queued:find('"outcome"', 1, true) and queued:find('"--untick"', 1, true), queued)
+    end
+)
 
 test("outcome --rename is never queued when the write cannot reach Pomb", function()
     -- Make every subtask write fail to connect

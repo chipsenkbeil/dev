@@ -1,4 +1,5 @@
 --!strict
+local check = require("@dev/board/check")
 local claims = require("@dev/board/claims")
 local command = require("@dev/command")
 local common = require("@dev/board/cli/common")
@@ -1141,6 +1142,21 @@ local function outcomes_locked_refusal(
     return nil
 end
 
+---Read the commit and change of the working copy a tick runs in, as `check` reads them.
+---@param backend the board
+---@return rev the working-copy commit and change, nil when they cannot be read
+local function tick_rev(backend: core.Backend): core.TickRev?
+    local root = backend.root
+    if not root then
+        return nil
+    end
+    local state = check.state(root)
+    if not state then
+        return nil
+    end
+    return { commit = state.commit, change = state.change }
+end
+
 ---Turn the Done when checklist of a card into outcomes.
 ---@param backend the board
 ---@param card the card
@@ -1186,6 +1202,7 @@ local function convert_outcomes(backend: core.Backend, card: core.Card, opts: Co
     if #fresh.outcomes ~= #items then
         return failure("The outcomes were added but could not be read back to tick them.")
     end
+    local rev = if ticker then tick_rev(backend) else nil
     for i, item in ipairs(items) do
         if not item.done then
             continue
@@ -1198,7 +1215,7 @@ local function convert_outcomes(backend: core.Backend, card: core.Card, opts: Co
         if ticker then
             ok, message = backend:note(
                 card.id,
-                core.tick_record(ticker, i),
+                core.tick_record(ticker, i, rev),
                 fence,
                 { kind = core.NoteKind.STATUS }
             )
@@ -1446,6 +1463,7 @@ function M.outcome(backend: core.Backend, opts: command.Opts, args: command.Args
     if cleared then
         fields.done = false
     end
+    local rev = if mode == OutcomeMode.TICK and ticker then tick_rev(backend) else nil
     local ok, message = backend:set_outcome(card.id, card.outcomes[number].id, fields, fence)
     if not ok then
         return failure(message)
@@ -1453,7 +1471,7 @@ function M.outcome(backend: core.Backend, opts: command.Opts, args: command.Args
     if mode == OutcomeMode.TICK and ticker then
         ok, message = backend:note(
             card.id,
-            core.tick_record(ticker, number),
+            core.tick_record(ticker, number, rev),
             fence,
             { kind = core.NoteKind.STATUS }
         )
