@@ -16,13 +16,13 @@ local ui = require("@dev/ui")
 
 local Style = ui.Style
 local NAME = "^[A-Za-z0-9_-]+$"
-local GROUPS = { "Check your work", "Share it", "Set up a machine or project", "Boxes" }
+local GROUPS = { "Check your work", "Share it", "Set up a machine or project", "Machines" }
 local PAGES_DIR = "generated/commands"
 local HIDDEN = "Hidden"
 local OVERRIDE = "(override)"
 ---The built-in commands whose help lists the commands they run.
 local LISTED: { [string]: { commands: (root: string) -> { string } } } =
-    { push = push, pull = pull, follow = follow }
+    { ["vcs push"] = push, ["vcs pull"] = pull, ["vcs follow"] = follow }
 local TOPIC_WIDTH = 100
 local LESS_FILTER = " -+F"
 local LESS_RAW = " -R"
@@ -579,9 +579,20 @@ local function command_text(
     local out: { string } = {}
     out[#out + 1] = ui.paint(c, "dev " .. name, Style.BOLD)
         .. (row.replaces and " (" .. source_label(row) .. ")" or "")
+        .. (row.short_for and ` (short for dev {table.concat(row.short_for, " ")})` or "")
         .. "\n  "
         .. row.desc
         .. "\n"
+    local prefixed: { string } = {}
+    if row.replaces == registry.Source.GLOBAL then
+        prefixed[#prefixed + 1] = `\`dev global:{name}\``
+    end
+    if row.kind == registry.Kind.OVERRIDE then
+        prefixed[#prefixed + 1] = `\`dev builtin:{name}\``
+    end
+    if #prefixed > 0 then
+        out[#out + 1] = `  the replaced command runs as {table.concat(prefixed, " and ")}\n`
+    end
     if spec.runs_local then
         out[#out + 1] = "  runs here under the remote default, see `dev help remote`\n"
     end
@@ -618,7 +629,8 @@ local function command_text(
     if long and long ~= "" then
         out[#out + 1] = "\n" .. (render_markdown(long):gsub("\n*$", "\n"))
     end
-    out[#out + 1] = built_in_runs(ctx, c, row)
+    local leaf = if row.short_for then reg:find(row.short_for) or row else row
+    out[#out + 1] = built_in_runs(ctx, c, leaf)
     local see_also = spec.see_also
     if see_also and #see_also > 0 then
         local pages: { string } = {}
@@ -701,11 +713,11 @@ end
 ---A parent command's page holds a section for each visible subcommand, nested ones included.
 ---@param reg the registry that answers for the command
 ---@param words the command's words
----@return page the markdown, nil for an unknown or hidden command and for a spec that fails to load
+---@return page the markdown, nil for an unknown, hidden or short-form command, or a spec that fails to load
 ---@return reason why a spec failed to load, nil when the page is made or the command has none
 function M.markdown(reg: registry.Registry, words: { string }): (string?, string?)
     local row = reg:find(words)
-    if not row or row.hidden then
+    if not row or row.hidden or row.short_for then
         return nil, nil
     end
     local out: { string } = {}

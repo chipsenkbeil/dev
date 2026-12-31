@@ -65,16 +65,16 @@ test("a flag the command does not list and a missing subcommand are reported", f
             "# a: A topic",
             "",
             "`dev help --nope`",
-            "`dev tools nope`",
+            "`dev project tools nope`",
             "`dev help -a`",
-            "`dev box ls [--all] --x=1`",
+            "`dev machine ls [--all] --x=1`",
             "",
         }, "\n"),
     })
     eq(problems(root), {
         ".dev/help/a.md:3: `dev help --nope`: dev help takes no flag --nope",
-        ".dev/help/a.md:4: `dev tools nope`: dev tools has no subcommand nope",
-        ".dev/help/a.md:6: `dev box ls [--all] --x=1`: dev box ls takes no flag --x",
+        ".dev/help/a.md:4: `dev project tools nope`: dev project tools has no subcommand nope",
+        ".dev/help/a.md:6: `dev machine ls [--all] --x=1`: dev machine ls takes no flag --x",
     })
     fs.remove(root, { recursive = true })
 end)

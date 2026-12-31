@@ -143,7 +143,7 @@ local function row_refusal(runs: { string }, root: string?): Result?
     return nil
 end
 
----Refuse a command run outside the jj workspace `dev ws new` names for the card.
+---Refuse a command run outside the jj workspace `dev vcs ws new` names for the card.
 ---@param backend the board the command runs on
 ---@param short the card's short id
 ---@return refusal a failure naming the workspace found, nil when the command may go on

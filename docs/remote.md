@@ -342,10 +342,10 @@ whether or not it declares the word. Its patch edits the working copy it runs
 in, so the refusal comes before the ci job starts. Every other command passes.
 
 The lead role is refused only for the commands that declare `requires: lead`.
-Built in, those are `land`, `board land`, `abandon` and `fmt`, the commands a
-lead never runs in the primary checkout. A project command such as `clean` or
-`purge` declares the same word in its spec or header. The lead still runs
-`install`, `push`, `pull` and the rest there.
+Built in, those are `vcs land`, `board land`, `vcs abandon` and `fmt`, the
+commands a lead never runs in the primary checkout. A project command such as
+`clean` or `purge` declares the same word in its spec or header. The lead still
+runs `install`, `push`, `pull` and the rest there.
 
 `WORKSPACE_ROLES`, the set of roles that `requires: workspace` binds, stays in
 code as a fact about the agent and not about a command.
@@ -436,8 +436,7 @@ duration goes as it is. `--job-timeout` without
 passes `--detach` in place of `--follow`, and ci prints the run id and returns.
 
 Read the run later with `ci ps <run> -w`, `ci logs <run>` or `ci ps <run>`.
-`dev ci logs RUN [--job JOB]` runs `ci logs` for the run in the project root,
-for an agent that may call `dev` only.
+`ci logs RUN --job JOB` prints one job's log.
 
 ## Replacing the runner
 
@@ -455,7 +454,7 @@ end
 
 `run` has these fields:
 
-- `run.words`: the command words (`{"test"}`, or `{"box", "ls"}`)
+- `run.words`: the command words (`{"test"}`, or `{"machine", "ls"}`)
 - `run.args`: the arguments for the job
 - `run.detach`: whether `--detach` was given
 - `run.priority`: whether `--priority` was given

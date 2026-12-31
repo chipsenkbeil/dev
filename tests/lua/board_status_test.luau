@@ -851,13 +851,13 @@ test("the freeze reads the pipelines of trunk, which the working copy lacks", fu
     )
 end)
 
-test("the main checkout behind trunk is counted in commits and says dev follow", function()
+test("the main checkout behind trunk is counted in commits and says dev vcs follow", function()
     -- Leave a checkout two commits behind its origin, then one
     local root = board_sandbox_support.sandbox()
     checkout_behind(root, { ["a.txt"] = "a\n" }, 2)
-    eq(trunk.behind_line(root, "mine"), "main checkout: 2 commits behind trunk, run dev follow")
+    eq(trunk.behind_line(root, "mine"), "main checkout: 2 commits behind trunk, run dev vcs follow")
     support.git(root, "merge", "-q", "--ff-only", "origin/master~1")
-    eq(trunk.behind_line(root, "mine"), "main checkout: 1 commit behind trunk, run dev follow")
+    eq(trunk.behind_line(root, "mine"), "main checkout: 1 commit behind trunk, run dev vcs follow")
 
     -- Expect no line once it holds trunk
     support.git(root, "merge", "-q", "--ff-only", "origin/master")
@@ -877,7 +877,7 @@ test("the main checkout on the commit of the last ship is no warning", function(
     end)
 
     -- Expect the line before the ship and none once it names the checkout's commit
-    eq(line, "main checkout: 1 commit behind trunk, run dev follow")
+    eq(line, "main checkout: 1 commit behind trunk, run dev vcs follow")
     eq(recorded, true)
     eq(after, nil)
 end)
@@ -899,7 +899,7 @@ test("the main checkout behind a commit other than the last ship is still counte
         trunk.record_ship("mine", tip)
         line = trunk.behind_line(root, "mine")
     end)
-    eq(line, "main checkout: 1 commit behind trunk, run dev follow")
+    eq(line, "main checkout: 1 commit behind trunk, run dev vcs follow")
 end)
 
 test(
@@ -915,7 +915,7 @@ test(
         eq(code, 0, out)
         eq(
             out,
-            "backend: local\nboard: mine\nmain checkout: 1 commit behind trunk, run dev follow\n"
+            "backend: local\nboard: mine\nmain checkout: 1 commit behind trunk, run dev vcs follow\n"
         )
     end
 )
@@ -2109,7 +2109,7 @@ test("the fake board answers comments as the real local board does", function()
 end)
 
 test("a free-form note opening with Landed change does not hide the land commit", function()
-    -- Post a runner's status note after dev land's own note
+    -- Post a runner's status note after dev board land's own note
     local _, home = board_sandbox_support.local_sandbox()
     local backend = require("@dev/board/localboard").new({
         name = "mine",
@@ -2125,7 +2125,7 @@ test("a free-form note opening with Landed change does not hide the land commit"
 end)
 
 test("the land note written when trunk could not be read still names no commit", function()
-    -- Write the note dev land leaves when it could not read trunk after the land
+    -- Write the note dev board land leaves when it could not read trunk after the land
     local done_note = land.unreadable_note("snksspqxmutq", "dev/implementer/ebd04a08", IN_RANGE)
 
     -- Expect it to stop the search over an older land note

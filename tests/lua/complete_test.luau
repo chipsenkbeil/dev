@@ -136,6 +136,25 @@ test("global flags before the command word are skipped", function()
     eq(values(complete(root, { "-v", "--remote", "w", "--mode", "" })), { "fast", "slow" })
 end)
 
+test("a short form completes as its leaf", function()
+    -- Make a leaf under a folder and a short form of it
+    local root = project({
+        ["grp/w.luau"] = SPEC,
+        ["go.luau"] = 'return require("@dev/command")({ short_for = { "grp", "w" } })\n',
+    })
+
+    -- Complete the short form as a command word with the leaf's summary
+    ok(dev(root, { "__complete", "--", "" }):find("\ngo\tWait for a thing\n", 1, true))
+
+    -- Complete its flags, its flag values and its arguments from the leaf's spec
+    local flags = table.concat(values(complete(root, { "go", "--" })), " ")
+    for _, flag in ipairs({ "--wait", "-w", "--mode", "--label", "--help" }) do
+        ok(flags:find(flag, 1, true), flag)
+    end
+    eq(values(complete(root, { "go", "--mode", "" })), { "fast", "slow" })
+    eq(values(complete(root, { "go", "" })), { "alpha", "beta" })
+end)
+
 test("a provider that fails prints nothing and the command exits 0", function()
     -- Make a command whose provider does not exist
     local root = project({
@@ -191,24 +210,38 @@ test("the card cache gives ids and a stale one is not an error", function()
     dev_os.setenv("XDG_CACHE_HOME", nil)
 end)
 
-test("dev completion prints a script for each shell and refuses another", function()
+test("dev self completion prints a script for each shell and refuses another", function()
     -- Make an empty project
     local root = project({})
 
     -- Print a script for each shell
     for _, shell in ipairs({ "bash", "zsh", "fish", "powershell" }) do
-        local out, code = dev_os.capture({ runtime.exe, "completion", shell }, { cwd = root })
+        local out, code = dev_os.capture(
+            { runtime.exe, "self", "completion", shell },
+            { cwd = root }
+        )
         eq(code, 0)
         ok(out:find("__complete", 1, true), shell)
     end
 
     -- Refuse another shell and list the ones that exist
     local out, code = dev_os.capture(
-        { runtime.exe, "completion", "tcsh" },
+        { runtime.exe, "self", "completion", "tcsh" },
         { cwd = root, stderr = "stdout" }
     )
     eq(code, 2)
     ok(out:find("bash, zsh, fish, powershell", 1, true), out)
+end)
+
+test("a completion script names dev self completion as the way to load it", function()
+    -- Make an empty project
+    local root = project({})
+
+    -- Print each script and expect its load line to name dev self completion
+    for _, shell in ipairs({ "bash", "zsh", "fish", "powershell" }) do
+        local out = dev_os.capture({ runtime.exe, "self", "completion", shell }, { cwd = root })
+        ok(out:find("dev self completion " .. shell, 1, true) ~= nil, shell)
+    end
 end)
 
 test("help --check-topics reports a spec that declares -h and exits 1", function()

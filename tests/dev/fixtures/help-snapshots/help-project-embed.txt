@@ -1,0 +1,53 @@
+dev project embed
+  Give a repo a launcher that fetches a pinned dev release
+
+usage
+  dev project embed [flags] <dir>
+
+flags
+  --tag <string>  The release to pin, such as v0.1.0
+
+arguments
+  <dir>  The project folder to write into (required)
+
+Writes `DIR/vendor/dev/bin/dev`, a POSIX sh launcher, and
+`DIR/vendor/dev/VERSION`, which holds the pinned release tag. The tag is
+the release of the running dev, or `--tag`. A dev with no release tag, such
+as a build from source, needs `--tag`. A second run rewrites both files.
+
+- The launcher downloads the binary for its machine and `SHA256SUMS`,
+checks the digest, keeps the binary in the user's cache folder under the
+tag, and runs it with its arguments. A cached binary is not downloaded
+again.
+- It exits 1 before it runs anything when a download fails or the checksum
+does not match, and it refuses a cache folder that another user owns or
+can write to.
+- `DEV_RELEASE_URL` replaces the folder that holds the assets, and
+`XDG_CACHE_HOME` the cache folder. It needs `curl`. It reads no
+`GITHUB_REPOSITORY`, which ci sets to the project's own repository.
+- It exits 1 when `DIR` is not a directory.
+- Windows is not supported.
+
+Pin the running release in this folder, or a named one in another:
+
+```
+dev project embed .
+dev project embed --tag v0.1.0 ../app
+```
+
+Global flags:
+  -v                      print each command before it runs, and debug log lines
+  -vv                     also log every spawn with its folder, exit code and time
+  -vvv                    also trace every native dev call, and run a .sh command under bash -x (that script only, not the scripts or tools it starts)
+  -vvvv                   also trace calls between dev's Luau modules
+  --remote                run this command on a remote runner, see `dev help remote`
+  --local                 run this command here, whatever the default is (refused for a ci command under DEV_AGENT)
+  --detach                with --remote, start the job and return
+  --priority              with --remote, start the job ahead of normal ci jobs
+  --job-timeout DURATION  with --remote, give the ci run a time limit
+  -C DIR                  run as if dev started in DIR
+  --version               print dev's version and exit
+  -V                      the same as --version
+  --agent NAME            export DEV_AGENT=NAME to the command
+  --agent-key HANDLE      export DEV_AGENT_KEY=HANDLE to the command
+exit 0

@@ -319,8 +319,8 @@ function M.left_line(main: string, commit: string?): string
     return `The primary checkout {main} was left for the lead to follow onto {onto}.`
 end
 
----Run `dev follow` for a main checkout through the launcher to let a project `.dev/follow`
----script replace the built-in.
+---Run `dev vcs follow` for a main checkout through the launcher to let a project
+---`.dev/commands/vcs/follow` script replace the built-in.
 ---With a commit the launcher gets it in `DEV_FOLLOW_REV`, which a project script reads too.
 ---A workspace role never runs it in the primary checkout, so it gets a line naming the commit.
 ---@param main absolute path of the main checkout
@@ -337,7 +337,7 @@ function M.launch(main: string, rev: string?, landed: string?): string
         return "DEV_SELF is not the dev launcher. " .. main .. " was not moved."
     end
     local out = os.capture(
-        { launcher, "follow" },
+        { launcher, "vcs", "follow" },
         { cwd = main, stderr = "stdout", env = { [REV_ENV] = rev or "" } }
     )
     return text.trim(out)

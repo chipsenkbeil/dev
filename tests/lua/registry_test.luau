@@ -232,17 +232,13 @@ test("a project script beats a global script", function()
     local root = make_project()
     scripted(root, ".dev/commands/lint.sh", described("Project lint."))
     scripted(root, ".dev/commands/both.sh", described("Project both."))
-    scripted(root, ".dev/commands/deploy/up.sh", described("Project up."))
     with_global({
-        ["deploy.sh"] = described("Global deploy."),
         ["lint.sh"] = described("Global lint."),
         ["both.sh"] = described("Global both."),
         ["n/x.sh"] = described("Global x."),
         ["n/more.sh"] = described("Global more."),
     }, function()
         local reg = registry.load(root)
-        eq(reg:is_parent("deploy"), true)
-        eq(reg:find({ "deploy", "up" }).source, registry.Source.PROJECT)
         eq(reg:find({ "both" }).desc, "Project both.")
         eq(reg:find({ "both" }).source, registry.Source.PROJECT)
         eq(reg:find({ "lint" }).desc, "Project lint.")
@@ -257,24 +253,22 @@ end)
 test("a global script replaces a built-in subcommand", function()
     local root = make_project()
     with_global({
-        ["tools/install.sh"] = table.concat({
+        ["project/tools/install.sh"] = table.concat({
             "#!/usr/bin/env bash",
             "# Global install.",
             "# flag: mine kind=boolean",
             "",
         }, "\n"),
-        ["box.sh"] = described("Global box."),
     }, function()
         local reg = registry.load(root)
-        local row = reg:find({ "tools", "install" })
+        local row = reg:find({ "project", "tools", "install" })
         eq(row.kind, "override")
         eq(row.source, registry.Source.GLOBAL)
         eq(row.desc, "Global install.")
-        eq(reg:flags({ "tools", "install" }), { "--mine" })
-        eq(reg:shadowed_flags({ "tools", "install" })[1], "--dry-run")
-        eq(reg:find({ "box" }).kind, registry.Kind.BUILTIN)
-        scripted(root, ".dev/commands/tools/install.sh", described("Project install."))
-        local project_row = registry.load(root):find({ "tools", "install" })
+        eq(reg:flags({ "project", "tools", "install" }), { "--mine" })
+        eq(reg:shadowed_flags({ "project", "tools", "install" })[1], "--dry-run")
+        scripted(root, ".dev/commands/project/tools/install.sh", described("Project install."))
+        local project_row = registry.load(root):find({ "project", "tools", "install" })
         eq(project_row.source, registry.Source.PROJECT)
         eq(project_row.desc, "Project install.")
     end)
@@ -317,27 +311,56 @@ test("a builtin word answers from the built-ins under an override", function()
     fs.remove(root, { recursive = true })
 end)
 
-test("a project script shadowing a global folder warns with the global folder's path", function()
+test("a command file and a folder of one name in two layers refuse", function()
     local root = make_project()
     scripted(root, ".dev/commands/g.sh", described("Project g."))
+    scripted(root, ".dev/commands/machine.sh", described("Project machine."))
+    scripted(root, ".dev/commands/p/sub.sh", described("Project sub."))
     with_global({
         ["g/sub.sh"] = described("Global sub."),
+        ["p.sh"] = described("Global p."),
     }, function(dir: string)
+        -- Load the project while collecting every warning it raises
         local warned = {}
         local reg = registry.load(root, {
             warn = function(message: string)
                 warned[#warned + 1] = message
             end,
         })
-        eq(reg:find({ "g" }).source, registry.Source.PROJECT)
-        eq(reg:find({ "g", "sub" }), nil)
-        eq(warned, {
-            "The script "
+
+        -- Refuse a project file over a global folder
+        local row = reg:find({ "g" })
+        eq(
+            row.broken,
+            "The name g is both the command file "
                 .. root
-                .. "/.dev/commands/g.sh shadows the folder "
+                .. "/.dev/commands/g.sh and the folder "
                 .. dir
-                .. "/g. Its subcommands never run.",
-        })
+                .. "/g. A name is a command or a group, never both, so rename one."
+        )
+        eq({ reg:spec(row) }, { nil, row.broken, nil })
+        eq(reg:find({ "g", "sub" }), nil)
+
+        -- Refuse a global file under a project folder
+        eq(
+            reg:find({ "p" }).broken,
+            "The name p is both the command file "
+                .. dir
+                .. "/p.sh and the folder "
+                .. root
+                .. "/.dev/commands/p. A name is a command or a group, never both, so rename one."
+        )
+
+        -- Refuse a project file over a built-in group, and warn of no shadowed folder
+        local machine = reg:find({ "machine" })
+        ok(
+            machine.broken
+                and machine.broken:find("The name machine is both the command file ", 1, true),
+            tostring(machine.broken)
+        )
+        eq(machine.parent, false)
+        eq(reg:find({ "machine", "ls" }), nil)
+        eq(warned, {})
     end)
     fs.remove(root, { recursive = true })
 end)
@@ -391,20 +414,20 @@ end)
 test("the override row names the replaced source", function()
     local root = make_project()
     scripted(root, ".dev/commands/lint.sh", described("My lint."))
-    scripted(root, ".dev/commands/tools/install.sh", described("Project install."))
+    scripted(root, ".dev/commands/project/tools/install.sh", described("Project install."))
     scripted(root, ".dev/commands/shared.sh", described("Project shared."))
     scripted(root, ".dev/commands/own.sh", described("Own."))
     with_global({
         ["fmt.sh"] = described("Global fmt."),
         ["shared.sh"] = described("Global shared."),
-        ["tools/check.sh"] = described("Global check."),
+        ["project/tools/check.sh"] = described("Global check."),
     }, function()
         local reg = registry.load(root)
         eq(reg:find({ "lint" }).replaces, registry.Source.BUILTIN)
         eq(reg:find({ "fmt" }).replaces, registry.Source.BUILTIN)
         eq(reg:find({ "fmt" }).source, registry.Source.GLOBAL)
-        eq(reg:find({ "tools", "install" }).replaces, registry.Source.BUILTIN)
-        eq(reg:find({ "tools", "check" }).replaces, registry.Source.BUILTIN)
+        eq(reg:find({ "project", "tools", "install" }).replaces, registry.Source.BUILTIN)
+        eq(reg:find({ "project", "tools", "check" }).replaces, registry.Source.BUILTIN)
         eq(reg:find({ "shared" }).replaces, registry.Source.GLOBAL)
         eq(reg:find({ "shared" }).source, registry.Source.PROJECT)
         eq(reg:find({ "own" }).replaces, nil)
@@ -413,12 +436,11 @@ test("the override row names the replaced source", function()
     fs.remove(root, { recursive = true })
 end)
 
-test("a script replaces a built-in subcommand but not a built-in parent command", function()
+test("a script in a built-in group's folder replaces a subcommand and adds one", function()
     local root = make_project()
-    scripted(root, ".dev/commands/box.sh", described("Fake box."))
     scripted(
         root,
-        ".dev/commands/tools/install.sh",
+        ".dev/commands/project/tools/install.sh",
         table.concat({
             "#!/usr/bin/env bash",
             "# Fake install.",
@@ -426,18 +448,17 @@ test("a script replaces a built-in subcommand but not a built-in parent command"
             "",
         }, "\n")
     )
-    scripted(root, ".dev/commands/tools/extra.sh", described("Extra tool."))
+    scripted(root, ".dev/commands/project/tools/extra.sh", described("Extra tool."))
     local reg = registry.load(root)
-    eq(reg:find({ "box" }).kind, registry.Kind.BUILTIN)
-    eq(reg:is_parent("box"), true)
-    eq(reg:find({ "tools", "install" }).kind, "override")
-    eq(reg:flags({ "tools", "install" }), { "--fake" })
-    eq(reg:flags({ "tools" }), {})
-    local remote, requires = reg:declared({ "tools", "install" })
+    eq(reg:is_parent({ "project", "tools" }), true)
+    eq(reg:find({ "project", "tools", "install" }).kind, "override")
+    eq(reg:flags({ "project", "tools", "install" }), { "--fake" })
+    eq(reg:flags({ "project", "tools" }), {})
+    local remote, requires = reg:declared({ "project", "tools", "install" })
     eq(remote, nil)
     eq(requires, {})
-    eq(reg:find({ "tools", "extra" }).kind, "local")
-    eq(reg:find({ "tools" }).desc, "Install and check the tools in .dev/tools.tsv")
+    eq(reg:find({ "project", "tools", "extra" }).kind, "local")
+    eq(reg:find({ "project", "tools" }).desc, "Install and check the tools in .dev/tools.tsv")
     fs.remove(root, { recursive = true })
 end)
 
@@ -476,8 +497,8 @@ test("a script named like a builtin command overrides it and keeps its place", f
     fs.remove(root, { recursive = true })
 end)
 
-test("a flat script takes the whole name from a directory of the same name", function()
-    -- Add a flat script beside the directory of the same name
+test("a command file and a folder of one name in one layer refuse", function()
+    -- Add a command file beside the folder of the same name
     local root = make_project()
     scripted(root, ".dev/commands/n.sh", described("Flat n."))
 
@@ -489,18 +510,47 @@ test("a flat script takes the whole name from a directory of the same name", fun
         end,
     })
 
-    -- Check the script replaces the folder and a warning says the subs never run
+    -- Check the name is a broken row, no word below it is a command and no warning is raised
+    local row = reg:find({ "n" })
+    eq(
+        row.broken,
+        "The name n is both the command file "
+            .. root
+            .. "/.dev/commands/n.sh and the folder "
+            .. root
+            .. "/.dev/commands/n. A name is a command or a group, never both, so rename one."
+    )
+    eq(row.parent, false)
+    eq({ reg:spec(row) }, { nil, row.broken, nil })
     eq(reg:is_parent("n"), false)
-    eq(reg:find({ "n" }).desc, "Flat n.")
     eq(reg:find({ "n", "x" }), nil)
-    eq(reg:find({ "n" }).desc, "Flat n.")
-    eq(warned, {
-        "The script "
-            .. root
-            .. "/.dev/commands/n.sh shadows the folder "
-            .. root
-            .. "/.dev/commands/n. Its subcommands never run.",
+    eq(warned, {})
+
+    -- Check the listing keeps the row and every other command
+    local listed = {}
+    for _, listed_row in ipairs(reg:commands()) do
+        listed[listed_row.name] = listed_row
+    end
+    eq(listed["n"].broken, row.broken)
+    eq(listed["a"].broken, nil)
+    fs.remove(root, { recursive = true })
+end)
+
+test("an empty folder beside a command file of its name is no clash", function()
+    local root = make_project()
+    scripted(root, ".dev/commands/e.sh", described("Flat e."))
+    scripted(root, ".dev/commands/e/DESCRIPTION", "Nothing in here.\n", "644")
+    local warned = {}
+    local reg = registry.load(root, {
+        warn = function(message: string)
+            warned[#warned + 1] = message
+        end,
     })
+    local row = reg:find({ "e" })
+    eq(row.broken, nil)
+    eq(row.desc, "Flat e.")
+    eq(row.parent, false)
+    eq(warned, {})
     fs.remove(root, { recursive = true })
 end)
 
@@ -514,6 +564,144 @@ test("a directory with no flat script of the same name gives no warning", functi
     })
     eq(reg:is_parent("n"), true)
     eq(warned, {})
+    fs.remove(root, { recursive = true })
+end)
+
+local function short_form(...)
+    local quoted = {}
+    for _, word in ipairs({ ... }) do
+        quoted[#quoted + 1] = string.format("%q", word)
+    end
+    return table.concat({
+        'local command = require("@dev/command")',
+        "return command({ short_for = { " .. table.concat(quoted, ", ") .. " } })",
+        "",
+    }, "\n")
+end
+
+test("a short form answers with the summary, group and flags of its leaf", function()
+    -- Make a top-level short form of a command file
+    local root = make_project()
+    scripted(root, ".dev/commands/go.luau", short_form("a"), "644")
+    local reg = registry.load(root)
+
+    -- Check the row answers as the leaf does and the spec is the leaf's
+    local row = reg:find({ "go" })
+    eq(row.broken, nil)
+    eq(row.short_for, { "a" })
+    eq(row.desc, "From the Luau command.")
+    eq(row.group, reg:find({ "a" }).group)
+    eq(reg:flags({ "go" }), { "--lua" })
+    local spec = reg:spec(row)
+    eq(spec.summary, "From the Luau command.")
+    fs.remove(root, { recursive = true })
+end)
+
+test("a short form that names no leaf fails to load", function()
+    local root = make_project()
+    local path = scripted(root, ".dev/commands/go.luau", short_form("n", "nope"), "644")
+    local reg = registry.load(root)
+    local row = reg:find({ "go" })
+    eq(row.broken, "The short form " .. path .. " names n nope, which is no command.")
+    eq({ reg:spec(row) }, { nil, row.broken, nil })
+    fs.remove(root, { recursive = true })
+end)
+
+test("a short form that names a group fails to load", function()
+    local root = make_project()
+    local path = scripted(root, ".dev/commands/go.luau", short_form("n"), "644")
+    local row = registry.load(root):find({ "go" })
+    eq(row.broken, "The short form " .. path .. " names n, which is a group, not one command.")
+    fs.remove(root, { recursive = true })
+end)
+
+test("a short form that names another short form fails to load", function()
+    -- Chain a second short form onto the first and point a third at itself
+    local root = make_project()
+    scripted(root, ".dev/commands/first.luau", short_form("a"), "644")
+    local second = scripted(root, ".dev/commands/second.luau", short_form("first"), "644")
+    local selfish = scripted(root, ".dev/commands/selfish.luau", short_form("selfish"), "644")
+    local reg = registry.load(root)
+
+    -- Check the first still loads and the other two refuse, with no loop
+    eq(reg:find({ "first" }).broken, nil)
+    eq(
+        reg:find({ "second" }).broken,
+        "The short form " .. second .. " names first, which is a short form itself."
+    )
+    eq(
+        reg:find({ "selfish" }).broken,
+        "The short form " .. selfish .. " names selfish, which is a short form itself."
+    )
+    fs.remove(root, { recursive = true })
+end)
+
+test("two short forms that name each other fail to load", function()
+    local root = make_project()
+    scripted(root, ".dev/commands/ping.luau", short_form("pong"), "644")
+    scripted(root, ".dev/commands/pong.luau", short_form("ping"), "644")
+    local reg = registry.load(root)
+    ok(reg:find({ "ping" }).broken:find("a short form itself", 1, true))
+    ok(reg:find({ "pong" }).broken:find("a short form itself", 1, true))
+    fs.remove(root, { recursive = true })
+end)
+
+test("a short form below the top level fails to load", function()
+    local root = make_project()
+    local path = scripted(root, ".dev/commands/n/go.luau", short_form("a"), "644")
+    local row = registry.load(root):find({ "n", "go" })
+    eq(
+        row.broken,
+        "The short form "
+            .. path
+            .. " sits below the top level, and a short form is a top-level file."
+    )
+    fs.remove(root, { recursive = true })
+end)
+
+test("a short form spec with another field fails to load", function()
+    local root = make_project()
+    local source = table.concat({
+        'local command = require("@dev/command")',
+        'return command({ summary = "Mine.", short_for = { "a" } })',
+        "",
+    }, "\n")
+    local path = scripted(root, ".dev/commands/go.luau", source, "644")
+    local row = registry.load(root):find({ "go" })
+    eq(
+        row.broken,
+        "the short form "
+            .. path
+            .. " sets `summary` beside `short_for`, and a short form sets no other field"
+    )
+    fs.remove(root, { recursive = true })
+end)
+
+test("a short form takes the remote facts of its leaf and the commands above it", function()
+    -- Make a leaf that never runs remote under a folder that requires a workspace
+    local root = make_project()
+    scripted(root, ".dev/commands/grp/DESCRIPTION", "A group.\n", "644")
+    scripted(
+        root,
+        ".dev/commands/grp/leaf.luau",
+        table.concat({
+            'local command = require("@dev/command")',
+            'return command({ summary = "Leaf.", remote = false, requires = { "workspace" },',
+            "    run = function() end })",
+            "",
+        }, "\n"),
+        "644"
+    )
+    scripted(root, ".dev/commands/go.luau", short_form("grp", "leaf"), "644")
+    local reg = registry.load(root)
+
+    -- Check the row and the declared facts both follow the leaf
+    local row = reg:find({ "go" })
+    eq(row.remote, false)
+    eq(row.requires, { "workspace" })
+    local never_remote, requires = reg:declared({ "go" })
+    eq(never_remote, false)
+    eq(requires, { "workspace" })
     fs.remove(root, { recursive = true })
 end)
 

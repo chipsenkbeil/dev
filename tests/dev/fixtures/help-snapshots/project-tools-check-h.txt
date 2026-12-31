@@ -1,0 +1,11 @@
+dev project tools check
+  Report which of the manifest's tools are missing from PATH
+
+usage
+  dev project tools check [flags]
+
+flags
+  --group <string>
+
+Run `dev project tools check --help` for every flag and argument.
+exit 0

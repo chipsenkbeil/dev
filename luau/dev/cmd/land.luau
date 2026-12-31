@@ -1,72 +1,70 @@
 --!strict
-local board = require("@dev/board")
-local cmd_board = require("@dev/cmd/board")
-local config = require("@dev/config")
-local guards = require("@dev/board/guards")
-local land = require("@dev/board/land")
-local scm = require("@dev/scm")
-local shape = require("@dev/shape")
-local text = require("@dev/text")
 local command = require("@dev/command")
+local config = require("@dev/config")
+local os = require("@dev/os")
+local scm = require("@dev/scm")
+local text = require("@dev/text")
+local vcs = require("@dev/vcs")
 
----The flags of `dev land`.
+---The flags of `dev vcs land`.
 export type Flags = {
-    ---the card to land, the workspace's own when nil
-    card: string?,
-    ---seconds to wait for the landing turn
-    wait: number?,
-    ---the reason to land past a failed change run
-    ignore_change_run: string?,
+    ---print what `jj land` would land and land nothing
+    dry_run: boolean,
+    ---undo the last `jj land`
+    undo: boolean,
 }
 
 ---The workspace a land works on, as `scm.workspace` opens it.
 type Landing = {
     ---the checkout's absolute path
     root: string,
-    ---the checkout's directory name, which names the card
-    name: (self: Landing) -> string,
     ---rebase the change onto trunk, with the problem when it could not
     rebase: (self: Landing) -> (boolean?, string?, { string }?),
     ---land the change, with the output and one line for each change dropped
     merge_into_trunk: (self: Landing) -> (boolean, string, { string }),
 }
 
----The board's card lookup, which the analyzer cannot read from `board.find`.
-type Finder = {
-    ---find the card an id or a unique prefix of one names, with why none matched
-    find_card: (self: Finder, word: string) -> (board.CardHandle?, string?),
-}
-
----How `guards.agent_name` reads, which the analyzer cannot read from its returns.
-type AgentName = (flag: string?) -> (string?, cmd_board.Result?)
-
 local M = {}
 
 local function read_flags(opts: command.Opts): Flags
     return {
-        card = shape.text(opts.card),
-        wait = shape.number(opts.wait),
-        ignore_change_run = shape.text(opts.ignore_change_run),
+        dry_run = opts.dry_run == true,
+        undo = opts.undo == true,
     }
 end
 
-local function land_plain(ctx: command.Ctx, workspace: Landing, flags: Flags): number
-    if flags.card or flags.wait or flags.ignore_change_run then
-        command.usage_error(
-            ctx,
-            "The "
-                .. "--card"
-                .. ", "
-                .. "--wait"
-                .. " and "
-                .. "--ignore-change-run"
-                .. " flags need a project with a board."
-        )
+local function refusal(root: string, flags: Flags): string?
+    local own = config.get(root, "board.land.command")
+    if type(own) == "string" and own ~= "" then
+        return `This repo lands cards with \`{own}\`, so \`dev vcs land\` refuses. Run \`{own}\` instead.`
     end
-    local _, problem = workspace:rebase()
-    if problem then
-        command.note(text.sentence(problem))
-        return 1
+    if config.get(root, "board.backend") == nil then
+        return nil
+    end
+    if os.getenv("DEV_BOARD_LAND") == "1" or flags.dry_run or flags.undo then
+        return nil
+    end
+    return "This repo has a board, so land a card with `dev board land CARD`."
+end
+
+local function jj_land(ctx: command.Ctx, flags: Flags): number
+    if vcs.backend(ctx.root) == vcs.GIT then
+        command.usage_error(ctx, "The --dry-run and --undo flags need a jj repo.")
+    end
+    local word = if flags.undo then "--undo" else "--dry-run"
+    local out, code =
+        os.capture(vcs.with(vcs.base(ctx.root, vcs.JJ), "land", word), { stderr = "stdout" })
+    command.relay(out)
+    return code
+end
+
+local function land_plain(ctx: command.Ctx, workspace: Landing): number
+    if vcs.backend(ctx.root) == vcs.GIT then
+        local _, problem = workspace:rebase()
+        if problem then
+            command.note(text.sentence(problem))
+            return 1
+        end
     end
     local ok, output, dropped = workspace:merge_into_trunk()
     command.relay(output)
@@ -76,68 +74,31 @@ local function land_plain(ctx: command.Ctx, workspace: Landing, flags: Flags): n
     return ok and 0 or 1
 end
 
----Land the change of the workspace dev runs in.
+---Land the change of the workspace dev runs in, in a repo with no board.
 ---
----In a project with a board the workspace's name is the card. The card's own proof refusal stops an
----unproven card, and the `board land` command lands the rest with its turn, note and move. A
----project with no board gets a rebase onto trunk and a land of the change. A
----`.dev/commands/land.luau` replaces all of it.
+---A repo with a board lands a card with `dev board land`, so this refuses there unless
+---`DEV_BOARD_LAND=1` is set or the call is `--dry-run` or `--undo`. A repo that sets
+---`board.land.command` refuses with no exception. A `.dev/commands/vcs/land.luau` replaces all of
+---it.
 ---@param opts the flags
 ---@param ctx the command's context
 ---@return the exit code
 function M.run(opts: command.Opts, ctx: command.Ctx): number
-    -- Read the flags
+    -- Read the flags and refuse what the board owns
     local flags = read_flags(opts)
+    local refused = refusal(ctx.root, flags)
+    if refused then
+        command.note(refused)
+        return 1
+    end
+
+    -- Pass a dry run or an undo to jj
+    if flags.dry_run or flags.undo then
+        return jj_land(ctx, flags)
+    end
 
     -- the generated declaration for the nonstrict scm module does not type its workspace
-    local workspace = scm.workspace(ctx.root) :: Landing
-    if config.get(ctx.root, "board.backend") == nil then
-        return land_plain(ctx, workspace, flags)
-    end
-    local found: board.Board?, message: string? = board.find(workspace)
-    if not found then
-        command.note(text.sentence(message or ""))
-        return 1
-    end
-
-    -- the generated declaration for the nonstrict board module does not type its finder
-    local finder = found :: unknown
-    local card, why = (finder :: Finder):find_card(
-        flags.card or land.workspace_card(workspace:name())
-    )
-    if not card then
-        local named = flags.card and ""
-            or "Cannot land the workspace " .. workspace:name() .. " as a card. "
-        command.note(named .. text.sentence(why or ""))
-        return 1
-    end
-
-    -- the generated declaration for the nonstrict guards module does not type its agent_name
-    local agent_name = guards.agent_name :: unknown
-    local agent, bad = (agent_name :: AgentName)()
-    if bad or not agent then
-        command.note(bad and bad.message or "Needs DEV_AGENT, the name that lands the card.")
-        return 1
-    end
-    local problem = card:land_problem(flags.ignore_change_run)
-    if problem then
-        command.note(
-            "Card " .. card.card.id:sub(1, board.MIN_PREFIX) .. " cannot land. " .. problem
-        )
-        return 1
-    end
-    local landing = table.clone(ctx)
-    landing.name = "board land"
-    landing.argv = { card.card.id }
-    if flags.wait then
-        landing.argv[#landing.argv + 1] = "--wait"
-        landing.argv[#landing.argv + 1] = tostring(flags.wait)
-    end
-    if flags.ignore_change_run then
-        landing.argv[#landing.argv + 1] = "--ignore-change-run"
-        landing.argv[#landing.argv + 1] = flags.ignore_change_run
-    end
-    return cmd_board.invoke("land", landing)
+    return land_plain(ctx, scm.workspace(ctx.root) :: Landing)
 end
 
 return M

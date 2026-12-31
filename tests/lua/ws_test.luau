@@ -7,6 +7,7 @@ local fs = require("@dev/fs")
 local json = require("@dev/json")
 local support = require("./support")
 local sys = require("@dev/sys")
+local registry = require("@dev/registry")
 local ws = require("@dev/cmd/ws")
 
 local DONE_ID = "aaaaaaaa"
@@ -90,7 +91,7 @@ test("new in a jj project fetches the remote of record first", function()
     local root, path, env, log = setup("jj")
 
     -- Create the workspace so the fetch of the remote of record runs first
-    local out, code = support.dev(root, { "ws", "new", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "new", "feat" }, env)
 
     -- Expect the path printed and the fetch logged before the workspace add
     eq(code, 0)
@@ -113,7 +114,7 @@ test("new in a jj project fetches the gerrit remote of record", function()
     env.env.REMOTES = table.concat({ "origin", "gerrit", "" }, "\n")
 
     -- Create the workspace so the fetch targets the gerrit remote
-    local out, code = support.dev(root, { "ws", "new", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "new", "feat" }, env)
 
     -- Expect the fetch to name the gerrit remote
     eq(code, 0)
@@ -143,7 +144,7 @@ test("new in a jj project starts on the local trunk when the fetch fails", funct
     env.split = true
 
     -- Create the workspace while the fetch is set to fail
-    local out, code, err = support.dev(root, { "ws", "new", "feat" }, env)
+    local out, code, err = support.dev(root, { "vcs", "ws", "new", "feat" }, env)
 
     -- Expect the path alone on standard output and one notice on standard error
     eq(code, 0)
@@ -182,7 +183,7 @@ test("new in a jj project refuses a failed fetch with no local trunk", function(
         env.split = true
 
         -- Create the workspace while the fetch is set to fail
-        local out, code, err = support.dev(root, { "ws", "new", "feat" }, env)
+        local out, code, err = support.dev(root, { "vcs", "ws", "new", "feat" }, env)
 
         -- Expect a refusal that names the fetch and the missing trunk, and no folder
         eq(code, 1)
@@ -257,7 +258,7 @@ if dev_os.which("jj") then
                 JJ_EMAIL = IDENT.JJ_EMAIL,
             },
         }
-        local out, new_code = support.dev(root, { "ws", "new", "feat" }, env)
+        local out, new_code = support.dev(root, { "vcs", "ws", "new", "feat" }, env)
 
         -- Expect the workspace made at its path and exit 0
         local path = ws_root .. "/" .. fs.basename(root) .. "/feat"
@@ -272,7 +273,7 @@ test("new in a jj project refuses a missing remote of record", function()
     env.env.REMOTES = ""
 
     -- Create the workspace with no remote so the missing-remote check runs
-    local out, code = support.dev(root, { "ws", "new", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "new", "feat" }, env)
 
     -- Expect a refusal before jj runs or any folder appears
     eq(code, 1)
@@ -287,7 +288,7 @@ test("new in a git project adds a worktree on the fetched trunk", function()
     env.env.REFS = table.concat({ "origin/HEAD", "origin/feat", "origin/main", "" }, "\n")
 
     -- Create the workspace so the worktree branches from the offered main
-    local out, code = support.dev(root, { "ws", "new", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "new", "feat" }, env)
 
     -- Expect a fetch, then a worktree branched from origin/main
     eq(code, 0)
@@ -312,7 +313,7 @@ test("new in a git project starts on the local trunk when the fetch fails", func
     env.split = true
 
     -- Create the workspace while the git fetch is set to fail
-    local out, code, err = support.dev(root, { "ws", "new", "feat" }, env)
+    local out, code, err = support.dev(root, { "vcs", "ws", "new", "feat" }, env)
 
     -- Expect the path alone on standard output and one notice on standard error
     eq(code, 0)
@@ -345,7 +346,7 @@ test("new in a git project refuses a failed fetch with no local trunk", function
     env.split = true
 
     -- Create the workspace while the git fetch is set to fail
-    local out, code, err = support.dev(root, { "ws", "new", "feat" }, env)
+    local out, code, err = support.dev(root, { "vcs", "ws", "new", "feat" }, env)
 
     -- Expect a refusal that names the fetch and the missing trunk, and no folder
     eq(code, 1)
@@ -366,7 +367,7 @@ test("new in a git project refuses a remote with no trunk branch", function()
     env.env.REFS = "origin/dev\n"
 
     -- Create the workspace against a remote that offers no trunk branch
-    local out, code = support.dev(root, { "ws", "new", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "new", "feat" }, env)
 
     -- Expect a refusal after the fetch and no worktree
     eq(code, 1)
@@ -381,7 +382,7 @@ test("new in a git project refuses a missing remote of record", function()
     env.env.REMOTES = ""
 
     -- Create the workspace with no remote so the refusal fires before git runs
-    local out, code = support.dev(root, { "ws", "new", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "new", "feat" }, env)
 
     -- Expect a refusal before git runs or any folder appears
     eq(code, 1)
@@ -395,7 +396,7 @@ test("new outside version control makes a plain folder", function()
     local root, path, env = setup("none")
 
     -- Create the workspace where no version control is found
-    local out, code = support.dev(root, { "ws", "new", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "new", "feat" }, env)
 
     -- Expect the path printed and a plain folder made
     eq(code, 0)
@@ -410,7 +411,7 @@ test("new outside a project refuses and makes no workspace", function()
     env.cwd = bare
 
     -- Create the workspace from a bare folder to check it is refused
-    local out, code = support.dev(root, { "ws", "new", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "new", "feat" }, env)
 
     -- Expect a refusal and no workspace root created
     eq(code, 1)
@@ -425,7 +426,7 @@ test("ws new says it could not make the folder", function()
     assert(fs.write(fs.dirname(path), "not a folder"))
 
     -- Create the workspace under a parent that cannot be a folder
-    local out, code = support.dev(root, { "ws", "new", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "new", "feat" }, env)
 
     -- Expect a sentence of ws that names the folder and quotes the mkdir message
     local prefix = "Could not make the folder " .. fs.dirname(path) .. '. The mkdir command said: "'
@@ -448,7 +449,7 @@ test("ws quotes a reason without a doubled period", function()
     assert(dev_os.run({ "chmod", "555", parent }) == 0, "chmod failed")
 
     -- Create the workspace under the read-only parent
-    local out, code = support.dev(root, { "ws", "new", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "new", "feat" }, env)
     assert(dev_os.run({ "chmod", "755", parent }) == 0, "chmod failed")
 
     -- Expect the sentence to close the quote with one period only
@@ -464,7 +465,7 @@ test("new refuses a path that exists", function()
     assert(fs.mkdir(path, { parents = true }))
 
     -- Create the workspace over a folder that already exists
-    local out, code = support.dev(root, { "ws", "new", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "new", "feat" }, env)
 
     -- Expect a refusal before jj runs
     eq(code, 1)
@@ -516,7 +517,7 @@ test("new prunes the stale git record of its own path", function()
     local root, path, env, log = stale_setup({})
 
     -- Make the workspace again
-    local out, code = support.dev(root, { "ws", "new", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "new", "feat" }, env)
 
     -- Expect the prune before the workspace add
     eq(code, 0, out)
@@ -530,7 +531,7 @@ test("new keeps the record of another removed workspace", function()
     local root, path, env, log = stale_setup({ "/gone/other" })
 
     -- Make the workspace again
-    local out, code = support.dev(root, { "ws", "new", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "new", "feat" }, env)
 
     -- Expect a refusal naming the other record and no prune or add
     eq(code, 1)
@@ -545,7 +546,7 @@ test("new runs no prune when git holds no record of its path", function()
     env.env.WORKTREES = table.concat({ "worktree " .. root, "HEAD x", "", "" }, "\n")
 
     -- Make the workspace
-    local out, code = support.dev(root, { "ws", "new", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "new", "feat" }, env)
 
     -- Expect no prune
     eq(code, 0, out)
@@ -560,7 +561,7 @@ test("DEV_WS_ROOT moves the root and the default is under HOME", function()
     env.env.HOME = home
 
     -- Create the workspace with the root blanked to check the HOME default
-    local out, code = support.dev(root, { "ws", "new", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "new", "feat" }, env)
 
     -- Expect the workspace under HOME's default root
     eq(code, 0)
@@ -571,21 +572,24 @@ test("new needs one plain NAME", function()
     local root, _, env = setup("none")
     for _, case in ipairs({
         {
-            { "ws", "new" },
-            "dev ws new: The argument name is required.\nusage: dev ws new <name>\n",
+            { "vcs", "ws", "new" },
+            "dev vcs ws new: The argument name is required.\nusage: dev vcs ws new <name>\n",
         },
         {
-            { "ws", "new", "a", "b" },
-            "dev ws new: Unexpected argument b.\nusage: dev ws new <name>\n",
+            { "vcs", "ws", "new", "a", "b" },
+            "dev vcs ws new: Unexpected argument b.\nusage: dev vcs ws new <name>\n",
         },
         {
-            { "ws", "new", "a/b" },
-            "dev ws new: NAME is one folder name, got a/b\nusage: dev ws new <name>\n",
+            { "vcs", "ws", "new", "a/b" },
+            "dev vcs ws new: NAME is one folder name, got a/b\nusage: dev vcs ws new <name>\n",
         },
-        { { "ws", "new", "-x" }, "dev ws new: Unknown flag -x.\nusage: dev ws new <name>\n" },
         {
-            { "ws", "rm" },
-            "dev ws rm: The argument name is required.\nusage: dev ws rm [--forgotten] <name>\n",
+            { "vcs", "ws", "new", "-x" },
+            "dev vcs ws new: Unknown flag -x.\nusage: dev vcs ws new <name>\n",
+        },
+        {
+            { "vcs", "ws", "rm" },
+            "dev vcs ws rm: The argument name is required.\nusage: dev vcs ws rm [--forgotten] <name>\n",
         },
     }) do
         local out, code = support.dev(root, case[1], env)
@@ -607,7 +611,7 @@ test("new from a workspace inside the root names the repo by the folder below th
     env.env.PATH = root .. "/bin:" .. dev_os.getenv("PATH")
 
     -- Create the workspace from inside the root to check the repo name
-    local out, code = support.dev(inside, { "ws", "new", "feat" }, env)
+    local out, code = support.dev(inside, { "vcs", "ws", "new", "feat" }, env)
 
     -- Expect the new folder beside the old one under the same repo
     eq(code, 0)
@@ -697,7 +701,7 @@ test("new from a secondary jj workspace outside the root names the main folder",
     env.cwd = outside_caller(root, "jj")
 
     -- Create the workspace so the repo name comes from the main folder
-    local out, code = support.dev(root, { "ws", "new", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "new", "feat" }, env)
 
     -- Expect the new folder under the main folder's name, not the caller's
     eq(code, 0, out)
@@ -712,7 +716,7 @@ test("new from a git worktree outside the root names the main checkout", functio
     env.cwd = outside_caller(root, "git")
 
     -- Create the workspace so the repo name comes from the main checkout
-    local out, code = support.dev(root, { "ws", "new", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "new", "feat" }, env)
 
     -- Expect the new folder under the main checkout's name, not the worktree's
     eq(code, 0, out)
@@ -725,12 +729,12 @@ test("ls and rm from a secondary jj workspace find the main folder's workspaces"
     env.cwd = outside_caller(root, "jj")
 
     -- List the workspaces and expect the one under the main folder
-    local out, code = support.dev(root, { "ws", "ls" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "ls" }, env)
     eq(code, 0, out)
     eq(out, "feat\t" .. path .. "\n")
 
     -- Remove it and expect the folder gone from the main folder
-    out, code = support.dev(root, { "ws", "rm", "feat" }, env)
+    out, code = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
     eq(code, 0, out)
     eq(fs.exists(path), false)
 end)
@@ -743,7 +747,7 @@ test("ls prints each workspace folder with its path", function()
     assert(fs.write(fs.dirname(path) .. "/stray", "x"))
 
     -- List the workspaces so the stray file is checked for skipping
-    local out, code = support.dev(root, { "ws", "ls" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "ls" }, env)
 
     -- Expect the two folders listed and the stray file skipped
     eq(code, 0)
@@ -755,7 +759,7 @@ test("ls prints nothing when the project has no workspaces", function()
     local root, _, env = setup("none")
 
     -- List the workspaces in an empty root to check nothing prints
-    local out, code = support.dev(root, { "ws", "ls" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "ls" }, env)
 
     -- Expect no output
     eq(code, 0)
@@ -767,13 +771,13 @@ test("ls takes no arguments", function()
     local root, _, env = setup("none")
 
     -- List with a stray argument to check the usage error names it
-    local out, code = support.dev(root, { "ws", "ls", "x" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "ls", "x" }, env)
 
     -- Expect a usage error naming it
     eq(code, 2)
     eq(
         out,
-        "dev ws ls: Unknown argument x. This command takes no positional arguments.\nusage: dev ws ls\n"
+        "dev vcs ws ls: Unknown argument x. This command takes no positional arguments.\nusage: dev vcs ws ls\n"
     )
 end)
 
@@ -822,7 +826,7 @@ test("rm moves a jj folder to the trash with its ignored files", function()
     assert(fs.write(path .. "/.env", "secret"))
 
     -- Remove the jj workspace so its ignored file moves to the trash
-    local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
 
     -- Expect the move reported and the workspace forgotten
     eq(code, 0)
@@ -842,7 +846,7 @@ test("rm of a colocated jj workspace prunes the git record", function()
     env.env.GIT_ROOT = root .. "/.git"
 
     -- Remove the workspace so the git worktree record must go with it
-    local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
 
     -- Expect the workspace forgotten and then the git record pruned
     eq(code, 0, out)
@@ -864,7 +868,7 @@ test("rm of a jj workspace that is not colocated runs no git", function()
     env.env.GIT_ROOT = root .. "/.jj/repo/store/git"
 
     -- Remove the workspace
-    local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
 
     -- Expect only the forget in the log
     eq(code, 0, out)
@@ -880,7 +884,7 @@ test("rm succeeds when the git prune of a colocated repo fails", function()
     env.env.FAIL = "1"
 
     -- Remove the workspace with the prune failing
-    local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
 
     -- Expect the removal to finish all the same
     eq(code, 0, out)
@@ -895,7 +899,7 @@ test("rm updates a stale jj workspace before it checks for changes", function()
     env.env.STALE = flag
 
     -- Remove the stale workspace with no manual jj step
-    local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
 
     -- Expect the removal done and the stale flag cleared by update-stale
     eq(code, 0, out)
@@ -910,7 +914,7 @@ test("rm removes a jj workspace whose commit is on trunk", function()
     env.env.LANDED = "1"
 
     -- Remove the workspace whose commit already landed
-    local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
 
     -- Expect the removal done
     eq(code, 0, out)
@@ -923,7 +927,7 @@ test("rm reads the description when it checks a jj workspace", function()
     env.env.TEMPLATE_LOG = log .. ".template"
 
     -- Remove the workspace whose working-copy commit is described
-    local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
 
     -- Expect the removal done and the template to test the description
     eq(code, 0, out)
@@ -938,7 +942,7 @@ test("rm keeps a jj workspace whose update-stale fails", function()
     env.env.UPDATE_FAIL = "1"
 
     -- Remove the workspace with the refresh failing
-    local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
 
     -- Expect a refusal naming the failure and the folder kept
     eq(code, 1)
@@ -952,7 +956,7 @@ test("rm moves a git folder to the trash with its ignored files", function()
     assert(fs.write(path .. "/.env", "secret"))
 
     -- Remove the git worktree so its ignored file moves to the trash
-    local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
 
     -- Expect the move reported and the worktree record pruned
     eq(code, 0)
@@ -972,7 +976,7 @@ test("rm purges trash entries older than one day and keeps newer ones", function
     local old, recent, unstamped = entries.old, entries.recent, entries.unstamped
 
     -- Remove the folder so the trash entry past one day is purged
-    local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
 
     -- Expect the move and the purge of the old entry reported
     eq(code, 0)
@@ -992,7 +996,7 @@ test("rm puts a folder back when the forget fails", function()
     stub(root, "jj", RM_JJ_STUB .. 'if [ -n "$FAIL" ]; then exit 3; fi\n')
 
     -- Remove the folder while jj fails the forget so it is put back
-    local _, code = support.dev(root, { "ws", "rm", "feat" }, env)
+    local _, code = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
 
     -- Expect jj's code, the folder back in place and the trash empty
     eq(code, 3)
@@ -1010,7 +1014,7 @@ test("rm names the trash path when it already exists and keeps the folder", func
     end
 
     -- Remove the folder so the move onto a taken trash path is refused
-    local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
 
     -- Expect the sentence naming the trash path and the folder left in place
     eq(code, 1, out)
@@ -1025,7 +1029,7 @@ test("rm puts a folder back when the git prune fails", function()
     env.env.FAIL = "1"
 
     -- Remove the folder while git fails the prune so it is put back
-    local _, code = support.dev(root, { "ws", "rm", "feat" }, env)
+    local _, code = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
 
     -- Expect git's code, the folder back in place and the trash empty
     eq(code, 3)
@@ -1056,7 +1060,7 @@ test("rm refuses and says so when git worktree list fails", function()
     env.env.LIST_FAIL = "1"
 
     -- Remove the folder while the worktree list fails to check the refusal
-    local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
 
     -- Expect a refusal naming git's code, with the folder kept and no git run
     eq(code, 1)
@@ -1071,7 +1075,7 @@ test("rm refuses a locked git worktree and leaves its folder", function()
     env.env.WORKTREES = worktrees(root, path) .. "locked on a usb stick\n"
 
     -- Remove the folder of a locked worktree to check it is refused
-    local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
 
     -- Expect a refusal naming the unlock, with the folder kept and no git run
     eq(code, 1)
@@ -1095,7 +1099,7 @@ test("rm keeps the record of another git worktree whose folder is gone", functio
         }, "\n")
 
     -- Remove the folder while a gone sibling's record is at risk
-    local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
 
     -- Expect a refusal that names the other record
     eq(code, 1)
@@ -1127,7 +1131,7 @@ test("rm ignores another git worktree that is locked and gone", function()
         }, "\n")
 
     -- Remove the folder with a locked and gone sibling to check the prune runs
-    local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
 
     -- Expect the move to go through and the prune to run
     eq(code, 0, out)
@@ -1138,12 +1142,12 @@ end)
 test("ls does not list the trash", function()
     -- Move a workspace to the trash
     local root, path, env = rm_setup("none")
-    local _, code = support.dev(root, { "ws", "rm", "feat" }, env)
+    local _, code = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
     eq(code, 0)
     eq(fs.exists(trashed(env, root, "feat")), true)
 
     -- List the workspaces after a move to check the trash is left out
-    local out = support.dev(root, { "ws", "ls" }, env)
+    local out = support.dev(root, { "vcs", "ws", "ls" }, env)
 
     -- Expect an empty list and the folder gone from its place
     eq(out, "")
@@ -1157,14 +1161,14 @@ test("ws rm refuses a forgotten folder without --forgotten", function()
     env.env.LOG_CODE = "1"
 
     -- Remove the forgotten folder without the flag to check it is refused
-    local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
 
     -- Expect a refusal that names the flag
     eq(code, 1)
     eq(
         out,
         path
-            .. " is a jj folder that jj no longer tracks. Run `dev ws rm feat "
+            .. " is a jj folder that jj no longer tracks. Run `dev vcs ws rm feat "
             .. "--forgotten` to discard it.\n"
     )
 
@@ -1180,7 +1184,7 @@ test("ws rm --forgotten moves a forgotten folder to the trash", function()
     env.env.LOG_CODE = "1"
 
     -- Remove the forgotten folder with the flag so it moves to the trash
-    local out, code = support.dev(root, { "ws", "rm", "feat", "--forgotten" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "rm", "feat", "--forgotten" }, env)
 
     -- Expect the move reported, with no jj run and the folder gone from its place
     eq(code, 0)
@@ -1196,7 +1200,7 @@ test("ws rm --forgotten refuses a folder jj still lists", function()
     local root, path, env, log = rm_setup("jj")
 
     -- Remove a folder jj still lists with the flag to check it is refused
-    local out, code = support.dev(root, { "ws", "rm", "--forgotten", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "rm", "--forgotten", "feat" }, env)
 
     -- Expect a refusal with the folder kept and no jj run
     eq(code, 1)
@@ -1210,7 +1214,7 @@ test("ws rm --forgotten refuses a git worktree", function()
     local root, path, env, log = rm_setup("git")
 
     -- Remove a git worktree with the flag to check the flag never applies
-    local out, code = support.dev(root, { "ws", "rm", "feat", "--forgotten" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "rm", "feat", "--forgotten" }, env)
 
     -- Expect a refusal with the folder kept and no git run
     eq(code, 1)
@@ -1226,7 +1230,7 @@ test("ws rm moves a stray file to the trash", function()
     assert(fs.write(stray, "x"))
 
     -- Remove the stray file beside the workspace to check it moves to the trash
-    local out, code = support.dev(root, { "ws", "rm", "check.log" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "rm", "check.log" }, env)
 
     -- Expect the file moved
     eq(code, 0)
@@ -1268,7 +1272,7 @@ test("ws rm still refuses a folder with uncommitted changes", function()
     env.env.DIRTY = "changes"
 
     -- Remove the jj folder with changes to check it is refused
-    local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
 
     -- Expect a refusal with the folder kept and no forget
     eq(code, 1)
@@ -1282,7 +1286,7 @@ test("rm moves a plain folder to the trash", function()
     local root, path, env, log = rm_setup("none")
 
     -- Remove the plain folder so it moves to the trash with no vcs run
-    local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
 
     -- Expect the move reported, the folder gone from its place and no vcs run
     eq(code, 0)
@@ -1297,7 +1301,7 @@ test("rm refuses a jj workspace with changes and leaves it in place", function()
     env.env.DIRTY = "changes"
 
     -- Remove the jj workspace with changes to check it stays in place
-    local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
 
     -- Expect a refusal with the folder kept and no forget
     eq(code, 1)
@@ -1312,7 +1316,7 @@ test("rm refuses a git worktree with changes and leaves it in place", function()
     env.env.DIRTY = " M file\n"
 
     -- Remove the git worktree with a modified file to check it is refused
-    local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
 
     -- Expect a refusal with the folder kept and no prune
     eq(code, 1)
@@ -1327,7 +1331,7 @@ test("rm removes an empty jj workspace while jj prints a warning on stderr", fun
     env.env.NOISE = NOISE
 
     -- Remove the workspace
-    local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
 
     -- Expect the removal done, the warning read as no data
     eq(code, 0, out)
@@ -1341,7 +1345,7 @@ test("rm refuses a jj workspace with changes while jj prints a warning", functio
     env.env.DIRTY = "changes"
 
     -- Remove the workspace
-    local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
 
     -- Expect a refusal with the folder kept
     eq(code, 1)
@@ -1356,7 +1360,7 @@ test("rm names the first stderr line when the jj read fails", function()
     env.env.LOG_CODE = "1"
 
     -- Remove the workspace
-    local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
 
     -- Expect the refusal to name the first stderr line and the folder kept
     eq(code, 1)
@@ -1370,7 +1374,7 @@ test("rm leaves a workspace whose state cannot be read", function()
     env.env.LOG_CODE = "1"
 
     -- Remove the jj workspace whose state query fails to check it is kept
-    local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
 
     -- Expect a refusal with the folder kept and no forget
     eq(code, 1)
@@ -1394,7 +1398,7 @@ test("rm leaves the folder when the version control command fails", function()
     )
 
     -- Remove the folder while git fails every command but the probes
-    local _, code = support.dev(root, { "ws", "rm", "feat" }, env)
+    local _, code = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
 
     -- Expect git's code and the folder kept
     eq(code, 3)
@@ -1407,7 +1411,7 @@ test("rm refuses a missing workspace", function()
     assert(fs.remove(path, { recursive = true }))
 
     -- Remove a folder that is already gone to check the refusal names it
-    local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
 
     -- Expect a refusal naming the path
     eq(code, 1)
@@ -1423,7 +1427,7 @@ test("rm refuses a link that points outside the root and deletes nothing", funct
     assert(fs.symlink(outside, path))
 
     -- Remove the link to a folder outside the root to check nothing is deleted
-    local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
 
     -- Expect a refusal with the target and the link both intact
     eq(code, 1)
@@ -1441,7 +1445,7 @@ test("rm refuses a link inside the root as well", function()
     assert(fs.symlink(target, fs.dirname(path) .. "/alias"))
 
     -- Remove the link inside the root to check the folder it points at is kept
-    local _, code = support.dev(root, { "ws", "rm", "alias" }, env)
+    local _, code = support.dev(root, { "vcs", "ws", "rm", "alias" }, env)
 
     -- Expect a refusal with the target kept
     eq(code, 1)
@@ -1454,17 +1458,20 @@ test("rm refuses a NAME that is not one folder name", function()
 
     -- Try each bad NAME in turn to check each gets a usage error
     for _, case in ipairs({
-        { { "ws", "rm" }, "dev ws rm: The argument name is required.\n" },
-        { { "ws", "rm", ".." }, "dev ws rm: NAME is one folder name, got ..\n" },
-        { { "ws", "rm", "" }, "dev ws rm: NAME is one folder name, got \n" },
-        { { "ws", "rm", "../feat" }, "dev ws rm: NAME is one folder name, got ../feat\n" },
-        { { "ws", "rm", "/etc" }, "dev ws rm: NAME is one folder name, got /etc\n" },
-        { { "ws", "rm", "a", "b" }, "dev ws rm: Unexpected argument b.\n" },
-        { { "ws", "rm", "-x" }, "dev ws rm: Unknown flag -x.\n" },
+        { { "vcs", "ws", "rm" }, "dev vcs ws rm: The argument name is required.\n" },
+        { { "vcs", "ws", "rm", ".." }, "dev vcs ws rm: NAME is one folder name, got ..\n" },
+        { { "vcs", "ws", "rm", "" }, "dev vcs ws rm: NAME is one folder name, got \n" },
+        {
+            { "vcs", "ws", "rm", "../feat" },
+            "dev vcs ws rm: NAME is one folder name, got ../feat\n",
+        },
+        { { "vcs", "ws", "rm", "/etc" }, "dev vcs ws rm: NAME is one folder name, got /etc\n" },
+        { { "vcs", "ws", "rm", "a", "b" }, "dev vcs ws rm: Unexpected argument b.\n" },
+        { { "vcs", "ws", "rm", "-x" }, "dev vcs ws rm: Unknown flag -x.\n" },
     }) do
         local out, code = support.dev(root, case[1], env)
         eq(code, 2)
-        eq(out, case[2] .. "usage: dev ws rm [--forgotten] <name>\n")
+        eq(out, case[2] .. "usage: dev vcs ws rm [--forgotten] <name>\n")
     end
 
     -- Expect the folder kept
@@ -1484,7 +1491,7 @@ test("rm refuses the workspace it runs in", function()
     env.env.PATH = root .. "/bin:" .. dev_os.getenv("PATH")
 
     -- Remove the workspace dev runs in to check it is refused
-    local out, code = support.dev(inside, { "ws", "rm", "first" }, env)
+    local out, code = support.dev(inside, { "vcs", "ws", "rm", "first" }, env)
 
     -- Expect a refusal with the folder kept
     eq(code, 1)
@@ -1502,7 +1509,7 @@ test("rm refuses a repo folder that links outside the root", function()
     assert(fs.symlink(outside, fs.dirname(path)))
 
     -- Remove a folder whose repo links outside the root to check the target survives
-    local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
 
     -- Expect a refusal with the outside file intact
     eq(code, 1)
@@ -1667,7 +1674,7 @@ test("prune forgets a jj workspace whose folder is gone", function()
     env.env.ROOTS = "gone1 " .. dir .. "gone1"
 
     -- Prune so the workspace whose folder is gone is forgotten
-    local out, code = support.dev(root, { "ws", "prune" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune" }, env)
 
     -- Expect the workspace reported forgotten
     eq(code, 0, out)
@@ -1694,7 +1701,7 @@ test("prune forgets a jj workspace named for a done card", function()
     env.env.ROOTS = table.concat({ DONE_ID .. " " .. done, OPEN_ID .. " " .. open }, "\n")
 
     -- Prune so only the done card's workspace is forgotten and trashed
-    local out, code = support.dev(root, { "ws", "prune" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune" }, env)
 
     -- Expect only the done card's workspace forgotten and trashed
     eq(code, 0, out)
@@ -1733,7 +1740,7 @@ test("prune dry-run names a jj workspace that is not a done card as left alone",
     env.env.ROOTS = OPEN_ID .. " " .. open
 
     -- Dry-run the prune over the open card's workspace
-    local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune", "--dry-run" }, env)
 
     -- Expect the workspace named as left alone and counted
     eq(code, 0, out)
@@ -1763,7 +1770,7 @@ test("prune dry-run with --idle lists an idle jj workspace and removes nothing",
     env.env.BUSY = busy
 
     -- Dry-run the prune with --idle
-    local out, code = support.dev(root, { "ws", "prune", "--dry-run", "--idle" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune", "--dry-run", "--idle" }, env)
 
     -- Expect the idle workspace listed, the busy one left alone and nothing changed
     eq(code, 0, out)
@@ -1790,7 +1797,7 @@ test("prune --idle finds a jj workspace idle while jj prints a warning on stderr
     env.env.NOISE = NOISE
 
     -- Dry-run the prune with --idle
-    local out, code = support.dev(root, { "ws", "prune", "--dry-run", "--idle" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune", "--dry-run", "--idle" }, env)
 
     -- Expect the workspace listed as idle
     eq(code, 0, out)
@@ -1813,7 +1820,7 @@ test("prune --idle leaves a jj workspace alone when jj refused to snapshot a fil
     env.env.WARN = "Warning: Refused to snapshot some files"
 
     -- Dry-run the prune with --idle
-    local out, code = support.dev(root, { "ws", "prune", "--dry-run", "--idle" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune", "--dry-run", "--idle" }, env)
 
     -- Expect the workspace left alone, not listed as idle
     eq(code, 0, out)
@@ -1841,7 +1848,7 @@ test("prune with --idle trashes an idle jj workspace and leaves one with a chang
     env.env.READS = reads
 
     -- Prune with --idle
-    local out, code = support.dev(root, { "ws", "prune", "--idle" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune", "--idle" }, env)
 
     -- Expect the idle test to read the working copy and its parent outside trunk
     ok(fs.read(reads):find("log -r @ | (@- ~ ::trunk())", 1, true) ~= nil, fs.read(reads))
@@ -1874,7 +1881,7 @@ test("prune without --idle leaves an idle jj workspace and says --idle would rem
     env.env.ROOTS = "idle1 " .. idle
 
     -- Prune without the flag
-    local out, code = support.dev(root, { "ws", "prune" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune" }, env)
 
     -- Expect the workspace named with the hint and kept
     eq(code, 0, out)
@@ -1899,7 +1906,7 @@ test("prune leaves a git worktree that is not a done card alone", function()
     env.env.WORKTREES = worktrees(root, open)
 
     -- Prune so the open card's worktree is named and kept
-    local out, code = support.dev(root, { "ws", "prune" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune" }, env)
 
     -- Expect the worktree named as left alone and nothing removed
     eq(code, 0, out)
@@ -1926,7 +1933,7 @@ test("prune with --idle removes a clean git worktree whose HEAD is in trunk", fu
     env.env.BRANCHES = "master\n"
 
     -- Prune with --idle
-    local out, code = support.dev(root, { "ws", "prune", "--idle" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune", "--idle" }, env)
 
     -- Expect the worktree removed to the trash
     eq(code, 0, out)
@@ -1966,7 +1973,7 @@ test("prune with --idle leaves a git worktree whose HEAD is not in trunk alone",
     env.env.OFF_TRUNK = "1"
 
     -- Prune with --idle
-    local out, code = support.dev(root, { "ws", "prune", "--idle" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune", "--idle" }, env)
 
     -- Expect the worktree left alone and the folder kept
     eq(code, 0, out)
@@ -1996,7 +2003,7 @@ test("prune with --idle keeps an idle workspace it runs in", function()
     env.env.ROOTS = "idle1 " .. inside
 
     -- Prune from inside the workspace with --idle
-    local out, code = support.dev(inside, { "ws", "prune", "--idle" }, env)
+    local out, code = support.dev(inside, { "vcs", "ws", "prune", "--idle" }, env)
 
     -- Expect it kept as the workspace dev runs in and no forget
     eq(code, 0, out)
@@ -2023,7 +2030,7 @@ test("prune with --idle leaves a dirty git worktree alone", function()
     env.env.DIRTY = " M file\n"
 
     -- Prune with --idle
-    local out, code = support.dev(root, { "ws", "prune", "--idle" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune", "--idle" }, env)
 
     -- Expect the worktree left alone
     eq(code, 0, out)
@@ -2048,7 +2055,7 @@ test("prune abandons an empty jj head no workspace or bookmark holds", function(
     env.env.EMPTY = lines(first .. "\t", "0123456789abcdef\tdeploy marker")
 
     -- Prune so both empty heads that nothing holds are abandoned
-    local out, code = support.dev(root, { "ws", "prune" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune" }, env)
 
     -- Expect both heads reported abandoned
     eq(code, 0, out)
@@ -2075,7 +2082,7 @@ test("prune lists a non-empty jj head and a stale bookmark and changes nothing",
     env.env.BOOKMARKS = lines("feat-x", "old")
 
     -- Prune so the non-empty head and both bookmarks are left alone
-    local out, code = support.dev(root, { "ws", "prune" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune" }, env)
 
     -- Expect all three items left alone
     eq(code, 0, out)
@@ -2113,7 +2120,7 @@ test("prune leaves a head whose change id is on trunk but whose interdiff is not
     local root, env, log = change_id_setup("A later\n")
 
     -- Prune so the edited head is weighed against the trunk commit
-    local out, code = support.dev(root, { "ws", "prune" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune" }, env)
 
     -- Expect the head listed as left alone and no abandon
     eq(code, 0, out)
@@ -2127,7 +2134,7 @@ test("prune plans to abandon a head whose change id is on trunk with an empty in
     local root, env = change_id_setup("")
 
     -- Plan the prune
-    local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune", "--dry-run" }, env)
 
     -- Expect the head planned for abandon
     eq(code, 0, out)
@@ -2145,7 +2152,7 @@ test("prune never touches the default workspace or a dirty folder", function()
     env.env.DIRTY = "changes"
 
     -- Prune so the dirty folder is kept and the default is never named
-    local out, code = support.dev(root, { "ws", "prune" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune" }, env)
 
     -- Expect the dirty folder kept and the default workspace unmentioned
     eq(code, 0, out)
@@ -2173,7 +2180,7 @@ test("prune dry-run keeps a dirty jj folder", function()
     env.env.DIRTY = "changes"
 
     -- Dry-run the prune over the dirty folder
-    local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune", "--dry-run" }, env)
 
     -- Expect the folder kept as in the real run, intact and with no jj run
     eq(code, 0, out)
@@ -2198,7 +2205,7 @@ test("prune keeps a folder when jj refuses to snapshot a file", function()
     env.env.WARN = "Warning: Refused to snapshot some files"
 
     -- Prune so the folder jj refused to snapshot is kept
-    local out, code = support.dev(root, { "ws", "prune" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune" }, env)
 
     -- Expect the folder kept as holding changes
     eq(code, 0, out)
@@ -2228,7 +2235,7 @@ test("prune keeps an unreadable jj workspace and names its error", function()
     }, "\n")
 
     -- Prune so the stale workspace is kept with jj's first error line
-    local out, code = support.dev(root, { "ws", "prune" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune" }, env)
 
     -- Expect the workspace kept with jj's first error line
     eq(code, 0, out)
@@ -2257,7 +2264,7 @@ test("prune dry-run plans a stale jj workspace without refreshing it", function(
     env.env.UPDATES = updates
 
     -- Dry-run the prune
-    local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune", "--dry-run" }, env)
 
     -- Expect the removal planned and no update-stale run
     eq(code, 0, out)
@@ -2288,12 +2295,12 @@ test("prune keeps a linked folder in a dry run and a real run", function()
         .. " is a link, not removed."
 
     -- Run a dry run and expect the link kept
-    local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune", "--dry-run" }, env)
     eq(code, 0, out)
     eq(out, lines(kept, "Would prune 0 workspaces and 0 heads. Left 1 item alone."))
 
     -- Run a real run and expect the link kept again
-    out, code = support.dev(root, { "ws", "prune" }, env)
+    out, code = support.dev(root, { "vcs", "ws", "prune" }, env)
     eq(code, 0, out)
     eq(out, lines(kept, "Pruned 0 workspaces and 0 heads. Left 1 item alone."))
 
@@ -2308,7 +2315,7 @@ test("prune purges the old trash entries when it prunes no workspace", function(
     local entries = seed_trash(root, env)
 
     -- Prune so only the old entry is purged
-    local out, code = support.dev(root, { "ws", "prune" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune" }, env)
 
     -- Expect the Purged line for the old entry and nothing else gone
     eq(code, 0, out)
@@ -2333,7 +2340,7 @@ test("prune purges the trash after the workspace lines and before the count", fu
     env.env.ROOTS = "gone1 " .. dir .. "gone1"
 
     -- Prune so the workspace is forgotten and the old entry purged
-    local out, code = support.dev(root, { "ws", "prune" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune" }, env)
 
     -- Expect the workspace line, then the Purged line, then the count
     eq(code, 0, out)
@@ -2360,7 +2367,7 @@ test("prune purges the old trash entries of a git project", function()
     env.env.WORKTREES = worktrees(root, open)
 
     -- Prune so the old entry is purged
-    local out, code = support.dev(root, { "ws", "prune" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune" }, env)
 
     -- Expect the Purged line after the worktree line and before the head lines
     eq(code, 0, out)
@@ -2390,7 +2397,7 @@ test("prune reports an old trash entry it could not purge", function()
     assert(dev_os.run({ "chmod", "555", dir }) == 0, "chmod failed")
 
     -- Prune with the purge failing
-    local out, code = support.dev(root, { "ws", "prune" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune" }, env)
     assert(dev_os.run({ "chmod", "755", dir }) == 0, "chmod failed")
 
     -- Expect the failure named and the entry kept
@@ -2405,7 +2412,7 @@ test("prune dry-run lists the old trash entries and deletes nothing", function()
     local entries = seed_trash(root, env)
 
     -- Dry run so the old entry is listed
-    local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune", "--dry-run" }, env)
 
     -- Expect a Would purge line and every entry still on disk
     eq(code, 0, out)
@@ -2434,7 +2441,7 @@ test("prune dry-run changes nothing", function()
     env.env.BOOKMARKS = lines("old")
 
     -- Dry-run the prune to see every action reported as a plan
-    local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune", "--dry-run" }, env)
 
     -- Expect every action worded as a plan
     eq(code, 0, out)
@@ -2462,7 +2469,7 @@ test("prune dry-run abandons the empty head a forgotten jj workspace frees", fun
     env.env.FREED_EMPTY = ("f"):rep(40) .. "\t\n"
 
     -- Dry-run the prune to see the abandon of the head the forget frees
-    local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune", "--dry-run" }, env)
 
     -- Expect both the forget and the abandon planned
     eq(code, 0, out)
@@ -2488,7 +2495,7 @@ test("prune dry-run lists the non-empty head a forgotten jj workspace frees", fu
     env.env.FREED_STRAYS = ("d"):rep(40) .. "\tchore: bump\n"
 
     -- Dry-run the prune to see the non-empty head the forget frees left alone
-    local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune", "--dry-run" }, env)
 
     -- Expect the forget planned and the head left alone
     eq(code, 0, out)
@@ -2516,7 +2523,7 @@ test("prune dry-run holds the heads of a jj workspace it does not forget", funct
     env.env.FREED_STRAYS = ("d"):rep(40) .. "\tchore: bump\n"
 
     -- Dry-run the prune to check the heads held by a kept workspace are not planned
-    local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune", "--dry-run" }, env)
 
     -- Expect nothing planned for the held heads
     eq(code, 0, out)
@@ -2543,7 +2550,7 @@ test("prune removes git worktrees whose folder is gone or named for a done card"
     env.env.WORKTREES = worktrees(root, gone, done)
 
     -- Prune so the gone worktree and the done one are both removed
-    local out, code = support.dev(root, { "ws", "prune" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune" }, env)
 
     -- Expect both worktrees reported removed
     eq(code, 0, out)
@@ -2585,7 +2592,7 @@ test("prune keeps a dirty git worktree of a done card", function()
     env.env.DIRTY = " M file\n"
 
     -- Prune so the dirty worktree of the done card is kept
-    local out, code = support.dev(root, { "ws", "prune" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune" }, env)
 
     -- Expect the worktree kept as holding changes
     eq(code, 0, out)
@@ -2613,7 +2620,7 @@ test("prune keeps a locked git worktree of a done card", function()
     env.env.WORKTREES = worktrees(root, done) .. "locked\n"
 
     -- Prune so the locked worktree of the done card is kept with its hint
-    local out, code = support.dev(root, { "ws", "prune" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune" }, env)
 
     -- Expect the worktree kept with the unlock hint
     eq(code, 0, out)
@@ -2647,7 +2654,7 @@ test("prune removes a gone worktree before a done one listed ahead of it", funct
     env.env.AFTER = worktrees(root, done)
 
     -- Prune with the done worktree listed first to check the gone one goes first
-    local out, code = support.dev(root, { "ws", "prune" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune" }, env)
 
     -- Expect the gone worktree reported first
     eq(code, 0, out)
@@ -2693,7 +2700,7 @@ test("prune keeps the workspace it runs in", function()
     env.env.ROOTS = DONE_ID .. " " .. inside
 
     -- Prune from inside the workspace to check it is kept
-    local out, code = support.dev(inside, { "ws", "prune" }, env)
+    local out, code = support.dev(inside, { "vcs", "ws", "prune" }, env)
 
     -- Expect it kept as the workspace dev runs in
     eq(code, 0, out)
@@ -2721,7 +2728,7 @@ test("prune dry-run changes no git worktree", function()
     env.env.WORKTREES = worktrees(root, gone, done)
 
     -- Dry-run the prune to check no git worktree is changed
-    local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune", "--dry-run" }, env)
 
     -- Expect both removals worded as a plan
     eq(code, 0, out)
@@ -2750,14 +2757,16 @@ test("prune leaves a done card worktree outside the ws new folder alone", functi
     env.env.WORKTREES = worktrees(root, moved)
 
     -- Dry-run the prune to check the worktree is named and counted
-    local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune", "--dry-run" }, env)
 
     -- Expect a Left line with the folder reason and nothing removed
     eq(code, 0, out)
     eq(
         out,
         lines(
-            "Left worktree " .. DONE_ID .. " alone. Its folder is not where ws new puts it.",
+            "Left worktree "
+                .. DONE_ID
+                .. " alone. Its folder is not where `dev vcs ws new` puts it.",
             "Git keeps no empty heads.",
             "Would prune 0 worktrees and 0 heads. Left 1 item alone."
         )
@@ -2776,7 +2785,7 @@ test("prune dry-run keeps a locked git worktree of a done card", function()
     env.env.WORKTREES = worktrees(root, done) .. "locked\n"
 
     -- Dry-run the prune to check the locked done worktree is kept
-    local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune", "--dry-run" }, env)
 
     -- Expect the worktree kept with the unlock hint
     eq(code, 0, out)
@@ -2809,7 +2818,7 @@ test("prune dry-run keeps a done worktree beside a prunable sibling with a folde
     env.env.WORKTREES = worktrees(root, done, sibling) .. "prunable gitdir file is missing\n"
 
     -- Dry-run the prune to check the done worktree is kept beside its sibling
-    local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune", "--dry-run" }, env)
 
     -- Expect the done worktree kept because a prune would drop the sibling's record
     eq(code, 0, out)
@@ -2842,7 +2851,7 @@ test("prune dry-run removes a done worktree beside a prunable gone one", functio
     env.env.WORKTREES = worktrees(root, done, gone) .. "prunable gone\n"
 
     -- Dry-run the prune to see both git removals planned
-    local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune", "--dry-run" }, env)
 
     -- Expect both removals worded as a plan
     eq(code, 0, out)
@@ -2867,7 +2876,7 @@ test("prune goes on after a failed removal and exits with its code", function()
     env.env.WORKTREES = worktrees(root, dir .. "gone1", dir .. "gone2")
 
     -- Prune with every git removal failing to check both are kept
-    local out, code = support.dev(root, { "ws", "prune" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune" }, env)
 
     -- Expect git's code and both worktrees reported kept
     eq(code, 3, out)
@@ -2892,7 +2901,7 @@ test("prune leaves the empty heads when the abandon fails", function()
     env.env.EMPTY = ("d"):rep(40) .. "\t\n"
 
     -- Prune with the abandon failing to check the empty head is left alone
-    local out, code = support.dev(root, { "ws", "prune" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune" }, env)
 
     -- Expect jj's code and the heads reported left alone
     eq(code, 3, out)
@@ -2960,7 +2969,7 @@ test("rm prints the pid and command of a process inside the workspace", function
     local pid = start_sleep(path)
 
     -- Remove the workspace while the sleep runs
-    local out, code, errors = support.dev(root, { "ws", "rm", "feat" }, env)
+    local out, code, errors = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
     local running = alive(pid)
     stop(pid)
 
@@ -2983,7 +2992,7 @@ test("rm prints no process line for an ssh inside the workspace", function()
     local pid = start_sleep(path, { name = "ssh" })
 
     -- Remove the workspace while it runs
-    local out, code, errors = support.dev(root, { "ws", "rm", "feat" }, env)
+    local out, code, errors = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
     stop(pid)
 
     -- Expect the removal and no warning
@@ -2996,7 +3005,7 @@ test("rm prints no process line when no process is inside the workspace", functi
     -- Remove a workspace nothing runs in
     local root, _, env = rm_setup("jj")
     env.split = true
-    local out, code, errors = support.dev(root, { "ws", "rm", "feat" }, env)
+    local out, code, errors = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
 
     -- Expect no warning on standard error
     eq(code, 0, out)
@@ -3063,7 +3072,7 @@ if dev_os.which("jj") then
         local parent = real_jj(root, "log", "-r", "feat@-", "--no-graph", "-T", "commit_id")
 
         -- Adopt the workspace folder
-        local out, code = support.dev(root, { "ws", "adopt", old }, env)
+        local out, code = support.dev(root, { "vcs", "ws", "adopt", old }, env)
 
         -- Expect the workspace forgotten and added at the target on the same parent
         eq(code, 0, out)
@@ -3089,7 +3098,7 @@ if dev_os.which("jj") then
 
         -- Adopt the workspace folder, with dev reading the config folder jj wrote the alias to
         env.env.XDG_CONFIG_HOME = dev_os.getenv("XDG_CONFIG_HOME")
-        local out, adopt_code = support.dev(root, { "ws", "adopt", old }, env)
+        local out, adopt_code = support.dev(root, { "vcs", "ws", "adopt", old }, env)
 
         -- Expect the new workspace on the trunk commit with the file checked out
         eq(adopt_code, 0, out)
@@ -3103,7 +3112,7 @@ if dev_os.which("jj") then
         assert(fs.write(old .. "/draft", "x"))
 
         -- Adopt the workspace folder
-        local out, code = support.dev(root, { "ws", "adopt", old }, env)
+        local out, code = support.dev(root, { "vcs", "ws", "adopt", old }, env)
 
         -- Expect the refusal, the folder in place and no workspace at the target
         eq(code, 1)
@@ -3121,7 +3130,7 @@ if dev_os.which("jj") then
         eq(code, 0)
 
         -- Adopt the workspace folder
-        local out, adopt_code = support.dev(root, { "ws", "adopt", old }, env)
+        local out, adopt_code = support.dev(root, { "vcs", "ws", "adopt", old }, env)
 
         -- Expect the refusal, the folder in place and no workspace at the target
         eq(adopt_code, 1)
@@ -3136,7 +3145,7 @@ if dev_os.which("jj") then
         assert(fs.mkdir(target, { parents = true }))
 
         -- Adopt the workspace folder
-        local out, code = support.dev(root, { "ws", "adopt", old }, env)
+        local out, code = support.dev(root, { "vcs", "ws", "adopt", old }, env)
 
         -- Expect the refusal with the workspace still at its old folder
         eq(code, 1)
@@ -3167,7 +3176,7 @@ if dev_os.which("jj") then
         env.env.PATH = bin .. ":" .. dev_os.getenv("PATH")
 
         -- Adopt the workspace folder
-        local out, code = support.dev(root, { "ws", "adopt", old }, env)
+        local out, code = support.dev(root, { "vcs", "ws", "adopt", old }, env)
 
         -- Expect the refusal naming the forgotten workspace and the old folder in place
         eq(code, 1, out)
@@ -3182,7 +3191,7 @@ if dev_os.which("jj") then
         assert(fs.write(trash_dir(env, root), "not a folder"))
 
         -- Adopt the workspace folder
-        local out, code = support.dev(root, { "ws", "adopt", old }, env)
+        local out, code = support.dev(root, { "vcs", "ws", "adopt", old }, env)
 
         -- Expect the new workspace at the target and the old folder kept
         eq(code, 1, out)
@@ -3195,11 +3204,11 @@ if dev_os.which("jj") then
     test("adopt refuses a workspace already under the root", function()
         -- Adopt the workspace once so it sits under the root
         local root, old, target, env = adopt_jj_project()
-        local _, first = support.dev(root, { "ws", "adopt", old }, env)
+        local _, first = support.dev(root, { "vcs", "ws", "adopt", old }, env)
         eq(first, 0)
 
         -- Adopt it again
-        local out, code = support.dev(root, { "ws", "adopt", target }, env)
+        local out, code = support.dev(root, { "vcs", "ws", "adopt", target }, env)
 
         -- Expect the refusal and the workspace where it is
         eq(code, 1)
@@ -3213,8 +3222,8 @@ if dev_os.which("jj") then
         local stray = assert(fs.realpath(support.tempdir()))
 
         -- Adopt the stray folder and a path that does not exist
-        local out, code = support.dev(root, { "ws", "adopt", stray }, env)
-        local gone, gone_code = support.dev(root, { "ws", "adopt", stray .. "/none" }, env)
+        local out, code = support.dev(root, { "vcs", "ws", "adopt", stray }, env)
+        local gone, gone_code = support.dev(root, { "vcs", "ws", "adopt", stray .. "/none" }, env)
 
         -- Expect both refused and the stray folder left in place
         eq(code, 1)
@@ -3254,7 +3263,7 @@ if dev_os.which("git") then
         local target = ws_root .. "/" .. fs.basename(root) .. "/feat"
 
         -- Adopt the worktree folder
-        local out, code = support.dev(root, { "ws", "adopt", old }, env)
+        local out, code = support.dev(root, { "vcs", "ws", "adopt", old }, env)
 
         -- Expect the folder moved with its change and git listing the new path
         eq(code, 0, out)
@@ -3269,13 +3278,13 @@ end
 test("adopt needs one PATH", function()
     local root, _, env = setup("none")
     for _, case in ipairs({
-        { { "ws", "adopt" }, "dev ws adopt: The argument path is required.\n" },
-        { { "ws", "adopt", "a", "b" }, "dev ws adopt: Unexpected argument b.\n" },
-        { { "ws", "adopt", "-x" }, "dev ws adopt: Unknown flag -x.\n" },
+        { { "vcs", "ws", "adopt" }, "dev vcs ws adopt: The argument path is required.\n" },
+        { { "vcs", "ws", "adopt", "a", "b" }, "dev vcs ws adopt: Unexpected argument b.\n" },
+        { { "vcs", "ws", "adopt", "-x" }, "dev vcs ws adopt: Unknown flag -x.\n" },
     }) do
         local out, code = support.dev(root, case[1], env)
         eq(code, 2)
-        eq(out, case[2] .. "usage: dev ws adopt <path>\n")
+        eq(out, case[2] .. "usage: dev vcs ws adopt <path>\n")
     end
 end)
 
@@ -3341,7 +3350,7 @@ if dev_os.which("jj") then
         local root, path, env, base = foreign_workspace()
 
         -- Remove it by name
-        local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
+        local out, code = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
 
         -- Expect the move to the trash and the workspace forgotten
         eq(code, 0, out)
@@ -3379,7 +3388,7 @@ if dev_os.which("jj") then
         eq(code, 0)
 
         -- Remove it by name from the sibling
-        local out, rm_code = support.dev(sibling, { "ws", "rm", "feat" }, env)
+        local out, rm_code = support.dev(sibling, { "vcs", "ws", "rm", "feat" }, env)
 
         -- Expect the workspace removed
         eq(rm_code, 0, out)
@@ -3391,7 +3400,7 @@ if dev_os.which("jj") then
         local _, sibling, env, base = sibling_workspace()
 
         -- Remove a name no workspace has
-        local out, rm_code = support.dev(sibling, { "ws", "rm", "nope" }, env)
+        local out, rm_code = support.dev(sibling, { "vcs", "ws", "rm", "nope" }, env)
 
         -- Expect a refusal naming the folder it would be
         eq(rm_code, 1, out)
@@ -3414,7 +3423,7 @@ if dev_os.which("jj") then
         ok(status:find("The working copy is stale", 1, true) ~= nil, status)
 
         -- Remove the workspace
-        local out, rm_code = support.dev(root, { "ws", "rm", "feat" }, env)
+        local out, rm_code = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
 
         -- Expect the workspace removed all the same
         eq(rm_code, 0, out)
@@ -3441,7 +3450,7 @@ if dev_os.which("jj") then
         env.env.PATH = bin .. ":" .. dev_os.getenv("PATH")
 
         -- Remove the workspace
-        local out, code = support.dev(root, { "ws", "rm", "feat" }, env)
+        local out, code = support.dev(root, { "vcs", "ws", "rm", "feat" }, env)
 
         -- Expect jj's message named and the folder kept
         eq(code, 1, out)
@@ -3458,7 +3467,7 @@ if dev_os.which("jj") then
         eq(code, 0)
 
         -- Remove it by name
-        local out, rm_code = support.dev(root, { "ws", "rm", "other" }, env)
+        local out, rm_code = support.dev(root, { "vcs", "ws", "rm", "other" }, env)
 
         -- Expect a refusal with the folder kept and the workspace still listed
         eq(rm_code, 1, out)
@@ -3541,7 +3550,7 @@ if dev_os.which("jj") then
         local root, env, heads = landed_project()
 
         -- Prune so the landed heads go and the unlanded one stays
-        local out, code = support.dev(root, { "ws", "prune" }, env)
+        local out, code = support.dev(root, { "vcs", "ws", "prune" }, env)
 
         -- Expect both landed heads abandoned and the unlanded head listed and kept
         eq(code, 0, out)
@@ -3559,7 +3568,7 @@ if dev_os.which("jj") then
         local root, env, heads = landed_project()
 
         -- Prune so only the heads with an empty interdiff go
-        local out, code = support.dev(root, { "ws", "prune" }, env)
+        local out, code = support.dev(root, { "vcs", "ws", "prune" }, env)
 
         -- Expect the edited head listed as left alone and still present
         eq(code, 0, out)
@@ -3573,7 +3582,7 @@ if dev_os.which("jj") then
         local root, env, heads = landed_project()
 
         -- Plan the prune
-        local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
+        local out, code = support.dev(root, { "vcs", "ws", "prune", "--dry-run" }, env)
 
         -- Expect the plan to name the landed heads and the heads left in place
         eq(code, 0, out)
@@ -3604,7 +3613,7 @@ if dev_os.which("jj") then
         env.env.PATH = bin .. ":" .. dev_os.getenv("PATH")
 
         -- Prune so the abandon fails
-        local out, code = support.dev(root, { "ws", "prune" }, env)
+        local out, code = support.dev(root, { "vcs", "ws", "prune" }, env)
 
         -- Expect the failure code, the heads reported left alone and both still present
         eq(code, 1, out)
@@ -3648,7 +3657,7 @@ test("prune deletes a git branch merged into trunk and keeps an unmerged one", f
     local root, env = branch_project()
 
     -- Prune so the merged branch is deleted
-    local out, code = support.dev(root, { "ws", "prune" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune" }, env)
 
     -- Expect the merged branch gone and the unmerged one listed and kept
     eq(code, 0, out)
@@ -3667,7 +3676,7 @@ test("prune keeps a merged git branch a worktree has checked out", function()
     support.git(root, "worktree", "add", "-q", "-b", "held", dir, "main")
 
     -- Prune so the merged branch goes and the checked-out one stays
-    local out, code = support.dev(root, { "ws", "prune" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune" }, env)
 
     -- Expect no failure and the held branch listed as left alone
     eq(code, 0, out)
@@ -3681,7 +3690,7 @@ test("prune dry-run names the merged git branch and deletes nothing", function()
     local root, env = branch_project()
 
     -- Plan the prune
-    local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
+    local out, code = support.dev(root, { "vcs", "ws", "prune", "--dry-run" }, env)
 
     -- Expect the plan to name the branch while it stays
     eq(code, 0, out)
@@ -3728,7 +3737,7 @@ if dev_os.which("jj") then
         local root, path, env, head = gone_workspace(true)
 
         -- Prune so the gone workspace is judged
-        local out, code = support.dev(root, { "ws", "prune" }, env)
+        local out, code = support.dev(root, { "vcs", "ws", "prune" }, env)
 
         -- Expect the workspace named and kept, with its working copy still there
         eq(code, 0, out)
@@ -3743,7 +3752,7 @@ if dev_os.which("jj") then
         local root, path, env = gone_workspace(true)
 
         -- Plan the prune
-        local out, code = support.dev(root, { "ws", "prune", "--dry-run" }, env)
+        local out, code = support.dev(root, { "vcs", "ws", "prune", "--dry-run" }, env)
 
         -- Expect the plan to name the workspace as kept
         eq(code, 0, out)
@@ -3757,7 +3766,7 @@ if dev_os.which("jj") then
         local root, _, env, head = gone_workspace(false)
 
         -- Prune so the gone workspace is forgotten
-        local out, code = support.dev(root, { "ws", "prune" }, env)
+        local out, code = support.dev(root, { "vcs", "ws", "prune" }, env)
 
         -- Expect the workspace forgotten and its working-copy commit gone
         eq(code, 0, out)
@@ -4182,4 +4191,36 @@ test("adopt names the first stderr line when the parent read fails", function()
         eq(parents, nil)
         eq(why.detail, NOISE)
     end)
+end)
+
+local REPO = dev_os.capture({ "pwd" }):gsub("\n$", "")
+
+test("the workspace commands answer under dev vcs ws with the facts they always had", function()
+    -- Load the built-in registry
+    local reg = registry.load(REPO, { warn = function() end }):view(registry.Source.BUILTIN)
+
+    -- Expect each of the five to be found under vcs ws, never remote and requiring nothing
+    for _, word in ipairs({ "new", "ls", "rm", "prune", "adopt" }) do
+        local words = { "vcs", "ws", word }
+        ok(reg:find(words), `dev vcs ws {word} is a command`)
+        local remote, requires = reg:declared(words)
+        eq({ word, remote, requires }, { word, false, {} })
+    end
+end)
+
+test("the old ws word names no command and exits 2", function()
+    -- Run the old spelling of each workspace command in a throwaway project
+    local root = support.sandbox({ [".dev/config.toml"] = "" }, {})
+    for _, args in ipairs({ { "ws", "new", "feat" }, { "ws", "ls" }, { "ws" } }) do
+        local out, code = support.dev(root, args)
+
+        -- Expect an unknown command, with nothing made
+        eq({ table.concat(args, " "), code }, { table.concat(args, " "), 2 })
+        ok(out:find("ws", 1, true), out)
+    end
+
+    -- Expect the command list to hold no top-level ws
+    local listing = support.dev(root, { "help" })
+    eq(listing:find("\n  ws  ", 1, true), nil)
+    ok(listing:find("\n  vcs  ", 1, true), listing)
 end)

@@ -25,7 +25,7 @@ M.VERIFIER_TOKEN_KEY = "verifier_token"
 ---The sentence for each reason `pomb.new` refuses with
 M.POMB_REFUSALS = {
     [pomb.Reason.BAD_URL] = "The `url` setting of `[board.pomb]` must be an http or "
-        .. "https address in ~/.config/dev/config.toml. Run `dev config` to set it.",
+        .. "https address in ~/.config/dev/config.toml. Run `dev self config` to set it.",
 }
 
 export type Settings = {

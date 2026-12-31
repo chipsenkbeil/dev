@@ -175,12 +175,12 @@ end)
 test("the old hyphenated words are gone", function()
     -- Run the old hyphenated word and see it refused
     local root = project({})
-    local out, code = dev(root, { "box", "install-tools", "b" })
+    local out, code = dev(root, { "machine", "install-tools", "b" })
     eq(code, 2)
-    ok(out:find("dev box: unknown subcommand install-tools", 1, true), out)
+    ok(out:find("dev machine: unknown subcommand install-tools", 1, true), out)
 
     -- Run the new nested words and see them reach the picker
-    out, code = dev(root, { "box", "tools", "install" })
+    out, code = dev(root, { "machine", "tools", "install" })
     eq(code, 2)
     ok(out:find("No box given and no terminal to pick one", 1, true), out)
     fs.remove(root, { recursive = true })
@@ -209,11 +209,38 @@ test("no command word of this repository has a hyphen, at any depth", function()
 
     -- Check the walk reached the deep commands
     ok(#found > 20, "too few commands found: " .. #found)
-    ok(table.concat(found, "\n"):find("box tools install", 1, true), "box tools install missing")
+    ok(
+        table.concat(found, "\n"):find("machine tools install", 1, true),
+        "machine tools install missing"
+    )
 
     -- Check no name holds a hyphen
     for _, name in ipairs(found) do
         ok(not name:find("-", 1, true), "hyphenated command " .. name)
     end
+    fs.remove(root, { recursive = true })
+end)
+
+local function clashes_below(reg, rows, found)
+    for _, row in ipairs(rows) do
+        if row.broken and row.broken:find(" is both the command file ", 1, true) then
+            found[#found + 1] = row.broken
+        end
+        if row.parent then
+            clashes_below(reg, reg:subs(row.words, { all = true }), found)
+        end
+    end
+end
+
+test("no built-in name is both a command file and a folder at any depth", function()
+    -- Walk every builtin row, hidden ones included, collecting each clash sentence
+    local root = support.tempdir()
+    local reg = registry.load(root, { warn = function() end }):view(registry.Source.BUILTIN)
+    local found = {}
+    clashes_below(reg, reg:commands(), found)
+
+    -- Check the walk reached the deep commands and met no clash
+    ok(#reg:subs({ "machine", "tools" }, { all = true }) > 0, "machine tools has no subcommand")
+    eq(found, {})
     fs.remove(root, { recursive = true })
 end)

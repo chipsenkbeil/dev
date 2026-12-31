@@ -56,7 +56,7 @@ local LISTING = table.concat({
 test("ls prints the hub line, a room pair per machine and unreachable for a dead one", function()
     -- List the boxes in plain text
     local root = sandbox(LISTING)
-    local out, code = support.dev(root, { "box", "ls" }, ENV)
+    local out, code = support.dev(root, { "machine", "ls" }, ENV)
     eq(code, 0)
     eq(out:find("\27", 1, true), nil)
     local lines = {}
@@ -121,7 +121,7 @@ local function memory_line(machine: string): string?
 
     -- List the boxes
     local root = sandbox(listing)
-    local out, code = support.dev(root, { "box", "ls" }, ENV)
+    local out, code = support.dev(root, { "machine", "ls" }, ENV)
     eq(code, 0)
 
     -- Remove the project
@@ -164,7 +164,7 @@ end)
 test("ls with no boxes still shows the room lines", function()
     -- List the boxes of a hub with none
     local root = sandbox('{"ok":true,"boxes":[],"cap":{"running":0,"running_max":3},"machines":[]}')
-    local out, code = support.dev(root, { "box", "ls" }, ENV)
+    local out, code = support.dev(root, { "machine", "ls" }, ENV)
     eq(code, 0)
 
     -- Print the room line and say there are no boxes
@@ -219,12 +219,12 @@ test("ls --json and show --json print ci's output byte for byte", function()
     local root = sandbox(document, shown)
 
     -- Print the listing untouched
-    local out, code = support.dev(root, { "box", "ls", "--json" }, ENV)
+    local out, code = support.dev(root, { "machine", "ls", "--json" }, ENV)
     eq(code, 0)
     eq(out, document)
 
     -- Print the shown box untouched
-    out, code = support.dev(root, { "box", "show", "b1", "--json" }, ENV)
+    out, code = support.dev(root, { "machine", "show", "b1", "--json" }, ENV)
     eq(code, 0)
     eq(out, shown)
 

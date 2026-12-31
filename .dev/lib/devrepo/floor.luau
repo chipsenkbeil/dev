@@ -6,6 +6,13 @@ local M = {}
 M.LUAURC = '{ "languageMode": "nonstrict", "lint": { "*": false }, "globals": ["arg"], '
     .. '"aliases": { "dev": "./.dev/types", "lib": "./.dev/lib" } }\n'
 
+---The command of the temporary project, whose run makes the floor dev write its declarations.
+M.COMMAND = "declare"
+
+---The file of that command, which does nothing.
+M.COMMAND_FILE = 'return require("@dev/command")({ summary = "Do nothing", remote = false, '
+    .. "run = function() return 0 end })\n"
+
 ---The folder of the temporary project that holds the floor's declarations.
 M.TYPES = ".dev/types"
 

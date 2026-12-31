@@ -260,7 +260,7 @@ end
 test("abandon sends the query then the review abandon", function()
     -- Abandon a change by its id
     local root, env = abandon_fixture(OPEN_ROW)
-    local out, code = support.dev(root, { "abandon", "I1" }, { env = env })
+    local out, code = support.dev(root, { "vcs", "abandon", "I1" }, { env = env })
     eq(code, 0, out)
 
     -- Query it, then abandon its patch set
@@ -279,7 +279,7 @@ end)
 test("abandon queries a change by its number", function()
     -- Abandon a change by its number
     local root, env = abandon_fixture(OPEN_ROW)
-    local out, code = support.dev(root, { "abandon", "101" }, { env = env })
+    local out, code = support.dev(root, { "vcs", "abandon", "101" }, { env = env })
     eq(code, 0, out)
 
     -- Query it by number, then abandon its patch set
@@ -300,7 +300,7 @@ test("abandon sends the reason as the message", function()
     local root, env = abandon_fixture(OPEN_ROW)
     local out, code = support.dev(
         root,
-        { "abandon", "I1", "--reason", "it's stale" },
+        { "vcs", "abandon", "I1", "--reason", "it's stale" },
         { env = env }
     )
     eq(code, 0, out)
@@ -324,7 +324,7 @@ test("abandon refuses a change that is not open", function()
     -- Refuse each one and send no review
     for _, case in ipairs(cases) do
         local root, env = abandon_fixture(case.row)
-        local out, code = support.dev(root, { "abandon", "I1" }, { env = env })
+        local out, code = support.dev(root, { "vcs", "abandon", "I1" }, { env = env })
         eq(code, 1, out)
         eq(out:find(case.want, 1, true) ~= nil, true, out)
         eq(calls(root):find("review", 1, true), nil, calls(root))
@@ -336,7 +336,7 @@ test("abandon picks the open row among several branches", function()
     -- Offer a merged row before the open one
     local merged = '{"id":"I1","status":"MERGED","currentPatchSet":{"revision":"old000"}}\n'
     local root, env = abandon_fixture(merged .. OPEN_ROW)
-    local out, code = support.dev(root, { "abandon", "I1" }, { env = env })
+    local out, code = support.dev(root, { "vcs", "abandon", "I1" }, { env = env })
     eq(code, 0, out)
 
     -- Abandon the patch set of the open row
@@ -350,7 +350,7 @@ test("abandon reads the query JSON past a warning on standard error", function()
     -- Abandon a change while ssh warns on standard error
     local root, env = abandon_fixture(OPEN_ROW)
     env.STUB_WARN = "Warning: Permanently added 'g.example' to the list of known hosts."
-    local out, code = support.dev(root, { "abandon", "I1" }, { env = env })
+    local out, code = support.dev(root, { "vcs", "abandon", "I1" }, { env = env })
 
     -- Find the change in the JSON and abandon its patch set
     eq(code, 0, out)
@@ -365,7 +365,7 @@ test("abandon shows standard error when the review fails", function()
     local root, env = abandon_fixture(OPEN_ROW)
     env.STUB_WARN = "ssh: review denied by the server"
     env.STUB_FAIL_ON = "gerrit review"
-    local out, code = support.dev(root, { "abandon", "I1" }, { env = env })
+    local out, code = support.dev(root, { "vcs", "abandon", "I1" }, { env = env })
 
     -- Refuse with that text after the query found the change
     eq(code, 1, out)
@@ -381,7 +381,7 @@ test("abandon shows standard error when the query fails", function()
     local root, env = abandon_fixture(OPEN_ROW)
     env.STUB_WARN = "ssh: connect to host g.example port 29418: refused"
     env.STUB_FAIL_ON = "gerrit query"
-    local out, code = support.dev(root, { "abandon", "I1" }, { env = env })
+    local out, code = support.dev(root, { "vcs", "abandon", "I1" }, { env = env })
 
     -- Refuse with that text and send no review
     eq(code, 1, out)
@@ -400,7 +400,7 @@ test("abandon refuses a forge that is not gerrit", function()
     git(root, "remote", "add", "origin", LOCAL)
 
     -- Abandon a change
-    local out, code = support.dev(root, { "abandon", "I1" }, { env = env })
+    local out, code = support.dev(root, { "vcs", "abandon", "I1" }, { env = env })
 
     -- Refuse and call nothing
     eq(code, 1, out)

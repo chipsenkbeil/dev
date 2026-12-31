@@ -2118,10 +2118,10 @@ test("land refuses a caller with no name", function()
     eq(code, 2, out)
     ok(out:find("Needs DEV_AGENT", 1, true), out)
 
-    -- Refuse a land that names no card
+    -- Refuse a land that names no card when the workspace is no card either
     out, code = dev(project, { "board", "land" })
-    eq(code, 2, out)
-    ok(out:find("Needs a card.", 1, true), out)
+    eq(code, 1, out)
+    ok(out:find("Cannot land the workspace", 1, true), out)
 end)
 
 test("land refuses an agent name that is not one word", function()
@@ -2434,7 +2434,7 @@ if has_jj then
         jj(project.root, "workspace", "rename", "elsewhere")
 
         -- Refuse and say how to get a workspace for the card
-        refused(project, id, { "elsewhere", "dev ws new " .. id })
+        refused(project, id, { "elsewhere", "dev vcs ws new " .. id })
     end)
 
     test("land accepts a workspace named r- and the card id", function()
@@ -2458,7 +2458,7 @@ if has_jj then
         jj(project.root, "workspace", "rename", "r" .. id)
 
         -- Refuse and say how to get a workspace for the card
-        refused(project, id, { "r" .. id, "dev ws new " .. id })
+        refused(project, id, { "r" .. id, "dev vcs ws new " .. id })
     end)
 
     test("land refuses when jj cannot read the workspace list", function()
@@ -2527,7 +2527,7 @@ if has_jj then
         local out, code = dev(project, { "board", "turn", id })
         eq(code, 1, out)
         ok(out:find("elsewhere", 1, true), out)
-        ok(out:find("dev ws new " .. id, 1, true), out)
+        ok(out:find("dev vcs ws new " .. id, 1, true), out)
         eq(assert(turn_holder(project.home)).name, "dotfiles/lander")
 
         -- Release the turn from the misnamed workspace
@@ -2867,33 +2867,27 @@ if has_jj then
         end
     )
 
-    test("dev land passes --ignore-change-run on to the board land", function()
-        lands_with_reason(function(id: string)
-            return { "land", "--card", id }
-        end)
-    end)
-
     local function land_without_run(extra)
         -- Verify a card and leave its stub with no runs
         local project, id = gerrit_project(extra)
         local stubs = project.env.PATH:match("^([^:]+)")
         assert(fs.write(stubs .. "/runs.json", '{"runs":[]}'), "write failed")
 
-        -- Land it through dev land
+        -- Land it through dev board land
         local out, code = dev(
             project,
-            { "land", "--card", id },
+            { "board", "land", id },
             { LAND_TRUNK = LAND_TRUNK_KEEP, FETCH_SKIP = "1", PATH = project.env.PATH }
         )
         eq(code, 0, out)
         return out
     end
 
-    test("dev land prints no change run line when the project does not require one", function()
+    test("board land prints no change run line when the project does not require one", function()
         eq(land_without_run():find("No change run of commit", 1, true), nil)
     end)
 
-    test("dev land prints the no change run line once when the project requires one", function()
+    test("board land prints the no change run line once when the project requires one", function()
         local out = land_without_run(REQUIRE_RUN)
 
         -- Print the no-change-run line once
@@ -10293,7 +10287,7 @@ if has_jj then
     end)
 
     local function follow_script(project)
-        local script = project.root .. "/.dev/commands/follow.sh"
+        local script = project.root .. "/.dev/commands/vcs/follow.sh"
         assert(fs.mkdir(fs.dirname(script), { parents = true }))
         local text = table.concat({ "#!/bin/sh", 'echo "followed $PWD"', "" }, "\n")
         assert(fs.write(script, text), "write failed")

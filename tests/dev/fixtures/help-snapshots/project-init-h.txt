@@ -1,0 +1,13 @@
+dev project init
+  Set up a project's version control and remotes
+
+usage
+  dev project init [flags]
+
+flags
+  --name <string>
+  --dry-run
+  --force
+
+Run `dev project init --help` for every flag and argument.
+exit 0

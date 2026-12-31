@@ -371,6 +371,16 @@ test("a global .luau command requires through the global .luaurc", function()
     eq(dev(root, { "helper" }, env), "HI\n")
 end)
 
+test("dev check names no command in a project with no check of its own", function()
+    -- Run check in a project that has no commands
+    local root = project({})
+    local out, code = dev(root, { "check" })
+
+    -- Refuse it as an unknown command
+    eq(code, 2)
+    ok(out:find("dev: unknown command check\n", 1, true), out)
+end)
+
 local function dev_as(root, args, env)
     -- Load the fake root module before the words
     local words = { "-l", REPO .. "/tests/dev/fixtures/fake_root.luau" }
@@ -384,7 +394,7 @@ local function dev_as(root, args, env)
     return dev(root, words, env)
 end
 
-test("the root gate refuses a command other than tools install and check", function()
+test("the root gate refuses a command other than project tools install and check", function()
     -- Pretend to be root on Linux in a project with a command
     local root = project({ ["v.luau"] = "@v.luau" })
     local env = { FAKE_UID = "0", FAKE_OS = "Linux" }
@@ -392,11 +402,16 @@ test("the root gate refuses a command other than tools install and check", funct
     -- Refuse a project command
     local out, code = dev_as(root, { "v" }, env)
     eq(code, 2)
-    eq(out, "As root, dev runs only `dev tools install` and `dev tools check`.\n")
+    eq(out, "As root, dev runs only `dev project tools install` and `dev project tools check`.\n")
 
-    -- Refuse tools check off Linux
-    env.FAKE_OS = "Darwin"
+    -- Refuse the old tools word as root
     out, code = dev_as(root, { "tools", "check" }, env)
+    eq(code, 2)
+    eq(out, "As root, dev runs only `dev project tools install` and `dev project tools check`.\n")
+
+    -- Refuse project tools check off Linux
+    env.FAKE_OS = "Darwin"
+    out, code = dev_as(root, { "project", "tools", "check" }, env)
     eq(code, 2)
     eq(out, "As root, dev runs only on Linux.\n")
 end)
@@ -420,9 +435,9 @@ test(
         ok(out:find("dev fmt: runs on this machine only, so --remote does not apply", 1, true), out)
 
         -- Refuse an unknown subcommand
-        out, code = dev(root, { "tools", "zap" })
+        out, code = dev(root, { "project", "tools", "zap" })
         eq(code, 2)
-        ok(out:find("dev tools: unknown subcommand zap", 1, true), out)
+        ok(out:find("dev project tools: unknown subcommand zap", 1, true), out)
     end
 )
 
@@ -533,7 +548,7 @@ local function overriding_global()
 
     -- Write global commands that shadow the built-in ones
     for name, text in pairs({
-        ["init.sh"] = echoing("global init ran"),
+        ["project/init.sh"] = echoing("global init ran"),
         ["board/ls.sh"] = echoing("global ls ran"),
         ["shared.sh"] = echoing("global shared ran"),
     }) do
@@ -547,19 +562,83 @@ local function overriding_global()
     return { XDG_CONFIG_HOME = config }
 end
 
-test("builtin:init runs the built-in under a global init", function()
-    -- Shadow init with a global command
+test("builtin:project init runs the builtin init under a global project init", function()
+    -- Shadow project init with a global command
     local env = overriding_global()
     local root = project({})
 
-    -- Expect the global command by its bare name
-    eq(dev(root, { "init" }, env), "global init ran\n")
+    -- Expect the global command by its words
+    eq(dev(root, { "project", "init" }, env), "global init ran\n")
 
     -- Expect the built-in help under the builtin prefix
-    local out, code = dev(root, { "builtin:init", "-h" }, env)
+    local out, code = dev(root, { "builtin:project", "init", "-h" }, env)
     eq(code, 0)
     ok(out:find("Set up a project's version control and remotes", 1, true), out)
     ok(not out:find("global init ran", 1, true), out)
+end)
+
+test("the setup commands answer under dev project", function()
+    -- Make a project with no commands of its own
+    local root = project({})
+
+    -- Expect each setup command to answer its help under dev project
+    local out, code = dev(root, { "project", "init", "-h" })
+    eq(code, 0)
+    ok(out:find("dev project init [flags]", 1, true), out)
+    out, code = dev(root, { "project", "embed", "-h" })
+    eq(code, 0)
+    ok(out:find("dev project embed [flags] <dir>", 1, true), out)
+
+    -- Expect the bare group to list both
+    out, code = dev(root, { "project" })
+    eq(code, 2)
+    ok(out:find("Set up a project's version control and remotes", 1, true), out)
+    ok(out:find("Give a repo a launcher that fetches a pinned dev release", 1, true), out)
+end)
+
+test("the old init and embed words name no command", function()
+    -- Make a project with no commands of its own
+    local root = project({})
+
+    -- Refuse each old top-level word
+    for _, word in ipairs({ "init", "embed" }) do
+        local _, code = dev(root, { word })
+        eq({ word, code }, { word, 2 })
+        local out, builtin_code = dev(root, { "builtin:" .. word })
+        eq(builtin_code, 2)
+        eq(out, `The built-in commands have no command {word}.\n`)
+    end
+end)
+
+test("the tool commands answer under dev project tools", function()
+    -- Make a project with no commands of its own
+    local root = project({})
+
+    -- Expect each tool command to answer its help under dev project tools
+    local out, code = dev(root, { "project", "tools", "install", "-h" })
+    eq(code, 0)
+    ok(out:find("dev project tools install [flags] [tool...]", 1, true), out)
+    out, code = dev(root, { "project", "tools", "check", "-h" })
+    eq(code, 0)
+    ok(out:find("dev project tools check [flags]", 1, true), out)
+
+    -- Expect the bare group to list both
+    out, code = dev(root, { "project", "tools" })
+    eq(code, 2)
+    ok(out:find("Report which of the manifest's tools are missing from PATH", 1, true), out)
+    ok(out:find("Install the manifest's tools, by install scope", 1, true), out)
+end)
+
+test("the old tools word names no command and exits 2", function()
+    -- Make a project with no commands of its own
+    local root = project({})
+
+    -- Refuse the old top-level word and its built-in form
+    local _, code = dev(root, { "tools", "check" })
+    eq(code, 2)
+    local out, builtin_code = dev(root, { "builtin:tools", "check" })
+    eq(builtin_code, 2)
+    eq(out, "The built-in commands have no command tools.\n")
 end)
 
 test("builtin:board ls reaches the built-in subcommand under an override", function()
@@ -923,8 +1002,12 @@ test("a project that needs a newer dev never stops the commands that act on dev"
     local calls = {
         { args = { "help" }, code = 0, marker = "Run `dev help -a` for all" },
         { args = { "help", "lint" }, code = 0, marker = "dev lint" },
-        { args = { "completion", "bash" }, code = 0, marker = "complete -F _dev_complete dev" },
-        { args = { "config", "--help" }, code = 0, marker = "dev config" },
+        {
+            args = { "self", "completion", "bash" },
+            code = 0,
+            marker = "complete -F _dev_complete dev",
+        },
+        { args = { "self", "config", "--help" }, code = 0, marker = "dev self config" },
         { args = { "doctor", "--help" }, code = 0, marker = "dev doctor" },
         { args = { "--version" }, code = 0, marker = printed },
         {
@@ -1058,7 +1141,7 @@ test("an override declaring inherit takes the built-in's requires and remote", f
             }, "\n"),
             "        print('fmt ran')"
         ),
-        ["land.sh"] = "#!/usr/bin/env bash\n# Mine.\n# inherit\necho land ran\n",
+        ["vcs/land.sh"] = "#!/usr/bin/env bash\n# Mine.\n# inherit\necho land ran\n",
         ["pull.sh"] = "#!/usr/bin/env bash\n# Mine.\necho pull ran\n",
     })
     assert(os.run({ "git", "-C", root, "init", "-q" }) == 0, "git init failed")
@@ -1068,7 +1151,7 @@ test("an override declaring inherit takes the built-in's requires and remote", f
     local remote, requires = reg:declared({ "fmt" })
     eq(remote, false)
     eq(requires, { "workspace", "lead" })
-    remote, requires = reg:declared({ "land" })
+    remote, requires = reg:declared({ "vcs", "land" })
     eq(remote, false)
     eq(requires, { "workspace", "lead" })
 
@@ -1079,8 +1162,9 @@ test("an override declaring inherit takes the built-in's requires and remote", f
 
     -- Refuse both inheriting overrides to the lead role in the primary checkout
     local lead = { DEV_AGENT = LEAD_AGENT }
-    for _, name in ipairs({ "fmt", "land" }) do
-        local out, code = dev(root, { name }, lead)
+    for _, words in ipairs({ { "fmt" }, { "vcs", "land" } }) do
+        local out, code = dev(root, words, lead)
+        local name = words[#words]
         eq(code, 2)
         ok(out:find(LEAD_REFUSAL, 1, true), out)
         ok(not out:find(name .. " ran", 1, true), out)
@@ -1156,17 +1240,20 @@ test("the built-in commands declare the remote and requires facts they always ha
         "fmt",
         "fetch",
         "help",
-        "init",
+        { "project", "init" },
+        { "project", "embed" },
         "push",
         "pull",
-        "follow",
-        "land",
+        { "vcs", "push" },
+        { "vcs", "pull" },
+        { "vcs", "follow" },
+        { "vcs", "land" },
         "connect",
-        { "tools", "check" },
-        { "box", "ls" },
-        { "ci", "logs" },
+        { "project", "tools", "check" },
+        { "machine", "ls" },
+        { "machine", "connect" },
         { "board", "status" },
-        { "ws", "new" },
+        { "vcs", "ws", "new" },
     }
     for _, entry in ipairs(never) do
         local words = words_of(entry)
@@ -1176,11 +1263,13 @@ test("the built-in commands declare the remote and requires facts they always ha
 
     -- Expect these commands to require a workspace
     local guarded = {
-        "init",
+        { "project", "init" },
         "push",
         "pull",
-        "follow",
-        { "tools", "install" },
+        { "vcs", "push" },
+        { "vcs", "pull" },
+        { "vcs", "follow" },
+        { "project", "tools", "install" },
     }
     for _, entry in ipairs(guarded) do
         local words = words_of(entry)
@@ -1190,7 +1279,7 @@ test("the built-in commands declare the remote and requires facts they always ha
     end
 
     -- Expect these commands to require a workspace and refuse the lead role
-    local lead_guarded = { "fmt", "land", "abandon", { "board", "land" } }
+    local lead_guarded = { "fmt", { "vcs", "land" }, { "vcs", "abandon" }, { "board", "land" } }
     for _, entry in ipairs(lead_guarded) do
         local words = words_of(entry)
         local _, requires = reg:declared(words)
@@ -1317,4 +1406,277 @@ test("a usage error prints the usage line drawn from the spec, for a user run", 
     out, code = dev(root, { "d", "--bogus" }, env)
     eq(code, 2)
     ok(out:find("usage: dev d [--days]", 1, true), out)
+end)
+
+local function short_form(...)
+    local quoted = {}
+    for _, word in ipairs({ ... }) do
+        quoted[#quoted + 1] = string.format("%q", word)
+    end
+    return table.concat({
+        'local command = require("@dev/command")',
+        "return command({ short_for = { " .. table.concat(quoted, ", ") .. " } })",
+        "",
+    }, "\n")
+end
+
+test("a short form runs the leaf it names with the same arguments and exit code", function()
+    -- Make a leaf under a folder and a top-level short form of it
+    local root = project({
+        ["grp/leaf.luau"] = luau(
+            '    summary = "Leaf.",\n    args = { { name = "words", list = true } },',
+            '        print(ctx.name, table.concat(args.words, ","))\n        return 5'
+        ),
+        ["go.luau"] = short_form("grp", "leaf"),
+    })
+
+    -- Expect the short form to print what the leaf does and exit as it does
+    local out, code = dev(root, { "go", "a", "b" })
+    eq(out, "grp leaf\ta,b\n")
+    eq(code, 5)
+    local direct, direct_code = dev(root, { "grp", "leaf", "a", "b" })
+    eq({ out, code }, { direct, direct_code })
+    fs.remove(root, { recursive = true })
+end)
+
+test("a project override of a leaf answers its short form", function()
+    -- Stand a short form for a built-in leaf and override that leaf in the project
+    local root = project({
+        ["go.luau"] = short_form("board", "ls"),
+        ["board/ls.sh"] = echoing("project ls ran"),
+    })
+
+    -- Expect the override to run under the short form
+    eq(dev(root, { "go" }), "project ls ran\n")
+    fs.remove(root, { recursive = true })
+end)
+
+test("a short form follows the remote facts of its leaf", function()
+    -- Make a leaf that never runs on a remote runner and a short form of it
+    local root = project({
+        ["grp/leaf.luau"] = luau(
+            '    summary = "Leaf.",\n    remote = false,',
+            '        print("leaf ran")'
+        ),
+        ["go.luau"] = short_form("grp", "leaf"),
+    })
+
+    -- Expect the plain run to work and --remote to be refused as the leaf's own is
+    eq(dev(root, { "go" }), "leaf ran\n")
+    local out, code = dev(root, { "--remote", "go" })
+    eq(code, 2)
+    ok(
+        out:find("dev grp leaf: runs on this machine only, so --remote does not apply", 1, true),
+        out
+    )
+    fs.remove(root, { recursive = true })
+end)
+
+test("a short form keeps every argument when its leaf takes -v as its own flag", function()
+    -- Make a leaf that owns -v under a folder and a top-level short form of it
+    local root = project({
+        ["grp/leaf.luau"] = luau(
+            table.concat({
+                '    summary = "Leaf.",',
+                "    globals = false,",
+                '    flags = { { name = "verbose", short = "v", kind = "boolean" } },',
+                '    args = { { name = "words", list = true } },',
+            }, "\n"),
+            '        print(tostring(opts.verbose), table.concat(args.words, ","))'
+        ),
+        ["go.luau"] = short_form("grp", "leaf"),
+    })
+
+    -- Expect the short form to pass the flag and both words as the full path does
+    eq(dev(root, { "go", "-v", "a", "b" }), "true\ta,b\n")
+    eq(dev(root, { "grp", "leaf", "-v", "a", "b" }), "true\ta,b\n")
+    fs.remove(root, { recursive = true })
+end)
+
+local VCS_LEAVES = {
+    { "pull" },
+    { "push" },
+    { "follow" },
+    { "abandon" },
+    { "branch", "ls" },
+    { "branch", "archive" },
+    { "branch", "prune" },
+    { "tag", "rm" },
+}
+
+local function vcs_words(leaf)
+    local words = { "vcs" }
+    for _, word in ipairs(leaf) do
+        words[#words + 1] = word
+    end
+    return words
+end
+
+test("the source control commands answer under dev vcs with the facts they had", function()
+    -- Load the built-in registry
+    local reg = registry.load(REPO, { warn = function() end }):view(registry.Source.BUILTIN)
+
+    -- Expect each leaf to load under vcs with a script of its own
+    for _, leaf in ipairs(VCS_LEAVES) do
+        local words = vcs_words(leaf)
+        local name = table.concat(words, " ")
+        local row = reg:find(words)
+        eq({ name, row ~= nil and row.broken }, { name, nil })
+        ok(row.script, name)
+    end
+
+    -- Expect the remote and requires facts the top-level words declared
+    for _, leaf in ipairs({ { "pull" }, { "push" }, { "follow" } }) do
+        local remote, requires = reg:declared(vcs_words(leaf))
+        eq({ leaf[1], remote, requires }, { leaf[1], false, { "workspace" } })
+    end
+    local remote, requires = reg:declared({ "vcs", "abandon" })
+    eq({ remote, requires }, { nil, { "workspace", "lead" } })
+
+    -- Expect the flags the words always took
+    ok(table.concat(reg:flags({ "vcs", "push" }), " "):find("--tag", 1, true))
+    ok(table.concat(reg:flags({ "vcs", "abandon" }), " "):find("--reason", 1, true))
+end)
+
+test("the old top level source control words name no command and exit 2", function()
+    -- Expect the old group and leaf words to be unknown in the registry
+    local reg = registry.load(REPO, { warn = function() end }):view(registry.Source.BUILTIN)
+    for _, words in ipairs({ { "follow" }, { "abandon" }, { "branch" }, { "tag" } }) do
+        eq({ words[1], reg:find(words) }, { words[1], nil })
+    end
+
+    -- Expect a run of each old word to exit 2 as an unknown command
+    local root = project({})
+    for _, words in ipairs({
+        { "follow" },
+        { "abandon", "101" },
+        { "branch", "ls" },
+        { "tag", "rm", "x" },
+    }) do
+        local out, code = dev(root, words)
+        eq({ words[1], code }, { words[1], 2 })
+        ok(out:find("unknown command " .. words[1], 1, true), out)
+    end
+    fs.remove(root, { recursive = true })
+end)
+
+test("dev jj names no command and nor does its old verb, and both exit 2", function()
+    -- Expect the jj group to be unknown in the registry
+    local reg = registry.load(REPO, { warn = function() end }):view(registry.Source.BUILTIN)
+    eq({ reg:find({ "jj" }), reg:find({ "jj", "cheat" }) }, {})
+
+    -- Expect a run of each word to exit 2 as an unknown command
+    local root = project({})
+    for _, words in ipairs({ { "jj" }, { "jj", "cheat" } }) do
+        local out, code = dev(root, words)
+        eq({ table.concat(words, " "), code }, { table.concat(words, " "), 2 })
+        ok(out:find("unknown command jj", 1, true), out)
+    end
+    fs.remove(root, { recursive = true })
+end)
+
+test("dev pull and dev push are short forms of their vcs leaves", function()
+    -- Override the vcs leaves in a project with the flags and arguments of the built-ins
+    local spec = '    summary = "Mine.",\n'
+    local root = project({
+        ["vcs/push.luau"] = luau(
+            spec
+                .. '    flags = { { name = "tag", kind = "string", repeatable = true } },\n'
+                .. '    args = { { name = "remote", list = true } },',
+            table.concat({
+                '        local tags = table.concat(opts.tag or {}, ",")',
+                '        print("push", tags, table.concat(args.remote or {}, ","))',
+            }, "\n")
+        ),
+        ["vcs/pull.luau"] = luau(spec, '        print("pull ran")'),
+    })
+
+    -- Expect the short forms to run the overrides with the same arguments, --tag included
+    eq(dev(root, { "push", "--tag", "v1", "--tag", "v2", "origin" }), "push\tv1,v2\torigin\n")
+    eq(dev(root, { "vcs", "push", "--tag", "v1" }), "push\tv1\t\n")
+    eq(dev(root, { "pull" }), "pull ran\n")
+
+    -- Expect the short form of the built-in to answer with its leaf's help under its own heading
+    local out = dev(REPO, { "help", "push" })
+    ok(out:find("^dev push %(short for dev vcs push%)\n"), out)
+    out = dev(REPO, { "pull", "--help" })
+    ok(out:find("^dev pull %(short for dev vcs pull%)\n"), out)
+    fs.remove(root, { recursive = true })
+end)
+
+local SELF_LEAVES = { "upgrade", "config", "completion" }
+
+test("the commands on dev itself answer under dev self with the facts they had", function()
+    -- Load the built-in registry
+    local reg = registry.load(REPO, { warn = function() end }):view(registry.Source.BUILTIN)
+
+    -- Expect each leaf to load under self with a script of its own and the remote fact it had
+    for _, leaf in ipairs(SELF_LEAVES) do
+        local name = "self " .. leaf
+        local row = reg:find({ "self", leaf })
+        eq({ name, row ~= nil and row.broken }, { name, nil })
+        ok(row.script, name)
+        local remote, requires = reg:declared({ "self", leaf })
+        eq({ name, remote, requires }, { name, false, {} })
+    end
+
+    -- Expect the arguments the words always took
+    local help = dev(REPO, { "self", "completion", "--help" })
+    ok(help:find("dev self completion", 1, true), help)
+end)
+
+test("the old config and completion words name no command and exit 2", function()
+    -- Expect the old leaf words to be unknown in the registry
+    local reg = registry.load(REPO, { warn = function() end }):view(registry.Source.BUILTIN)
+    for _, word in ipairs({ "config", "completion" }) do
+        eq({ word, reg:find({ word }) }, { word, nil })
+    end
+
+    -- Expect a run of each old word to exit 2 as an unknown command
+    local root = project({})
+    for _, words in ipairs({ { "config" }, { "completion", "bash" } }) do
+        local out, code = dev(root, words)
+        eq({ words[1], code }, { words[1], 2 })
+        ok(out:find("unknown command " .. words[1], 1, true), out)
+    end
+    fs.remove(root, { recursive = true })
+end)
+
+test("dev doctor stays at the top and dev self doctor names no command", function()
+    -- Expect doctor at the top to load with the facts it had
+    local reg = registry.load(REPO, { warn = function() end }):view(registry.Source.BUILTIN)
+    local row = reg:find({ "doctor" })
+    eq(row ~= nil and row.broken, nil)
+    ok(row.script)
+    local remote = reg:declared({ "doctor" })
+    eq(remote, false)
+    ok(table.concat(reg:flags({ "doctor" }), " "):find("--profile", 1, true))
+    eq(reg:find({ "self", "doctor" }), nil)
+
+    -- Expect dev doctor to answer its help and dev self doctor to exit 2
+    local root = project({})
+    local help = dev(root, { "doctor", "--help" })
+    ok(help:find("dev doctor", 1, true), help)
+    local out, code = dev(root, { "self", "doctor" })
+    eq({ code, out:find("doctor", 1, true) ~= nil }, { 2, true })
+    fs.remove(root, { recursive = true })
+end)
+
+test("dev upgrade is a short form of dev self upgrade", function()
+    -- Override the self leaf in a project with a script that echoes its arguments
+    local root = project({
+        ["self/upgrade.luau"] = luau(
+            '    summary = "Mine.",\n    args = { { name = "to", list = true } },',
+            '        print("upgrade", table.concat(args.to or {}, ","))'
+        ),
+    })
+
+    -- Expect the short form and the full words to run the override with the same arguments
+    eq(dev(root, { "upgrade", "a", "b" }), "upgrade\ta,b\n")
+    eq(dev(root, { "self", "upgrade", "a", "b" }), "upgrade\ta,b\n")
+
+    -- Expect the short form of the built-in to answer with its leaf's help under its own heading
+    local out = dev(REPO, { "upgrade", "--help" })
+    ok(out:find("^dev upgrade %(short for dev self upgrade%)\n"), out)
+    fs.remove(root, { recursive = true })
 end)

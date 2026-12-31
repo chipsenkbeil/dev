@@ -134,7 +134,7 @@ function M.run(backend: core.Backend, opts: command.Opts, args: command.Args): R
     local short = card.id:sub(1, core.MIN_PREFIX)
     local folder = ws.path(root, short)
     if not folder then
-        return failure(`Card {short} has no workspace. Make one with \`dev ws new {short}\`.`)
+        return failure(`Card {short} has no workspace. Make one with \`dev vcs ws new {short}\`.`)
     end
     local kind, reason = vcs.require(folder)
     if not kind then

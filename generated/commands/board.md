@@ -480,7 +480,7 @@ dev board land [flags] [card] [rest...]
 
 **Arguments**
 
-- `[card]`: The card
+- `[card]`: The card, or the one the workspace is named for
 - `[rest...]`: More cards to land with it (list)
 
 ## dev board lift

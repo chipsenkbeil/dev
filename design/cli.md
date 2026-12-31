@@ -50,7 +50,8 @@ This folder is no help topic. The pages of `docs/` are what `dev help` shows.
 | `jj` | gone. A helper meant only for `jj` lives with the user's own dotfiles. A helper that applies to every source control becomes a `dev vcs` subcommand |
 | `ci` | gone. Use `ci` directly. Open: an agent allowed only `dev` then needs `ci logs` allowed, which is a change to the limits file and needs approval when it comes up |
 | `init` `sync` `tools` `embed` | under `dev project`, where `sync` becomes `update`. `tools` moves last, with 62 files naming it |
-| `upgrade` `config` `doctor` `completion` | under `dev self` |
+| `upgrade` `config` `completion` | under `dev self` |
+| `doctor` | stays at the top, as common as `fmt`. There is no `dev self doctor` |
 | `luautypes` | gone: dev refreshes the declarations on every run |
 | `guide` | gone, with the `guide` program in dotfiles. A plain search in `dev help` takes its place |
 | `box` | the group is renamed `machine`. ci's own `box` noun follows, and a computer that runs jobs is a `host` in ci, dev and the lab's config |

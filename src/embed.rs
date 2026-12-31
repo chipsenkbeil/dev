@@ -8,7 +8,7 @@ static LUAU: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/luau");
 /// The topic docs, as `docs/**` reads them.
 static DOCS: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/docs");
 
-/// The files `dev init` writes, as `init/**` reads them.
+/// The files `dev project init` writes, as `init/**` reads them.
 static INIT: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/init");
 
 /// The LuaLS `---@meta` file of each Luau module, which the build writes from `luau/dev`.

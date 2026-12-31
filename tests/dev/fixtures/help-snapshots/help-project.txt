@@ -1,0 +1,10 @@
+dev project
+  Set up a project and pin dev in it
+
+subcommands
+  embed  Give a repo a launcher that fetches a pinned dev release
+  init   Set up a project's version control and remotes
+  tools  Install and check the tools in .dev/tools.tsv
+
+Run `dev help project <sub>` for a subcommand's flags and arguments.
+exit 0

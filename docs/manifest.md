@@ -2,17 +2,17 @@
 
 ## Overview
 
-`dev tools check` and `dev tools install` read `.dev/tools.tsv` at the project
-root. The header of that file documents its columns and cell syntax. A project
-without it gets "no .dev/tools.tsv" and exit 0.
+`dev project tools check` and `dev project tools install` read `.dev/tools.tsv`
+at the project root. The header of that file documents its columns and cell
+syntax. A project without it gets "no .dev/tools.tsv" and exit 0.
 
 ```
-dev tools check
-dev tools install --dry-run
-dev tools install --system
-dev tools install --user ripgrep
-dev tools install --group base --dry-run
-dev tools check --group rust
+dev project tools check
+dev project tools install --dry-run
+dev project tools install --system
+dev project tools install --user ripgrep
+dev project tools install --group base --dry-run
+dev project tools check --group rust
 ```
 
 `check` reports which tools are on PATH and exits 1 when one is missing.
@@ -88,16 +88,16 @@ In that column:
 
 - `-` drops the tool, and `install` and `check` skip it.
 - `release:`, `script:` and `cargo:` route to their drivers.
-- `system:NAME` names a tool installed outside dev tools, such as the OS or the
-  prelude (`dev.pkg.system`, user scope). `install` prints
-  `installed outside dev tools` and `check` probes PATH.
+- `system:NAME` names a tool installed outside dev project tools, such as the
+  OS or the prelude (`dev.pkg.system`, user scope). `install` prints
+  `installed outside dev project tools` and `check` probes PATH.
 - A bare package or any other channel is a manifest error naming the row.
   `check` prints `[ ] <name>` with the reason, and `install` prints
   `! <name>: a darwin-x86_64 cell takes release:, script:, cargo: or system:`
   and fails.
 
 Every tool therefore comes from a `release:` pin, a `script:` row, `cargo:` or
-something outside dev tools.
+something outside dev project tools.
 
 ### Tools with no macOS binary
 
@@ -111,7 +111,7 @@ macOS, takes `-` in that column.
 
 Such a script is a few lines over `dev.pkg.source`. It takes `--check`,
 `[--dry-run]` and `PKG_FORCE`, and reads the pin named after the tool from
-`PKG_RELEASES` (the pins file `dev tools` gives every script, else
+`PKG_RELEASES` (the pins file `dev project tools` gives every script, else
 `.dev/releases.tsv`).
 
 It fetches and verifies the pin through `dev.pkg.release.fetch`, the code the
@@ -172,14 +172,14 @@ so a project that needs the latter pins it.
 ### A fresh machine
 
 A fresh Ubuntu machine needs a prelude that installs what the driver itself
-uses, then `dev tools install --group base` (or the project's own group). The
-pins need `curl` and `sha256sum`. A project that keeps its prelude as a
-script, such as `scripts/prelude/ubuntu.sh`, runs it first.
+uses, then `dev project tools install --group base` (or the project's own
+group). The pins need `curl` and `sha256sum`. A project that keeps its prelude
+as a script, such as `scripts/prelude/ubuntu.sh`, runs it first.
 
 ### Without sudo
 
 A user without `sudo` splits the work by scope. Root installs the apt packages,
-and the user runs `dev tools install --user` for the pins.
+and the user runs `dev project tools install --user` for the pins.
 
 Keep the root step's package list in a script that root owns, to run no code
 from the user's clone as root.
@@ -191,8 +191,8 @@ reads the row `NAME` of `<project root>/.dev/releases.tsv`, beside the
 manifest. The columns are name, version, sha256, url with `${version}`, and the
 binary's path in the archive (`-` for a bare binary).
 
-As root, `dev tools` copies the manifest and this file into one new folder that
-only root can enter, and the driver reads the pins from that folder.
+As root, `dev project tools` copies the manifest and this file into one new
+folder that only root can enter, and the driver reads the pins from that folder.
 
 The file is checked when it is read:
 
@@ -261,9 +261,9 @@ directory and `~/.cargo/bin` to its own PATH as described under PATH.
 
 ```
 curl -fsSL URL | shasum -a 256
-dev tools install --dry-run NAME
-dev tools install --force NAME
-dev tools check --group base
+dev project tools install --dry-run NAME
+dev project tools install --force NAME
+dev project tools check --group base
 ```
 
 To bump a pin, change the `version` and `sha256` columns of its row and run
@@ -280,14 +280,14 @@ own prelude and its `base` and `rust` groups:
 ```
 bash scripts/prelude/mac.sh
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
-dev tools install --group base
-dev tools install --group rust
-dev tools check
+dev project tools install --group base
+dev project tools install --group rust
+dev project tools check
 ```
 
 A prelude such as `scripts/prelude/mac.sh` builds into `~/.local` the tools the
-first group needs before `dev tools` runs, and needs `curl`, `tar`, `make` and
-a compiler (all from the Xcode tools).
+first group needs before `dev project tools` runs, and needs `curl`, `tar`,
+`make` and a compiler (all from the Xcode tools).
 
 The pins need `curl` and `shasum`. A source build needs Xcode's
 `perl` and `make`.
@@ -312,9 +312,9 @@ rg -o --no-filename 'script:scripts/[^ ",]+' .dev/tools.tsv | sort -u
 
 ## The driver
 
-`dev tools install` and `dev tools check` are built-in commands for any
-project. They run the hidden built-in `dev __pkg` from the project root and
-pass the project's `.dev/tools.tsv` as `--manifest`.
+`dev project tools install` and `dev project tools check` are built-in commands
+for any project. They run the hidden built-in `dev __pkg` from the project root
+and pass the project's `.dev/tools.tsv` as `--manifest`.
 The driver refuses `check` and `install` without `--manifest` and exits 2.
 Nothing writes into `dev`'s own directory.
 
@@ -348,17 +348,18 @@ command's output, indented, under its failure line (`dev.pkg.lib` `run` and
 
 ### Overrides
 
-`.dev/commands/tools.sh` cannot override the `tools` command. A script such
-as `.dev/commands/tools/install.sh` replaces that subcommand for a user, as it
-does any built-in subcommand. As root, dev skips the registry and the driver
-never runs a project script, so the root step of a box build never executes
-project-controlled code. `dev --remote` refuses every `tools` subcommand.
+`.dev/commands/project.sh` cannot override the `project` command. A script such
+as `.dev/commands/project/tools/install.sh` replaces that subcommand for a user,
+as it does any built-in subcommand. As root, dev skips the registry and the
+driver never runs a project script, so the root step of a box build never
+executes project-controlled code. `dev --remote` refuses every `project tools`
+subcommand.
 
 ## As root
 
-As root, `dev` works only on Linux and runs only `tools install` and
-`tools check`. It finds the project by checking which directories exist and
-never runs jj or git.
+As root, `dev` works only on Linux and runs only `project tools install` and
+`project tools check`. It finds the project by checking which directories exist
+and never runs jj or git.
 
 ### Reading the manifest
 
@@ -400,6 +401,6 @@ A bad flag or argument exits 2. As a user it prints the error line and the
 curated help on stderr, like any built-in.
 
 As root, which reads no help machinery, it prints the error line and one
-`usage: dev tools check [--group NAME]`-style line with the subcommand's
-accepted form. `-h` and `--help` are not help as root. They are an unknown
-flag, a usage error with that hint (exit 2).
+`usage: dev project tools check [--group NAME]`-style line with the
+subcommand's accepted form. `-h` and `--help` are not help as root. They are an
+unknown flag, a usage error with that hint (exit 2).

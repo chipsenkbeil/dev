@@ -1,0 +1,11 @@
+dev project embed
+  Give a repo a launcher that fetches a pinned dev release
+
+usage
+  dev project embed [flags] <dir>
+
+flags
+  --tag <string>
+
+Run `dev project embed --help` for every flag and argument.
+exit 0

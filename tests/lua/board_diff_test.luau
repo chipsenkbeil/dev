@@ -190,7 +190,7 @@ test("board diff reads the card workspace and never the primary", function()
     assert(fs.write(root .. "/primary-only.txt", "primary\n"))
     local out, code, err = dev(root, home, { "board", "diff", id }, root)
     eq(code, 1, out)
-    ok(err:find("dev ws new " .. id, 1, true), err)
+    ok(err:find("dev vcs ws new " .. id, 1, true), err)
     ok(not out:find("primary-only", 1, true), out)
 
     -- Refuse a card no board holds

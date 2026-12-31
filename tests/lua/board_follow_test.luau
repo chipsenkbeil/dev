@@ -700,7 +700,7 @@ for _, kind in ipairs({ "jj", "git" }) do
                 DEV_WS_ROOT = os.getenv("DEV_WS_ROOT"),
                 XDG_STATE_HOME = os.getenv("XDG_STATE_HOME"),
             }
-            return support.dev(path, { "ws", "ls" }, { cwd = path, env = env })
+            return support.dev(path, { "vcs", "ws", "ls" }, { cwd = path, env = env })
         end
 
         test(kind .. " take --on starts the workspace on the other card's change", function()
@@ -756,7 +756,7 @@ for _, kind in ipairs({ "jj", "git" }) do
                         cmd_board.take(backend, { SHORT, "--as", "dotfiles/implementer/" .. SHORT })
                 end)
 
-                -- Expect the workspace made and the notice of dev ws new printed
+                -- Expect the workspace made and the notice of dev vcs ws new printed
                 local path = os.getenv("DEV_WS_ROOT") .. "/" .. fs.basename(root) .. "/" .. SHORT
                 eq(result.code, nil, result.message)
                 ok(result.output:find("\nworkspace " .. path, 1, true), result.output)

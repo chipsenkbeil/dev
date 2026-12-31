@@ -22,7 +22,7 @@ local function lines(...)
 end
 
 local function run_embed(...)
-    return os.capture({ support.DEV, "embed", ... }, {
+    return os.capture({ support.DEV, "project", "embed", ... }, {
         cwd = support.tempdir(),
         stderr = "stdout",
         env = { DEV_BOARD_TOKEN = "", XDG_CONFIG_HOME = support.tempdir() },
@@ -92,17 +92,24 @@ test("embed rewrites both files on a second run", function()
     ok(fs.is_exec(bin))
 end)
 
--- Check the pin keeps its own mode when dev embed runs under a tight umask
+-- Check the pin keeps its own mode when dev project embed runs under a tight umask
 test("embed writes VERSION with mode 0644 under a 077 umask", function()
     local project = support.tempdir()
-    local out, code = os.capture(
-        { "sh", "-c", 'umask 077; exec "$0" "$@"', support.DEV, "embed", project, "--tag", TAG },
-        {
-            cwd = support.tempdir(),
-            stderr = "stdout",
-            env = { DEV_BOARD_TOKEN = "", XDG_CONFIG_HOME = support.tempdir() },
-        }
-    )
+    local out, code = os.capture({
+        "sh",
+        "-c",
+        'umask 077; exec "$0" "$@"',
+        support.DEV,
+        "project",
+        "embed",
+        project,
+        "--tag",
+        TAG,
+    }, {
+        cwd = support.tempdir(),
+        stderr = "stdout",
+        env = { DEV_BOARD_TOKEN = "", XDG_CONFIG_HOME = support.tempdir() },
+    })
     eq(code, 0, out)
     eq(bit32.band(assert(fs.stat(`{project}/vendor/dev/VERSION`)).mode, 511), READ_WRITE)
 end)

@@ -93,11 +93,11 @@ snapshot dev
 snapshot help help
 snapshot help-a help -a
 snapshot topic-fixture help fixture
-for command in lint fmt test build run fetch push pull init tools help greet seed plumbing widget; do
+for command in lint fmt test build run fetch push pull project help greet seed plumbing widget; do
     snapshot "help-$command" help "$command"
     snapshot "$command-h" "$command" -h
 done
-for sub in "tools install" "tools check" "widget save" "widget diff"; do
+for sub in "project init" "project embed" "project tools" "project tools install" "project tools check" "widget save" "widget diff"; do
     read -r -a words <<<"$sub"
     name=${sub// /-}
     snapshot "help-$name" help "${words[@]}"
@@ -163,15 +163,15 @@ assert_eq "help --check-topics fails on a script that declares -h" "$?" "1"
 assert_contains "help --check-topics names the script" "$out" ".dev/commands/reserved.sh:1:"
 assert_contains "dev help warns about a reserved flag" "$(cd "$PROJ" && "$FIXDEV" help reserved 2>&1)" "\`--help\` is dev's own"
 rm "$PROJ/.dev/commands/reserved.sh"
-check_topic subcheck $'# subcheck: Quotes noun subcommands\n\nRun `dev tools install --dry-run`.'
+check_topic subcheck $'# subcheck: Quotes noun subcommands\n\nRun `dev project tools install --dry-run`.'
 assert_eq "help --check-topics accepts a real noun subcommand with its flag" "$rc" "0"
-check_topic badsub $'# badsub: Quotes a subcommand the noun lacks\n\nRun `dev tools frob`.\n\n```\ndev tools frob\n```'
+check_topic badsub $'# badsub: Quotes a subcommand the noun lacks\n\nRun `dev project tools frob`.\n\n```\ndev project tools frob\n```'
 assert_eq "help --check-topics fails on a made-up subcommand of a built-in noun" "$rc" "1"
-assert_contains "help --check-topics names the line and the bad subcommand" "$out" ".dev/help/badsub.md:3: \`dev tools frob\`: dev tools has no subcommand frob"
+assert_contains "help --check-topics names the line and the bad subcommand" "$out" ".dev/help/badsub.md:3: \`dev project tools frob\`: dev project tools has no subcommand frob"
 assert_contains "help --check-topics checks a fenced subcommand too" "$out" ".dev/help/badsub.md:6:"
-check_topic subflag $'# subflag: Quotes a flag the subcommand lacks\n\nRun `dev tools check --no-such-flag`.'
+check_topic subflag $'# subflag: Quotes a flag the subcommand lacks\n\nRun `dev project tools check --no-such-flag`.'
 assert_eq "help --check-topics fails on a flag the subcommand lacks" "$rc" "1"
-assert_contains "help --check-topics names the subcommand's missing flag" "$out" "dev tools check takes no flag --no-such-flag"
+assert_contains "help --check-topics names the subcommand's missing flag" "$out" "dev project tools check takes no flag --no-such-flag"
 printf '#!/usr/bin/env bash\n# group: Elsewhere\n# hidden\n# Ordered header lines.\n# flag: late -- Late\n' >"$PROJ/.dev/commands/ordered.sh"
 chmod +x "$PROJ/.dev/commands/ordered.sh"
 listing="$(cd "$PROJ" && "$FIXDEV" help -a)"

@@ -14,6 +14,9 @@ const KNOWN_REQUIRES: &[&str] = &["workspace", "lead"];
 /// The spec field that lists the help pages `dev help` points at.
 pub const SEE_ALSO_FIELD: &str = "see_also";
 
+/// The spec field that names the command a top-level short form stands for.
+pub const SHORT_FOR_FIELD: &str = "short_for";
+
 /// Fields a spec may hold.
 const SPEC_FIELDS: &[&str] = &[
     "summary",
@@ -34,6 +37,7 @@ const SPEC_FIELDS: &[&str] = &[
     "globals",
     "run",
     "long",
+    SHORT_FOR_FIELD,
     SEE_ALSO_FIELD,
 ];
 
@@ -525,6 +529,20 @@ fn read(spec: &Table) -> Result<Def> {
         ));
     }
     strings_field(spec, SEE_ALSO_FIELD, "spec")?;
+    if let Some(words) = strings_field(spec, SHORT_FOR_FIELD, "spec")?
+        && (words.is_empty()
+            || words.iter().any(|word| {
+                word.is_empty()
+                    || !word
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+            }))
+    {
+        return fail(format!(
+            "The spec field `{SHORT_FOR_FIELD}` must list the words of one command, such as \
+             `{SHORT_FOR_FIELD} = {{ \"vcs\", \"pull\" }}`."
+        ));
+    }
     for word in strings_field(spec, "requires", "spec")?.unwrap_or_default() {
         if !KNOWN_REQUIRES.contains(&word.as_str()) {
             return fail(format!(
@@ -1121,6 +1139,21 @@ mod tests {
         read(&spec(&lua, "{ inherit = true }")).expect("inherit");
         let message = read(&spec(&lua, "{ inherit = 'yes' }")).expect_err("inherit");
         assert!(message.to_string().contains("`inherit`"), "{message}");
+    }
+
+    #[test]
+    fn validate_should_accept_a_spec_that_sets_only_short_for() {
+        let lua = Lua::new();
+
+        // Accept a list of command words with no run function
+        read(&spec(&lua, "{ short_for = { 'vcs', 'pull' } }")).expect("short_for");
+
+        // Refuse an empty list, a bare string and a word that is no command word
+        for value in ["{}", "'vcs pull'", "{ 'vcs pull' }", "{ 'vcs', 2 }"] {
+            let source = format!("{{ short_for = {value} }}");
+            let message = read(&spec(&lua, &source)).expect_err("short_for");
+            assert!(message.to_string().contains("`short_for`"), "{message}");
+        }
     }
 
     #[test]

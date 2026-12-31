@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 
-# The package driver's install --force, and --force through dev tools install. The host is
+# The package driver's install --force, and --force through dev project tools install. The host is
 # Darwin so the brew driver runs, and every package manager is a stub that
 # records its arguments.
 

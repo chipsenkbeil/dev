@@ -5762,7 +5762,7 @@ if has_jj then
         -- Check the refusal names the workspace and the command to make one
         eq(code, 1, out)
         ok(out:find("w2", 1, true), out)
-        ok(out:find("dev ws new " .. id, 1, true), out)
+        ok(out:find("dev vcs ws new " .. id, 1, true), out)
         ok(out:find("dev board check FIRST " .. id, 1, true), out)
         eq(#comments(home), 0)
     end)
@@ -5794,7 +5794,7 @@ if has_jj then
         -- Check the refusal names the workspace and the command to make one
         eq(code, 1, out)
         ok(out:find("r-deadbeef", 1, true), out)
-        ok(out:find("dev ws new " .. id, 1, true), out)
+        ok(out:find("dev vcs ws new " .. id, 1, true), out)
         eq(#comments(home), 0)
     end)
 

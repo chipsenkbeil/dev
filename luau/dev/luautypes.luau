@@ -43,7 +43,7 @@ local STAMP = ".version"
 M.STAMP = STAMP
 
 ---The opening lines of a declaration file, with the dev version to fill in
-local HEADER = "--!strict\n-- Written by `dev luautypes` from dev %s. Edit nothing here.\n"
+local HEADER = "--!strict\n-- Written by dev from release %s. Edit nothing here.\n"
 
 ---The Luau keywords, which a field name needs quoting to use
 local KEYWORDS = {

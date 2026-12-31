@@ -79,6 +79,8 @@ export type SpecRow = {
     source: Source,
     ---why the file's spec could not be loaded
     broken: string?,
+    ---the words of the command a short form stands for, whose spec answers for the row
+    short_for: { string }?,
 }
 
 export type Row = {
@@ -112,6 +114,8 @@ export type Row = {
     broken: string?,
     ---the layers with a folder of subcommands, for a parent command
     folders: { Source }?,
+    ---the words of the command a short form stands for
+    short_for: { string }?,
 }
 
 type Dir = {
@@ -132,6 +136,8 @@ type Resolved = {
     script: Script?,
     ---the layers with a folder of subcommands at the path
     folders: { Source },
+    ---whether the path is both a script and a folder of scripts
+    clash: boolean?,
 }
 
 type Placement = {
@@ -376,38 +382,21 @@ end
 
 ---Pick what answers to a path: a script from the highest layer that has one, or a parent command.
 ---
----A folder in a higher layer hides a script of a lower one, a script beats a folder of its own
----layer, and no script replaces a builtin parent command.
+---A name is a script or a folder of scripts, never both, in one layer or across layers. A name
+---with both answers with the highest script and `clash` set, and its row is broken.
 function Impl.__resolve(self: Registry, rel: string): Resolved?
-    local layers = self:__layer_list()
-    local builtin = false
     local up, word = split_rel(rel)
-    for _, source in ipairs(layers) do
-        if source == Source.BUILTIN then
-            local dir = self:__dir(source, rel)
-            local parent_dir = self:__dir(source, up)
-            builtin = dir ~= nil
-                and self:__has_subs(source, rel)
-                and not (parent_dir and parent_dir.scripts[word])
-        end
-    end
     local folders: { Source } = {}
-    for _, source in ipairs(layers) do
+    local found: Script?
+    for _, source in ipairs(self:__layer_list()) do
+        local dir = self:__dir(source, up)
+        found = found or (dir and dir.scripts[word])
         if self:__has_subs(source, rel) then
             folders[#folders + 1] = source
         end
     end
-    if not builtin then
-        for _, source in ipairs(layers) do
-            local dir = self:__dir(source, up)
-            local script = dir and dir.scripts[word]
-            if script then
-                return { script = script, folders = folders }
-            end
-            if self:__has_subs(source, rel) then
-                break
-            end
-        end
+    if found then
+        return { script = found, folders = folders, clash = #folders > 0 }
     end
     if #folders > 0 then
         return { folders = folders }
@@ -416,6 +405,8 @@ function Impl.__resolve(self: Registry, rel: string): Resolved?
 end
 
 ---The spec behind a row, loaded on first use.
+---
+---A short form answers with the spec of the command it stands for, whichever layer that is in.
 ---@param row a row from `find`, `commands` or `subs`
 ---@return spec nil when the row has no file or the file does not load
 ---@return reason why the file does not load
@@ -426,6 +417,13 @@ function Impl.spec(self: Registry, row: SpecRow): (command.Spec?, string?, strin
     end
     if row.broken then
         return nil, row.broken, nil
+    end
+    if row.short_for then
+        local target = self:find(row.short_for)
+        if not target then
+            return nil, "the command the short form stands for is gone", nil
+        end
+        return self:spec(target)
     end
     local path = row.script
     local cached = self.specs[path]
@@ -628,6 +626,41 @@ local function lower_script(
     return found, builtin
 end
 
+---Find the command a short form stands for, or say why it cannot.
+---
+---The target is checked from its resolved script, never its row, so two short forms that name each
+---other end as a reason and not a loop.
+local function short_target(
+    self: Registry,
+    words: { string },
+    script: Script,
+    short_for: { string }
+): (Row?, string?)
+    local lead = `The short form {script.path}`
+    if #words > 1 then
+        return nil, `{lead} sits below the top level, and a short form is a top-level file.`
+    end
+    local target = table.concat(short_for, " ")
+    local found = self:__resolve(table.concat(short_for, "/"))
+    local leaf = found and found.script
+    if not found then
+        return nil, `{lead} names {target}, which is no command.`
+    elseif not leaf then
+        return nil, `{lead} names {target}, which is a group, not one command.`
+    end
+    local leaf_spec = self:spec({ script = leaf.path, lang = leaf.lang, source = leaf.source })
+    if leaf_spec and leaf_spec.short_for then
+        return nil, `{lead} names {target}, which is a short form itself.`
+    end
+    local row = self:find(short_for)
+    if not row or row.broken then
+        local why = if row then row.broken else "no command answers to it"
+        local reason = tostring(why):gsub("%.$", "")
+        return nil, `{lead} names {target}, which does not load: {reason}.`
+    end
+    return row, nil
+end
+
 function Impl.__row(self: Registry, rel: string): Row?
     local cached = self.rows[rel]
     if cached ~= nil then
@@ -645,7 +678,24 @@ function Impl.__row(self: Registry, rel: string): Row?
     end
     local found = self:__resolve(rel)
     local row: Row?
-    if found and found.script then
+    if found and found.script and found.clash then
+        local script = found.script
+        local name = table.concat(words, " ")
+        local folder = join_rel(base_of(self, found.folders[1]), rel)
+        local clash_row: Row = {
+            words = words,
+            name = name,
+            kind = if script.source == Source.BUILTIN then Kind.BUILTIN else Kind.LOCAL,
+            source = script.source,
+            parent = false,
+            script = script.path,
+            lang = script.lang,
+            desc = "",
+            broken = `The name {name} is both the command file {script.path} and the folder {folder}. A name is a command or a group, never both, so rename one.`,
+        }
+        row = clash_row
+        self:__place(clash_row, nil)
+    elseif found and found.script then
         local script = found.script
         local lower, builtin = lower_script(self, script.source, rel)
         local script_row: Row = {
@@ -670,7 +720,18 @@ function Impl.__row(self: Registry, rel: string): Row?
                 .. " declares `inherit`, but it replaces no built-in command."
             spec = nil
         end
-        if spec then
+        local target: Row?
+        if spec and spec.short_for then
+            target, reason = short_target(self, words, script, spec.short_for)
+            spec = if target then spec else nil
+        end
+        if target then
+            script_row.short_for = { table.unpack(target.words) }
+            script_row.desc = target.desc
+            local never_remote, needs = self:declared(target.words)
+            script_row.remote = never_remote
+            script_row.requires = if #needs > 0 then needs else nil
+        elseif spec then
             script_row.desc = spec.summary or ""
             declare(script_row, spec)
             if spec.inherit and base_script then
@@ -693,16 +754,8 @@ function Impl.__row(self: Registry, rel: string): Row?
             }) or spec
         end
         self:__place(script_row, placed)
-        for _, source in ipairs(found.folders) do
-            if source ~= Source.BUILTIN then
-                self.warn(
-                    "The script "
-                        .. script.path
-                        .. " shadows the folder "
-                        .. join_rel(base_of(self, source), rel)
-                        .. ". Its subcommands never run."
-                )
-            end
+        if target then
+            script_row.group, script_row.hidden = target.group, target.hidden
         end
     elseif found then
         local parent_row: Row = {
@@ -841,10 +894,11 @@ end
 
 ---Find the row for a command.
 ---
----A project command beats a global one, which beats a builtin one, though no script replaces a
----builtin parent command. A script beats a folder of the same name in its own layer, but a folder
----beats a script of a lower layer. A first word `builtin:WORD` or `global:WORD` answers from that
----layer alone, and the row's words are the bare ones.
+---A project command beats a global one, which beats a builtin one. A name that is a command file
+---in one layer and a folder of command files in any layer gives a broken row, and no word below it
+---is a command. A first word `builtin:WORD` or `global:WORD` answers from that layer alone, and the
+---row's words are the bare ones. A short form's row takes the summary, group and remote facts of
+---its command, and is broken when that command is missing, a group or a short form itself.
 ---@param words one word for a command, then one for each level of subcommand
 ---@return row the match, or nil when nothing answers to the words
 ---@return reason `unknown source NAME`, `no builtin command WORDS` or `no global command WORDS` for a prefixed word the registry cannot answer
@@ -997,7 +1051,7 @@ end
 
 ---Check whether a word is a parent command, one that has subcommands.
 ---@param word the words to check, or the name when it is one word
----@return parent true for a folder of commands no script of its own layer or a higher one shadows
+---@return parent true for a folder of commands whose name no command file in any layer shares
 function Impl.is_parent(self: Registry, word: string | { string }): boolean
     local row = self:find(if type(word) == "string" then { word } else word)
     return row ~= nil and row.parent

@@ -27,7 +27,7 @@ function M.workspace(root: string): Workspace
     return setmetatable({ root = root }, Workspace)
 end
 
----Name the checkout, which `dev ws new` makes equal to its directory.
+---Name the checkout, which `dev vcs ws new` makes equal to its directory.
 ---@return name the directory's name
 function Workspace.name(self: Workspace): string
     return fs.basename(self.root)

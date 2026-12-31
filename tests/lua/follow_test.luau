@@ -5,6 +5,7 @@ local test, eq, ok = testing.test, testing.eq, testing.ok
 local os = require("@dev/os")
 local follow = require("@dev/cmd/follow")
 local fs = require("@dev/fs")
+local runtime = require("@dev/runtime")
 local support = require("./support")
 
 local ENV = {
@@ -35,7 +36,7 @@ local function jj(root, ...)
 end
 
 local function dev_follow(root)
-    return support.dev(root, { "follow" }, { env = ENV })
+    return support.dev(root, { "vcs", "follow" }, { env = ENV })
 end
 
 local function dir()
@@ -165,7 +166,7 @@ test("follow jj moves onto the commit in DEV_FOLLOW_REV not trunk", function()
     local root, remote = jj_main()
     local base = jj(root, "log", "-r", "@-", "--no-graph", "-T", "commit_id")
     advance(remote)
-    local out, code = support.dev(root, { "follow" }, { env = { DEV_FOLLOW_REV = base } })
+    local out, code = support.dev(root, { "vcs", "follow" }, { env = { DEV_FOLLOW_REV = base } })
     eq(code, 0, out)
     ok(out:find(root .. " is on " .. base:sub(1, 12), 1, true), out)
     eq(jj(root, "log", "-r", "@-", "--no-graph", "-T", "commit_id"), base)
@@ -177,7 +178,7 @@ test("follow git moves onto the commit in DEV_FOLLOW_REV not trunk", function()
     local root, remote = git_main()
     local base = git(root, "rev-parse", "HEAD")
     advance(remote)
-    local out, code = support.dev(root, { "follow" }, { env = { DEV_FOLLOW_REV = base } })
+    local out, code = support.dev(root, { "vcs", "follow" }, { env = { DEV_FOLLOW_REV = base } })
     eq(code, 0, out)
     ok(out:find(root .. " is on " .. base:sub(1, 12), 1, true), out)
     eq(git(root, "rev-parse", "HEAD"), base)
@@ -188,7 +189,7 @@ end)
 test("follow git moves onto a DEV_FOLLOW_REV ahead of the checkout", function()
     local root, remote = git_main()
     local head = advance(remote)
-    local out, code = support.dev(root, { "follow" }, { env = { DEV_FOLLOW_REV = head } })
+    local out, code = support.dev(root, { "vcs", "follow" }, { env = { DEV_FOLLOW_REV = head } })
     eq(code, 0, out)
     ok(out:find(root .. " is on " .. head:sub(1, 12), 1, true), out)
     eq(git(root, "rev-parse", "HEAD"), head)
@@ -207,7 +208,7 @@ test("follow git leaves a checkout on a newer commit", function()
     eq(git(root, "rev-parse", "HEAD"), head)
 
     -- Follow the older commit and expect the checkout to stay on the newer one
-    out, code = support.dev(root, { "follow" }, { env = { DEV_FOLLOW_REV = old } })
+    out, code = support.dev(root, { "vcs", "follow" }, { env = { DEV_FOLLOW_REV = old } })
     eq(code, 0, out)
     ok(out:find(root .. " stays on the newer commit " .. head:sub(1, 12) .. ".", 1, true), out)
     eq(git(root, "rev-parse", "HEAD"), head)
@@ -217,7 +218,7 @@ end)
 test("follow jj moves onto a DEV_FOLLOW_REV ahead of the checkout", function()
     local root, remote = jj_main()
     local head = advance(remote)
-    local out, code = support.dev(root, { "follow" }, { env = { DEV_FOLLOW_REV = head } })
+    local out, code = support.dev(root, { "vcs", "follow" }, { env = { DEV_FOLLOW_REV = head } })
     eq(code, 0, out)
     ok(out:find(root .. " is on trunk " .. head:sub(1, 12), 1, true), out)
     eq(jj(root, "log", "-r", "@-", "--no-graph", "-T", "commit_id"), head)
@@ -236,7 +237,7 @@ test("follow jj leaves a checkout on a newer commit", function()
     eq(jj(root, "log", "-r", "@-", "--no-graph", "-T", "commit_id"), head)
 
     -- Follow the older commit and expect the checkout to stay on the newer one
-    out, code = support.dev(root, { "follow" }, { env = { DEV_FOLLOW_REV = old } })
+    out, code = support.dev(root, { "vcs", "follow" }, { env = { DEV_FOLLOW_REV = old } })
     eq(code, 0, out)
     ok(out:find(root .. " stays on the newer commit " .. head:sub(1, 12) .. ".", 1, true), out)
     eq(jj(root, "log", "-r", "@-", "--no-graph", "-T", "commit_id"), head)
@@ -245,7 +246,11 @@ end)
 
 test("follow refuses a DEV_FOLLOW_REV that is not a commit id", function()
     local root, remote = git_main()
-    local out, code = support.dev(root, { "follow" }, { env = { DEV_FOLLOW_REV = "master" } })
+    local out, code = support.dev(
+        root,
+        { "vcs", "follow" },
+        { env = { DEV_FOLLOW_REV = "master" } }
+    )
     eq(code, 2, out)
     cleanup(root, remote)
 end)
@@ -283,7 +288,7 @@ test("follow jj leaves an unlanded checkout alone under DEV_FOLLOW_REV", functio
     assert(fs.write(root .. "/local.txt", "local\n"))
     jj(root, "commit", "-m", "local")
     local before = jj(root, "log", "-r", "@-", "--no-graph", "-T", "commit_id")
-    local out, code = support.dev(root, { "follow" }, { env = { DEV_FOLLOW_REV = base } })
+    local out, code = support.dev(root, { "vcs", "follow" }, { env = { DEV_FOLLOW_REV = base } })
     eq(code, 0, out)
     ok(out:find("it sits on changes that are not on trunk.", 1, true), out)
     eq(jj(root, "log", "-r", "@-", "--no-graph", "-T", "commit_id"), before)
@@ -437,11 +442,30 @@ end)
 
 test("follow project script replaces the built-in", function()
     local root = support.sandbox({
-        [".dev/commands/follow.sh"] = table.concat({ "#!/bin/sh", "echo mine", "" }, "\n"),
+        [".dev/commands/vcs/follow.sh"] = table.concat({ "#!/bin/sh", "echo mine", "" }, "\n"),
     }, {})
-    assert(os.run({ "chmod", "755", root .. "/.dev/commands/follow.sh" }) == 0, "chmod failed")
+    assert(os.run({ "chmod", "755", root .. "/.dev/commands/vcs/follow.sh" }) == 0, "chmod failed")
     local out, code = dev_follow(root)
     eq(code, 0, out)
     eq(out, "mine\n")
+    cleanup(root)
+end)
+
+test("the follow that ship and land launch runs the vcs follow of the project", function()
+    -- Override only vcs follow in a project and launch through the dev launcher
+    local root = support.sandbox({
+        [".dev/commands/vcs/follow.sh"] = table.concat({ "#!/bin/sh", "echo mine", "" }, "\n"),
+    }, {})
+    assert(os.run({ "chmod", "755", root .. "/.dev/commands/vcs/follow.sh" }) == 0, "chmod failed")
+
+    -- Launch with the dev binary as the launcher
+    local before = os.getenv("DEV_SELF") or ""
+    os.setenv("DEV_SELF", runtime.exe)
+    local launched, line = pcall(follow.launch, root, nil, nil)
+    os.setenv("DEV_SELF", before)
+
+    -- Expect the override's line, which the bare word follow no longer reaches
+    assert(launched, line)
+    eq(line, "mine")
     cleanup(root)
 end)

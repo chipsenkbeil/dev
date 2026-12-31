@@ -190,9 +190,9 @@ a `.sh` command always gets every word as given. A command documents its
 commands under task-named group headings, the topic list and a pointer line.
 
 The groups are Check your work, Share it, Set up a machine or project and
-Boxes, shown in that order and only when they have members. Any project group
-follows, then Hidden. A command's description is the summary of its
-spec or header.
+Machines, shown in that order and only when they have members. Any project
+group follows, then Hidden. A command's description is the summary of its spec
+or header.
 
 Each view reads the terminal like this.
 
@@ -322,10 +322,10 @@ A `DEV_AGENT` with a workspace role, `runner`, `coder`, `implementer`,
 `planner`, `reviewer` or `verifier`, is also refused with exit 2 when a command
 that declares `requires: workspace`, or has a `patch` header, runs in the
 primary checkout, so `-C WS` must name a workspace or worktree. The lead role
-is refused the same way for `land`, `board land`, `abandon`, `clean`, `purge`
-and `fmt` only. The repo's `agent.primary_guarded` list in `.dev/config.toml`
-adds commands to that refusal for any set `DEV_AGENT`. The `remote` topic has
-the rule.
+is refused the same way for `vcs land`, `board land`, `vcs abandon`, `clean`,
+`purge` and `fmt` only. The repo's `agent.primary_guarded` list in
+`.dev/config.toml` adds commands to that refusal for any set `DEV_AGENT`. The
+`remote` topic has the rule.
 
 A command line with both `--local` and `--remote` exits 2 with this message:
 
@@ -352,20 +352,21 @@ Run dev upgrade.`` (the real versions). A value that is not `MAJOR.MINOR.PATCH`
 exits 1 with ``The `dev.min_version` setting must be MAJOR.MINOR.PATCH, not X.``
 
 This check never stops the commands that act on dev itself and read no project
-command: `dev upgrade`, `dev config`, `dev doctor`, `dev completion`,
-`dev help` and `dev --version`. Every other command is refused, a project
-command and a built-in such as `dev lint` or `dev board` alike, and so is a
-project command that replaces one of the five.
+command: `dev self` and every command under it (`dev upgrade` is its short
+form), `dev doctor`, `dev help` and `dev --version`. Every other command is
+refused, a project command and a built-in such as `dev lint` or `dev board`
+alike, and so is a project command that replaces one of those words.
 
 ## Upgrade
 
-`dev upgrade` replaces the running binary with the latest release that is not
-a pre-release, and says so when this version is current. A pre-release of the
-latest version counts as older, and build metadata after a `+` is ignored.
-`dev help upgrade` lists the checks it makes before the swap.
+`dev self upgrade` replaces the running binary with the latest release that is
+not a pre-release, and says so when this version is current. `dev upgrade` is
+its short form. A pre-release of the latest version counts as older, and build
+metadata after a `+` is ignored. `dev help self upgrade` lists the checks it
+makes before the swap.
 
 ```
-dev upgrade
+dev self upgrade
 ```
 
 ## The remote runner
@@ -407,9 +408,10 @@ dev <command>: runs on this machine only, so --remote does not apply
 
 ## Push and pull
 
-`dev push` and `dev pull` use jj when the repo has `.jj` and git otherwise.
-`dev push` pushes only to the remote of record: the `gerrit` remote in a
-gerrit project, else `origin`, from the same forge setting `jj land` reads.
+`dev push` and `dev pull` are short forms of `dev vcs push` and `dev vcs pull`.
+They use jj when the repo has `.jj` and git otherwise. `dev push` pushes only
+to the remote of record: the `gerrit` remote in a gerrit project, else
+`origin`, from the same forge setting `jj land` reads.
 
 `dev push origin` and `dev push gerrit` push to the one remote named.
 `dev push` prints which forge and remote it chose and why. A flag or argument
@@ -417,8 +419,8 @@ a command does not take is a usage error that names it and exits 2.
 
 ## Follow
 
-`dev follow` moves the repo's main checkout onto trunk. It takes no argument and
-works from the main checkout, a jj workspace or a git worktree. A set
+`dev vcs follow` moves the repo's main checkout onto trunk. It takes no argument
+and works from the main checkout, a jj workspace or a git worktree. A set
 `DEV_FOLLOW_REV`, a commit id, moves it onto that commit in place of trunk: jj
 opens a new empty change on it and git detaches HEAD there. `dev board ship`
 sets it to the commit it tested, and a value that is not hex exits 2.
@@ -448,14 +450,14 @@ sets it to the commit it tested, and a value that is not hex exits 2.
   `FOLDER stays on the newer commit COMMIT.`, and the exit code is 0 for all
   four. A failed jj or git command exits 1 with a sentence that names it, such
   as `The git fetch command failed in FOLDER: OUTPUT.`
-- A project `.dev/commands/follow.luau` or `follow.sh` replaces the built-in.
-  `dev board land` on a board with no `deploys = true` under `[board.land]`
-  and `dev board ship` run it through dev, and the script runs in
-  the main checkout.
+- A project `.dev/commands/vcs/follow.luau` or `follow.sh` replaces the
+  built-in. `dev board land` on a board with no `deploys = true` under
+  `[board.land]` and `dev board ship` run it through dev as `dev vcs follow`,
+  and the script runs in the main checkout.
 
 ## The config command
 
-`dev config` is the first-run wizard for the user config,
+`dev self config` is the first-run wizard for the user config,
 `~/.config/dev/config.toml`. It takes no argument and works in any folder. It
 asks for the keys that file does not set. It looks at that file alone, so a
 value in a project's `.dev/config.toml` leaves a key unset to the wizard.
@@ -492,12 +494,13 @@ value in a project's `.dev/config.toml` leaves a key unset to the wizard.
   that holds the token is withheld and named as withheld. No sentence it prints
   repeats the answer.
 - The wizard does not ask for `github.owner`. Set it in the user file to name
-  the owner in the remote that `dev init` prints, and `OWNER` is printed when
-  it is unset.
-- `ci.target` and `ci.rust_target` name the ci target that `dev init` writes
-  into `.ci/jobs.lua`, and `TARGET` is written when the key is unset. A
-  `.ci/jobs.lua` that already exists is kept and `dev init` prints it as
-  kept, and `dev init --force` rewrites it. The wizard does not ask for them.
+  the owner in the remote that `dev project init` prints, and `OWNER` is
+  printed when it is unset.
+- `ci.target` and `ci.rust_target` name the ci target that `dev project init`
+  writes into `.ci/jobs.lua`, and `TARGET` is written when the key is unset. A
+  `.ci/jobs.lua` that already exists is kept and `dev project init` prints it
+  as kept, and `dev project init --force` rewrites it. The wizard does not ask
+  for them.
 
 ## The launcher
 
@@ -579,16 +582,17 @@ Other modules serve these commands.
   Tab never waits on Pomb. A box or connectable name comes from
   `ci __complete KIND` under a 3 second limit, and a run id after `--run`. A
   missing, slow or failing provider prints nothing and exits 0.
-  `dev completion SHELL` prints the shell's script.
+  `dev self completion SHELL` prints the shell's script.
 - `dev.cmd.types`: the project-type built-ins `lint`, `fmt`, `test`, `build`,
   `run` and `fetch`, in process.
 - `dev.cmd.push` and `dev.cmd.pull`: `push` and `pull`, with the backend and
   the forge setting in `dev.vcs` and `dev.forge`.
 - `dev.cmd.follow`: `follow`, and the `main` and `launch` calls `board land` and
   `board ship` make.
-- `dev.cmd.tools` and, as root, `dev.root`: `tools install` and `tools check`.
-- `dev.cmd.setup`: `init`.
-- `dev.cmd.config`: `config`, which writes through `dev.toml`'s `set`.
+- `dev.cmd.tools` and, as root, `dev.root`: `project tools install` and
+  `project tools check`.
+- `dev.cmd.setup`: `project init`.
+- `dev.cmd.config`: `self config`, which writes through `dev.toml`'s `set`.
 
 A test seam (`tests/lua/fake_env.luau`) can fake the uid and system name and
 hide named tools from `which` (`FAKE_HIDE`) for a user. It never loads at

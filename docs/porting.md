@@ -196,8 +196,8 @@ A Luau file loads another with the same require-by-string rule that
   message that names the `./` or `@alias/` form to write.
 
 A project that keeps modules under `.dev/lib/` needs this `.luaurc` at its
-root, which `dev init` writes and merges into an existing file. The value
-starts with `./`, which luau-analyze requires to resolve the alias:
+root, which `dev project init` writes and merges into an existing file. The
+value starts with `./`, which luau-analyze requires to resolve the alias:
 
 ```json
 { "aliases": { "lib": "./.dev/lib" } }
@@ -248,14 +248,14 @@ from the change.
 ### Type-checking dev modules
 
 The dev modules are built in, so luau-analyze has no file to read for
-`require("@dev/os")` and reports an unknown require. `dev luautypes` writes
-the declarations into `.dev/types`: the embedded Luau modules, each function
-typed from its `---@param` and `---@return` lines (a parameter whose doc type
-is not plain Luau, or names a type the module does not declare, is `any`),
-and one file per native module (`os`, `fs`, `json` and the rest) written from
-the Luau signature beside each Rust function. The folder holds its own
-`.gitignore` (`*`) and a `.luaurc` that turns the style lints off, so nothing
-in it is committed. The command refuses a folder that holds files and no
+`require("@dev/os")` and reports an unknown require. dev writes the
+declarations into `.dev/types` on every run: the embedded Luau modules, each
+function typed from its `---@param` and `---@return` lines (a parameter whose
+doc type is not plain Luau, or names a type the module does not declare, is
+`any`), and one file per native module (`os`, `fs`, `json` and the rest)
+written from the Luau signature beside each Rust function. The folder holds its
+own `.gitignore` (`*`) and a `.luaurc` that turns the style lints off, so
+nothing in it is committed. dev refuses a folder that holds files and no
 `.gitignore` of dev's, and says whether that file is missing, cannot be read or
 holds other text.
 
@@ -270,16 +270,17 @@ with no annotation is `any`. A type with no LuaLS form, such as a generic pack
 (`T...`), fails the build with the module and line, while `typeof(...)` and an
 intersection are written as `any`. dev writes the native files when it runs,
 from the same signature records as the Luau declarations, so no file is kept
-by hand. `dev init` points LuaLS at the folder: it adds `.dev/types/luals` and
-`.dev/lib` to `workspace.library` of the project's `.luarc.json`, keeps every
-key and entry the file already has, and writes nothing when both are listed. A
-file that holds comments, whose root is not an object or whose
-`workspace.library` is not a list is left as it is, and init prints the two
-entries to add by hand.
+by hand. `dev project init` points LuaLS at the folder: it adds
+`.dev/types/luals` and `.dev/lib` to `workspace.library` of the project's
+`.luarc.json`, keeps every key and entry the file already has, and writes
+nothing when both are listed. A file that holds comments, whose root is not an
+object or whose `workspace.library` is not a list is left as it is, and init
+prints the two entries to add by hand.
 
 The `dev` alias in the project's `.luaurc` points luau-analyze at the folder.
-`dev init` adds it beside `lib`, and a project that already has a `.luaurc`
-adds it by hand (the value starts with `./`, which luau-analyze requires):
+`dev project init` adds it beside `lib`, and a project that already has a
+`.luaurc` adds it by hand (the value starts with `./`, which luau-analyze
+requires):
 
 ```json
 { "aliases": { "lib": "./.dev/lib", "dev": "./.dev/types" } }
@@ -290,17 +291,16 @@ it is missing or was written by any other dev version, so an editor's luau-lsp
 and `luau-analyze FILE` find `@dev/os` and `@dev/command` with no step of your
 own. A current folder costs one small read. dev skips a project with no alias
 and a folder that holds files of its own, and a failed write prints one line
-to standard error and leaves the command's exit code alone. `dev luautypes`
-still writes the folder on demand.
+to standard error and leaves the command's exit code alone.
 
 In dev's own repo, which holds `luau/dev/luautypes.luau`, the folder holds the
 Luau modules of the working tree and not those built into the running dev. The
-refresh, `dev luautypes` and `dev lint` write it, and the refresh gives the
-repo its own folder with no shared copy. The stamp names only the dev version,
-so an edit or a rebase shows after the next `dev luautypes`. The native
-declarations and the `luals/` files still come from the running dev, so a
-change to a native function's signature shows only after a build, and
-`dev --remote lint` checks it.
+refresh and `dev lint` write it, and the refresh gives the repo its own folder
+with no shared copy. The stamp names only the dev version, so an edit or a
+rebase shows after the next `dev lint`. The native declarations and the
+`luals/` files still come from the running dev, so a change to a native
+function's signature shows only after a build, and `dev --remote lint` checks
+it.
 
 dev writes the declarations once per dev version, to
 `$XDG_DATA_HOME/dev/types/VERSION/` (`~/.local/share` when the variable is

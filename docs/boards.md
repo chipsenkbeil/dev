@@ -31,7 +31,7 @@ dev board check 8af0e001
 dev board check 8af0e001 --expect-fail --timeout 2400
 dev board review 8af0e001 --kind code --by reviewer --rev @
 dev board lift 8af0e001 --reason "one LOW docs finding is left"
-dev land --card 8af0e001
+dev board land 8af0e001
 dev board allow 8af0e001 test-edits ci-edits --reason "tests only"
 dev board allow 8af0e001 none --reason "it is spent"
 dev board tests 8af0e001 one_should_be_one tests::two
@@ -150,16 +150,16 @@ store is locked or has no entry ...` instead of waiting on a pinentry.
 A `file:` reference names an absolute file, such as
 `file:/run/devbox/pomb-lead-token`, for a token another tool provisions. The
 file must be readable by its owner alone (mode 0400 or 0600) and hold the
-token, and one trailing newline is dropped. dev never writes it, so `dev config`
-keeps the reference as typed.
+token, and one trailing newline is dropped. dev never writes it, so
+`dev self config` keeps the reference as typed.
 
 A `sops:` reference, `sops:PATH#KEY`, reads the key `KEY` from a file that
 `sops` encrypted, such as `sops:~/secrets/tokens.yaml#KEY`, so a token that
 lives in a repository needs no copy. `PATH` is absolute or starts with `~/`.
 dev runs `sops decrypt --extract` on the whole file, so each process that reads
 it may ask for a hardware key touch. A file with no such key says the checkout
-may predate the key and names the file. dev never writes it, so `dev config`
-keeps the reference as typed.
+may predate the key and names the file. dev never writes it, so
+`dev self config` keeps the reference as typed.
 
 A `keychain:`, `age:`, `env:`, `file:` or `sops:` reference is read once per
 process, with no prompt of dev's own, and skips the lock and the Keychain cache
@@ -961,8 +961,8 @@ Every card in every column is fair game for an agent unless it is labelled
 - Verify: the verifier's tick of the last open outcome moves the card here, so
   Review holds only ci and reviews and Verify only verified work. A plain move
   from Review to Verify is refused
-  unless every outcome is ticked already. Then `dev land` lands it and moves
-  the card to Release, or to Done when `[board.land] deploys` is not true.
+  unless every outcome is ticked already. Then `dev board land` lands it and
+  moves the card to Release, or to Done when `[board.land] deploys` is not true.
   - dev board land merges a card once Verify passes.
     A card's change stays unmerged until land merges it.
     `jj land --no-card` is a second merge path, and a forge merge bypasses both.
@@ -2314,8 +2314,8 @@ limit, whoever claimed them.
 - The refusal names the cards in the group, so wait for one to reach Verify or
   land a card that is already there, then take again.
 - The landing turn covers the rebase and the push of a first pass, so run `dev
-  board check` and `dev land` without `dev board turn`. A check gives a hold
-  back.
+  board check` and `dev board land` without `dev board turn`. A check gives a
+  hold back.
 
 ## Local boards
 
@@ -2563,15 +2563,15 @@ dev board move 8af0e001 progress
 The card's workspace:
 
 - `take` of a card that ends in In Progress makes the card's workspace as `dev
-  ws new` does (a jj workspace, or a git worktree on a branch named for the
+  vcs ws new` does (a jj workspace, or a git worktree on a branch named for the
   card) and prints `workspace PATH`. An existing one is reused. A project with
   no `.jj` or `.git` gets none, and a failed make is a note on standard error
   that leaves the claim in place. When the fetch of the remote of record fails,
-  the workspace starts on the local trunk and the take prints the notice of `dev
-  ws new` on standard error, which names the remote, what the fetch printed, and
-  the short id and date of the commit it starts on. With no local trunk the make
-  fails as that note says. A `--on` workspace starts on the other card's change,
-  so a failed fetch neither stops it nor prints a notice.
+  the workspace starts on the local trunk and the take prints the notice of
+  `dev vcs ws new` on standard error, which names the remote, what the fetch
+  printed, and the short id and date of the commit it starts on. With no local
+  trunk the make fails as that note says. A `--on` workspace starts on the
+  other card's change, so a failed fetch neither stops it nor prints a notice.
 - The workspace lives while the card is In Progress, Review or Verify, and a
   move between those three never touches it.
 - A move to Icebox, Backlog, Ready, Release or Blocked, and `ask`, removes the
@@ -2581,7 +2581,7 @@ The card's workspace:
   work.` or `It could not be read: WHY.` The move still happens.
 - A move to Done removes an empty workspace and is refused, naming the commits,
   while the workspace holds unlanded work. `land` removes it after the land.
-- The removal is the one behind `dev ws rm`, which moves the folder to the
+- The removal is the one behind `dev vcs ws rm`, which moves the folder to the
   trash.
 
 A card stacked on another, `dev board take B --on A`:
@@ -2758,13 +2758,14 @@ writes. It then replays them, as every other Pomb command does, and prints
   is there. The exit code stays 0 either way, and a local board prints no such
   line (see The pomb binary, below).
 - It then prints the trunk verdict, if any (below).
-- Last it prints `main checkout: N commits behind trunk, run dev follow` when
-  the repo's main checkout, which `dev follow` moves, sits on a commit that
-  lacks N commits of the trunk this clone knows. The count reads no fetch, and
-  `dev follow` fetches before it moves. It prints nothing when the checkout is
-  on trunk, when it is on the commit the last `dev board ship` moved it onto,
-  or when the checkout or trunk cannot be read. A board that deploys keeps the
-  checkout on the shipped commit between ships, so that case is no warning.
+- Last it prints `main checkout: N commits behind trunk, run dev vcs follow`
+  when the repo's main checkout, which `dev vcs follow` moves, sits on a commit
+  that lacks N commits of the trunk this clone knows. The count reads no fetch,
+  and `dev vcs follow` fetches before it moves. It prints nothing when the
+  checkout is on trunk, when it is on the commit the last `dev board ship`
+  moved it onto, or when the checkout or trunk cannot be read. A board that
+  deploys keeps the checkout on the shipped commit between ships, so that case
+  is no warning.
 
 `dev board status --all` then asks Pomb for every card labelled `needs:human`
 on the boards the token sees, the one inbox across boards.
@@ -4311,13 +4312,13 @@ The workspace rule:
 
 - In a jj project `check`, `turn` (not `--release`) and `land` first refuse,
   and do nothing else, unless the working copy's workspace is named for the
-  card's id prefix, the name `dev ws new CARD` gives, or ends in a dash and
-  that prefix, as `r-CARD`. A linked git worktree is held to the same names on
-  its branch.
+  card's id prefix, the name `dev vcs ws new CARD` gives, or ends in a dash
+  and that prefix, as `r-CARD`. A linked git worktree is held to the same
+  names on its branch.
 - The refusal names the workspace it found.
 - `check --expect-fail` runs in any workspace, and a failing baseline never
-  counts for land. A baseline from a trunk workspace made with `dev ws new`
-  needs no rename.
+  counts for land. A baseline from a trunk workspace made with
+  `dev vcs ws new` needs no rename.
 - A git project is not checked, and no other flag or environment variable turns
   the rule off.
 
@@ -4864,9 +4865,9 @@ The flags:
   `-` and a name that resolves to nothing are refused (exit 1).
 - In a jj project, REV must be a commit of the card's change. The card's change
   is the one the working copy of the workspace named for the card holds, found
-  by the name `dev ws new` gives it (`CARD`, or text and a dash before it). It
-  counts only when exactly one workspace has that name and its working copy
-  holds work.
+  by the name `dev vcs ws new` gives it (`CARD`, or text and a dash before
+  it). It counts only when exactly one workspace has that name and its working
+  copy holds work.
 - A commit of another change is refused (exit 1) with no comment and no seat.
   The message names the card's change and the commit of its workspace, and says
   to review that commit. Its first sentence says which case it is, in this
@@ -4921,23 +4922,28 @@ The result:
 
 ### land
 
-`dev land [--card CARD] [--wait SECONDS] [--ignore-change-run REASON]` is the
-one land command, and runners use nothing else. Run in the workspace
-`dev ws new` made, it reads the card id from the workspace's directory name,
-or from the text after its last dash, as in `r-CARD`, and hands the card to
-`dev board land`, which does the landing below. `--card` wins over the name. A
-workspace whose name is no card on the board is refused and nothing lands. In
-a project with no board it rebases the change onto trunk and lands it, with
-none of the board steps. A project's `.dev/commands/land.luau` replaces
-`dev land` whole, as any `.dev` script replaces a built-in, and owns its own
-turn, `done` note and move.
+`dev board land [CARD] [--wait SECONDS] [--ignore-change-run REASON]` is the
+one way to land a card, and runners use nothing else. Run in the workspace
+`dev vcs ws new` made with no CARD, it reads the card id from the workspace's
+directory name, or from the text after its last dash, as in `r-CARD`, and
+does the landing below. A CARD argument wins over the name. A workspace whose
+name is no card on the board is refused and nothing lands.
+
+`dev vcs land` lands a repo with no board, with none of the board steps. In
+git it rebases the change onto trunk and pushes it, and in jj it runs
+`jj land`. In a repo with a board it exits 1
+and names `dev board land`, unless `DEV_BOARD_LAND=1` is set or the call is
+`--dry-run` or `--undo`. When `board.land.command` is set it refuses before
+that check and names the repo's own command, with no exception. A project's
+`.dev/commands/vcs/land.luau` replaces `dev vcs land` whole, as any `.dev`
+script replaces a built-in, and owns its own turn, `done` note and move.
 
 An override that rebases before it pushes changes the commit id, so the
 guard on its move into Release or Done finds no check or review record at
 the pushed commit. The override calls `card:carry_proof()` on the card
 `board.find(workspace):find_card(id)` returns, after its rebase and before
 its push (a jj merge leaves the working copy empty). It carries the records
-by the rules of `dev land`: the change id is the same, the interdiff is
+by the rules of `dev board land`: the change id is the same, the interdiff is
 empty and the rebase left no conflict. It notes a copy of the check and the
 reviews for the working-copy commit and returns `true`, or `nil` and the
 reason when nothing carries. It writes nothing when the commit has its own
@@ -5311,9 +5317,9 @@ lists each one that fails. A refusal can leave the change rebased onto trunk.
 unless the rebase failed. The conditions on the reviews and the check are
 then judged at the rebased commit. A change that sits on an unlanded parent
 is refused and not rebased. In a jj project an unlanded parent that is empty,
-has no description and is not a merge (the commit `dev ws new` leaves under a
-change built with `jj new`) does not count. `land` abandons it, then rebases
-the change onto trunk. A parent with a description or a patch is still
+has no description and is not a merge (the commit `dev vcs ws new` leaves
+under a change built with `jj new`) does not count. `land` abandons it, then
+rebases the change onto trunk. A parent with a description or a patch is still
 refused, and a git project still refuses every unlanded parent.
 
 In a jj project the rebase carries the change's descendants with it. Each other
@@ -5542,7 +5548,7 @@ The settings:
   where it waits until it is live. Without it `land` moves the card to Done,
   unless the board flags a `gate_pending` column, which takes every landed
   card. This repo sets it. The primary checkout then follows trunk at `ship`
-  or at a lead's `dev follow`, never at `land`.
+  or at a lead's `dev vcs follow`, never at `land`.
 - `require_change_run = true` under `[board.land]` makes a Gerrit `land` refuse
   a change run still going and a rebased commit with no run. It is off by
   default, and then only a failed run refuses, and a commit with no run passes
@@ -5606,7 +5612,7 @@ The settings:
   failing at placement (see the trunk verdict) is named on standard error and
   counts as no run. This repo leaves it unset.
 - `board.land.command` names the repo's own land command, as the words to type.
-  When it is a non-empty string, `dev board land` and `dev land`
+  When it is a non-empty string, `dev board land` and `dev vcs land`
   refuse before any turn, push or move and print that command, to keep a
   runner from skipping the repo's own land checks. Without it both land as
   usual.
@@ -5723,9 +5729,9 @@ The result:
 Cleanup:
 
 After the move, `land` deletes the bookmark named for the card, then runs the
-removal behind `dev ws rm` on the card's workspace, which is the one it runs in.
-That removal moves the folder to the trash under the workspaces root, so a
-landed card's workspace stays recoverable for at least one day.
+removal behind `dev vcs ws rm` on the card's workspace, which is the one it
+runs in. That removal moves the folder to the trash under the workspaces root,
+so a landed card's workspace stays recoverable for at least one day.
 Cleanup never changes the exit code or the card's column.
 
 - A shell left inside the workspace stays in the moved folder under the trash,
@@ -5744,14 +5750,14 @@ Cleanup never changes the exit code or the card's column.
 Following trunk:
 
 - On a board where `[board.land]` has no `deploys = true`, a successful `land`
-  then runs `dev follow`, which moves the repo's main checkout onto the new
+  then runs `dev vcs follow`, which moves the repo's main checkout onto the new
   trunk, and adds its one line to the output.
 - On a board that deploys, `land` does not run it and prints one line that
   names the primary checkout it left and the landed commit. The checkout
-  follows at `ship` or at the lead's `dev follow`, never at `land`.
-- A project `.dev/commands/follow.luau` or `follow.sh` replaces the built-in for
-  `land` and `ship` alike. `dev help follow` and `docs/flags.md`
-  describe the command.
+  follows at `ship` or at the lead's `dev vcs follow`, never at `land`.
+- A project `.dev/commands/vcs/follow.luau` or `follow.sh` replaces the
+  built-in for `land` and `ship` alike. `dev help vcs follow` and
+  `docs/flags.md` describe the command.
 - A caller whose `DEV_AGENT` has a workspace role, such as `implementer`, never
   moves the main checkout. `land` and `ship` then print one line naming the
   landed commit for the lead to follow.
@@ -6162,13 +6168,14 @@ A failing command:
 
 Following the shipped commit:
 
-- After every command passes, `ship` runs `dev follow` and adds its one line
-  to the output, whether or not each card moved.
+- After every command passes, `ship` runs `dev vcs follow` and adds its one
+  line to the output, whether or not each card moved.
 - The main checkout lands on the commit `ship` tested, `--rev` or not, and not
   on trunk, which may hold landed cards the ship never tested. `ship` passes the
   commit in `DEV_FOLLOW_REV`, and `FOLDER is on COMMIT.` names it.
-- A project `.dev/commands/follow.luau` or `follow.sh` replaces the built-in and
-  reads `DEV_FOLLOW_REV`. When a command fails, `ship` runs neither.
+- A project `.dev/commands/vcs/follow.luau` or `follow.sh` replaces the
+  built-in and reads `DEV_FOLLOW_REV`. When a command fails, `ship` runs
+  neither.
 - The line never changes the exit code.
 
 Changed templates:
@@ -6379,7 +6386,8 @@ The workspace:
 
 - It is the folder named for the card under the workspaces folder, the one
   `take` made.
-- A card with no workspace is exit 1, and the message names `dev ws new CARD`.
+- A card with no workspace is exit 1, and the message names
+  `dev vcs ws new CARD`.
 
 The paths:
 

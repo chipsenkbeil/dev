@@ -488,6 +488,42 @@ test("help of one command names its source and the one it replaces", function()
     ok(dev(root, { "help", "hello" }, env):find("^dev hello\n"))
 end)
 
+test("help of an override names the prefix that runs the command it replaces", function()
+    local root, env = sourced_fixture()
+    local line = "\n  the replaced command runs as `dev builtin:lint`\n"
+    ok(dev(root, { "help", "lint" }, env):find(line, 1, true), "help lint")
+    ok(dev(root, { "lint", "-h" }, env):find(line, 1, true), "lint -h")
+    local global = dev(root, { "help", "fmt" }, env)
+    ok(global:find("\n  the replaced command runs as `dev builtin:fmt`\n", 1, true), global)
+end)
+
+test("help of a global override names dev global and the builtin below it", function()
+    local root, env = sourced_fixture()
+    local only = dev(root, { "help", "shared" }, env)
+    ok(not only:find("dev builtin:", 1, true), only)
+    ok(only:find("\n  the replaced command runs as `dev global:shared`\n", 1, true), only)
+    local chain = project({ ["fmt.sh"] = described("Project fmt.") })
+    local out = dev(chain, { "help", "fmt" }, env)
+    local line = "\n  the replaced command runs as `dev global:fmt` and `dev builtin:fmt`\n"
+    ok(out:find(line, 1, true), out)
+end)
+
+test("help of a command that replaces nothing names no prefix", function()
+    local root, env = sourced_fixture()
+    ok(not dev(root, { "help", "a" }, env):find("replaced command", 1, true))
+    ok(not dev(root, { "help", "hello" }, env):find("replaced command", 1, true))
+    ok(not dev(root, { "help", "test" }, env):find("replaced command", 1, true))
+end)
+
+test("help of a nested override names every word after the prefix", function()
+    local root, env = sourced_fixture()
+    assert(fs.mkdir(root .. "/.dev/commands/board", { parents = true }))
+    assert(fs.write(root .. "/.dev/commands/board/ls.sh", described("My ls.")))
+    assert(os.run({ "chmod", "755", root .. "/.dev/commands/board/ls.sh" }) == 0, "chmod failed")
+    local out = dev(root, { "help", "board", "ls" }, env)
+    ok(out:find("\n  the replaced command runs as `dev builtin:board ls`\n", 1, true), out)
+end)
+
 local WAIT_SPEC = table.concat({
     'return require("@dev/command")({',
     '    summary = "Wait for a card",',
@@ -540,6 +576,21 @@ test("a hidden subcommand is listed by -a under its parent only", function()
     fs.remove(root, { recursive = true })
 end)
 
+test("dev fetch is hidden from help and still answers", function()
+    -- Make a project with no commands of its own
+    local root = project({})
+
+    -- Expect the curated view to leave fetch out and -a to list it
+    ok(not dev(root, { "help" }):find("\n  fetch ", 1, true))
+    ok(dev(root, { "help", "-a" }):find("\n  fetch +builtin +"))
+
+    -- Expect its own help to print
+    local out, code = dev(root, { "fetch", "-h" })
+    fs.remove(root, { recursive = true })
+    eq(code, 0)
+    ok(out:find("dev fetch [rest...]", 1, true), out)
+end)
+
 test("help modules lists @dev/forge and its resolve function", function()
     local root = project({})
     local out = dev(root, { "help", "modules" })
@@ -576,5 +627,59 @@ test("-a lists a hidden command two levels down", function()
     })
     ok(not dev(root, { "help" }):find("n m h", 1, true))
     ok(dev(root, { "help", "-a" }):find("\n  n m h +.-Secret%.\n"))
+    fs.remove(root, { recursive = true })
+end)
+
+local SHORT_W = table.concat({
+    'return require("@dev/command")({ short_for = { "grp", "w" } })',
+    "",
+}, "\n")
+
+test("help lists a short form in the group of its leaf", function()
+    -- Make a leaf with a group and a short form of it
+    local root = project({ ["grp/w.luau"] = WAIT_SPEC, ["go.luau"] = SHORT_W })
+
+    -- Expect the short form in the leaf's group with the leaf's summary
+    local out = dev(root, { "help" })
+    local block = out:match("\nCheck your work\n(.-)\n\n")
+    ok(block and block:find("\n?  go +Wait for a card\n"), out)
+    ok(block and block:find("  grp ", 1, true), out)
+    fs.remove(root, { recursive = true })
+end)
+
+test("help of a short form prints the help of its leaf", function()
+    -- Make a leaf with flags and a short form of it
+    local root = project({ ["grp/w.luau"] = WAIT_SPEC, ["go.luau"] = SHORT_W })
+
+    -- Expect the help of the leaf under the short form's own heading, by both routes
+    for _, args in ipairs({ { "help", "go" }, { "go", "--help" } }) do
+        local out = dev(root, args)
+        ok(out:find("^dev go %(short for dev grp w%)\n  Wait for a card\n"), out)
+        ok(out:find("dev go [flags] <card> [rest...]", 1, true), out)
+        ok(out:find("Seconds to wait (default 30)", 1, true), out)
+    end
+
+    -- Expect the short help to list the leaf's flag names
+    local short = dev(root, { "go", "-h" })
+    ok(short:find("^dev go %(short for dev grp w%)\n"), short)
+    ok(short:find("\n  -w, --wait <number>\n", 1, true), short)
+    fs.remove(root, { recursive = true })
+end)
+
+test("a short form passes the topic check", function()
+    -- Quote a flag of the leaf through the short form in a topic
+    local root = project({
+        ["grp/w.luau"] = WAIT_SPEC,
+        ["go.luau"] = SHORT_W,
+        ["help/t.md"] = "# t: A topic\n\nRun `dev go --wait 5` to wait.\n",
+    })
+    local out, code = dev(root, { "help", "--check-topics" })
+    eq({ out, code }, { "", 0 })
+
+    -- Expect a flag the leaf lacks to fail the same check
+    assert(fs.write(root .. "/.dev/help/t.md", "# t: A topic\n\nRun `dev go --bogus` to wait.\n"))
+    out, code = dev(root, { "help", "--check-topics" })
+    eq(code, 1)
+    ok(out:find("dev go takes no flag --bogus", 1, true), out)
     fs.remove(root, { recursive = true })
 end)

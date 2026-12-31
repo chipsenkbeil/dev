@@ -236,12 +236,14 @@ out="$(run_dev "$rust" lint --flag)"
 assert_eq "override runs with args" "$out" "override --flag"
 assert_eq "override skips the built-in" "$(log)" ""
 
+mkdir -p "$rust/.dev/commands/project"
+
 # shellcheck disable=SC2016  # ${DEV_FLAG_*} expands in the generated script
-printf '#!/usr/bin/env bash\n# flag: dry-run kind=boolean\necho init override ${DEV_FLAG_DRY_RUN:+--dry-run}\n' >"$rust/.dev/commands/init.sh"
-chmod +x "$rust/.dev/commands/init.sh"
-out="$(run_dev "$rust" init --dry-run)"
-assert_eq "local init.sh wins over the built-in init" "$out" "init override --dry-run"
-rm "$rust/.dev/commands/init.sh"
+printf '#!/usr/bin/env bash\n# flag: dry-run kind=boolean\necho init override ${DEV_FLAG_DRY_RUN:+--dry-run}\n' >"$rust/.dev/commands/project/init.sh"
+chmod +x "$rust/.dev/commands/project/init.sh"
+out="$(run_dev "$rust" project init --dry-run)"
+assert_eq "local project/init.sh wins over the built-in project init" "$out" "init override --dry-run"
+rm -r "$rust/.dev/commands/project"
 
 # Global verbosity flags
 vp="$(project verbose)"
@@ -313,12 +315,12 @@ bounded_dev() {
     fi
     BOUNDED_OUT=$(cat "$TMP/bounded.out")
 }
-bounded_dev "$rust" builtin:init --name
+bounded_dev "$rust" builtin:project init --name
 assert_eq "init --name with no value exits 2" "$BOUNDED_RC" "2"
-assert_contains "init names the --name with no value" "$BOUNDED_OUT" "dev init: The flag \`--name\` needs a value."
-out="$(run_dev "$rust" builtin:init --bogus 2>&1)"
+assert_contains "init names the --name with no value" "$BOUNDED_OUT" "dev project init: The flag \`--name\` needs a value."
+out="$(run_dev "$rust" builtin:project init --bogus 2>&1)"
 assert_eq "init with a bad flag exits 2" "$?" "2"
-assert_contains "init names the bad flag" "$out" "dev init: Unknown flag --bogus"
+assert_contains "init names the bad flag" "$out" "dev project init: Unknown flag --bogus"
 out="$(run_dev "$rust")"
 assert_eq "no command exits 0" "$?" "0"
 assert_contains "bare dev names the project type" "$out" "rust project at"
@@ -342,16 +344,16 @@ assert_not_contains "complete hides hidden commands" "$out" "__"
 out="$(run_dev "$rust" help)"
 assert_contains "help lists a local command under the project's group" "$out" "$(printf '\nrust\n  install')"
 assert_contains "help shows a local command description" "$out" "Install the thing."
-out="$(run_dev "$rust" help init)"
+out="$(run_dev "$rust" help project init)"
 for flag in --name --dry-run; do
     assert_contains "help init lists $flag" "$out" "$flag"
 done
 help_out="$(run_dev "$rust" help -a)"
 commands_out="$(run_dev "$rust" __complete "")"
-for command in lint fmt test build run push pull init help; do
+for command in lint fmt test build run push pull project help; do
     assert_contains "help lists built-in $command" "$help_out" "  $command "
 done
-for command in lint fmt test build run push pull init; do
+for command in lint fmt test build run push pull project; do
     assert_eq "complete lists built-in $command once" "$(printf '%s\n' "$commands_out" | cut -f1 | grep -cx "$command")" "1"
 done
 out="$(run_dev "$vp" __complete lint -)"
@@ -389,14 +391,14 @@ git -C "$wtmain" init -q
 git -C "$wtmain" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
 git -C "$wtmain" worktree add -q "$TMP/wt" 2>/dev/null
 printf '[package]\nname = "wt"\nversion = "0.1.0"\nedition = "2024"\n' >"$TMP/wt/Cargo.toml"
-out="$(run_dev "$TMP/wt" builtin:init --dry-run)"
+out="$(run_dev "$TMP/wt" builtin:project init --dry-run)"
 assert_contains "init skips jj in a git worktree" "$out" "this is a git worktree"
 assert_not_contains "init plans no jj colocate in a git worktree" "$out" "jj git init --colocate"
 
 if ! PATH=/usr/bin:/bin command -v jj >/dev/null 2>&1; then
     nojj="$(project nojj)"
     git -C "$nojj" init -q
-    out="$(cd "$nojj" && env HOME="$nojj" PATH=/usr/bin:/bin "$DEV" builtin:init 2>&1)"
+    out="$(cd "$nojj" && env HOME="$nojj" PATH=/usr/bin:/bin "$DEV" builtin:project init 2>&1)"
     assert_eq "init without jj exits 0" "$?" "0"
     assert_contains "init without jj keeps jj out and says why" "$out" "kept: .jj (jj not installed, git only)"
     assert_contains "init without jj prints the git remote command" "$out" "run: git remote add origin git@github.com:OWNER/nojj.git"
@@ -472,10 +474,10 @@ assert_eq "push to a remote the project lacks exits 2" "$?" "2"
 assert_contains "push names the missing remote" "$out" "no remote nosuch"
 out="$(run_dev "$gp" push --force 2>&1)"
 assert_eq "push with a bad flag exits 2" "$?" "2"
-assert_contains "push names the bad flag" "$out" "dev push: Unknown flag --force"
+assert_contains "push names the bad flag" "$out" "dev vcs push: Unknown flag --force"
 out="$(run_dev "$gp" pull extra 2>&1)"
 assert_eq "pull with an argument exits 2" "$?" "2"
-assert_contains "pull names the argument" "$out" "dev pull: Unknown argument extra."
+assert_contains "pull names the argument" "$out" "dev vcs pull: Unknown argument extra."
 
 git -C "$gp" checkout -q --detach
 out="$(run_dev "$gp" push 2>&1)"
@@ -530,13 +532,13 @@ if command -v jj >/dev/null 2>&1; then
     assert_eq "jj pull refuses while another workspace sits on the branch" "$?" "1"
     assert_contains "jj pull names the other workspace" "$out" "Pull would move the working copy of workspace jjpull-other. Move that workspace off this branch, or rebase the branch by hand, first."
     assert_not_contains "jj pull never runs the sync alias" "$out" "-R $jp sync"
-    assert_not_contains "jj pull refuses before the rebase" "$out" "rebase -o trunk()"
+    assert_not_contains "jj pull refuses before the rebase" "$out" "rebase -b @ -o trunk()"
     assert_eq "jj pull moves nothing when it refuses" "$(jj --no-pager -R "$jp" log --no-graph -r @ -T 'commit_id')" "$before"
     jj --no-pager -R "$jp" workspace forget jjpull-other >/dev/null 2>&1
     jj --no-pager -R "$jp" workspace add --revision @- "$TMP/jjpull-off" >/dev/null 2>&1
     out="$(run_dev "$jp" -v pull 2>&1)"
     assert_eq "jj pull ignores a workspace off the branch" "$?" "0"
-    assert_contains "jj pull rebases onto trunk" "$out" "rebase -o trunk()"
+    assert_contains "jj pull rebases onto trunk" "$out" "rebase -b @ -o trunk()"
     assert_eq "jj pull rebases onto the second fetched commit" "$(jj --no-pager -R "$jp" log --no-graph -r @- -T 'description.first_line()')" "feat: for the other workspace"
     jj --no-pager -R "$jp" workspace forget jjpull-off >/dev/null 2>&1
     notrunk="$(project notrunk)"
@@ -552,7 +554,7 @@ if command -v jj >/dev/null 2>&1; then
     out="$(run_dev "$notrunk" -v pull 2>&1)"
     assert_eq "jj pull exits 1 when the moved set cannot be read" "$?" "1"
     assert_contains "jj pull names the moved set read that failed" "$out" "Pull could not read the working copies its rebase would move, so it moved nothing."
-    assert_not_contains "jj pull never rebases when the moved set cannot be read" "$out" "rebase -o trunk()"
+    assert_not_contains "jj pull never rebases when the moved set cannot be read" "$out" "rebase -b @ -o trunk()"
     cp "$TMP/jj.base.toml" "$JJ_CONFIG"
     assert_eq "jj pull moves nothing when the moved set cannot be read" "$(jj --no-pager -R "$notrunk" log --no-graph -r @ -T 'commit_id')" "$before"
     git init -q --bare -b main "$TMP/jgerrit.git"
@@ -637,7 +639,10 @@ assert_contains "complete reads a subcommand script's flags" "$out" "--now"
 assert_eq "-v prints the subcommand script on stderr" "$(run_dev "$nn" -v widget save 2>&1 >/dev/null)" "+ .dev/commands/widget/save.sh"
 printf '#!/usr/bin/env bash\n# Flat widget.\necho "flat $*"\n' >"$nn/.dev/commands/widget.sh"
 chmod +x "$nn/.dev/commands/widget.sh"
-assert_eq "a flat script takes the whole noun name" "$(run_dev "$nn" widget save)" "flat save"
+out="$(run_dev "$nn" widget save 2>&1)"
+assert_eq "a command file beside a folder of its name exits 1" "$?" "1"
+assert_contains "a command file beside a folder of its name says so" "$out" "The name widget is both the command file $nn/.dev/commands/widget.sh and the folder $nn/.dev/commands/widget."
+assert_not_contains "a command file beside a folder of its name runs neither" "$out" "flat save"
 rm "$nn/.dev/commands/widget.sh"
 nn_none="$(project nonoun)"
 mkdir -p "$nn_none/.dev/commands/lint" "$nn_none/.dev/commands/empty"
@@ -770,11 +775,18 @@ assert_eq "--remote widget save -- --help sends --help through to the job" "$(lo
 out="$(cirun "$cip" --remote widget zap 2>&1)"
 assert_eq "--remote with an unknown subcommand exits 2" "$?" "2"
 assert_contains "--remote with an unknown subcommand names it" "$out" "unknown subcommand zap"
-for command in fmt fetch help init push pull; do
+for command in fmt fetch help push pull; do
     out="$(cirun "$cip" --remote "$command" 2>&1)"
     assert_eq "--remote refuses $command with 2" "$?" "2"
-    assert_contains "--remote names the refused command $command" "$out" "dev $command: runs on this machine only, so --remote does not apply"
+    case "$command" in
+    push | pull) named="vcs $command" ;;
+    *) named="$command" ;;
+    esac
+    assert_contains "--remote names the refused command $command" "$out" "dev $named: runs on this machine only, so --remote does not apply"
 done
+out="$(cirun "$cip" --remote project init 2>&1)"
+assert_eq "--remote refuses project init with 2" "$?" "2"
+assert_contains "--remote names the refused command project init" "$out" "dev project init: runs on this machine only, so --remote does not apply"
 for flag in -h --help; do
     out="$(cirun "$cip" --remote "$flag" 2>&1)"
     assert_eq "--remote $flag is refused like help" "$?" "2"
@@ -874,26 +886,27 @@ for role in planner reviewer verifier; do
     out="$(DEV_AGENT=repo/$role/c cirun "$prim" install 2>&1)"
     assert_eq "the $role role is refused in the primary checkout" "$?" "2"
 done
-out="$(DEV_AGENT=repo/lead/c cirun "$prim" land 2>&1)"
-assert_eq "the lead role land in the primary checkout exits 2" "$?" "2"
-assert_contains "the lead role land refusal says the lead role" "$out" "dev land: DEV_AGENT is the lead role, which never runs it in the primary checkout. Use \`dev -C WS land\` from your own workspace."
-assert_not_contains "the lead role land refusal does not call lead a workspace role" "$out" "workspace role lead"
+out="$(DEV_AGENT=repo/lead/c cirun "$prim" vcs land 2>&1)"
+assert_eq "the lead role vcs land in the primary checkout exits 2" "$?" "2"
+assert_contains "the lead role vcs land refusal says the lead role" "$out" "dev vcs land: DEV_AGENT is the lead role, which never runs it in the primary checkout."
+assert_not_contains "the lead role vcs land refusal does not call lead a workspace role" "$out" "workspace role lead"
 out="$(DEV_AGENT=repo/lead/c cirun "$prim" clean 2>&1)"
 assert_eq "the lead role clean in the primary checkout exits 2" "$?" "2"
 assert_contains "the lead role clean refusal says the lead role" "$out" "dev clean: DEV_AGENT is the lead role, which never runs it in the primary checkout. Use \`dev -C WS clean\` from your own workspace."
 assert_not_contains "the lead role clean refusal runs nothing" "$out" "clean ran"
 out="$(DEV_AGENT=repo/implementer/c cirun "$prim" clean 2>&1)"
 assert_contains "a workspace role runs a lead only command in the primary checkout" "$out" "clean ran"
-out="$(DEV_AGENT=repo/lead/c cirun "$prim" abandon 2>&1)"
-assert_eq "the lead role abandon in the primary checkout exits 2" "$?" "2"
+out="$(DEV_AGENT=repo/lead/c cirun "$prim" vcs abandon 2>&1)"
+assert_eq "the lead role vcs abandon in the primary checkout exits 2" "$?" "2"
+assert_contains "the lead role vcs abandon refusal names both words" "$out" "dev vcs abandon: DEV_AGENT is the lead role, which never runs it in the primary checkout."
 out="$(DEV_AGENT=repo/lead/c cirun "$prim" board land 2>&1)"
 assert_eq "the lead role board land in the primary checkout exits 2" "$?" "2"
 assert_contains "the lead role board land refusal names both words" "$out" "dev board land: DEV_AGENT is the lead role, which never runs it in the primary checkout."
 out="$(DEV_AGENT=repo/lead/c cirun "$prim" fmt 2>&1)"
 assert_eq "the lead role fmt in the primary checkout exits 2" "$?" "2"
-out="$(DEV_AGENT=repo/implementer/c cirun "$prim" tools install 2>&1)"
-assert_eq "workspace role tools install in the primary checkout exits 2" "$?" "2"
-assert_contains "workspace role tools install refusal names both words" "$out" "dev tools install: DEV_AGENT is the workspace role"
+out="$(DEV_AGENT=repo/implementer/c cirun "$prim" project tools install 2>&1)"
+assert_eq "workspace role project tools install in the primary checkout exits 2" "$?" "2"
+assert_contains "workspace role project tools install refusal names every word" "$out" "dev project tools install: DEV_AGENT is the workspace role"
 out="$(DEV_AGENT=repo/implementer/c cirun "$prim" board land 2>&1)"
 assert_eq "workspace role board land in the primary checkout exits 2" "$?" "2"
 assert_contains "workspace role board land refusal names both words" "$out" "dev board land: DEV_AGENT is the workspace role"
@@ -991,9 +1004,7 @@ assert_contains "a dev project declarations hold its own tree module" "$(ls "$ty
 assert_not_contains "a dev project declarations hold no module its tree lacks" "$(ls "$tyt/.dev/types")" "testing.luau"
 printf 'return {}\n' >"$tyt/luau/dev/extra.luau"
 out="$(run_dev "$tyt" hello 2>&1)"
-assert_not_contains "a tree module added after the folder is current waits for dev luautypes" "$(ls "$tyt/.dev/types")" "extra.luau"
-out="$(run_dev "$tyt" luautypes 2>&1)"
-assert_contains "dev luautypes shows a tree module added after the folder was current" "$(ls "$tyt/.dev/types")" "extra.luau"
+assert_not_contains "a project command leaves a current folder alone when a tree module is added" "$(ls "$tyt/.dev/types")" "extra.luau"
 unset XDG_DATA_HOME
 
 if [ "$fails" -gt 0 ]; then

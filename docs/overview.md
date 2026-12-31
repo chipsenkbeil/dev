@@ -40,11 +40,11 @@ Put `NAME.luau` or `NAME.sh` in `.dev/commands/` and `dev <name>` runs it.
 ```
 dev push
 dev pull
-dev follow
+dev vcs follow
 ```
 
-`dev help forge` says which remote `dev push` picks and why. `dev follow` moves
-the main checkout onto trunk.
+`dev help forge` says which remote `dev push` picks and why. `dev vcs follow`
+moves the main checkout onto trunk.
 
 `dev help modules` and `dev help flags` hold the rules for each module and
 global flag.

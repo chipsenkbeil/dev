@@ -477,7 +477,7 @@ local function report_failure(sub: string, doc: unknown, out: string)
         message = first.error
     end
     if type(message) == "string" then
-        command.note("dev box " .. sub .. ": " .. message)
+        command.note("dev machine " .. sub .. ": " .. message)
     elseif out ~= "" then
         stderr:write(out, "\n")
     end

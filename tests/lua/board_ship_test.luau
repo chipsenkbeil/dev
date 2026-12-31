@@ -1216,7 +1216,7 @@ if os.which("jj") then
     end)
 
     local function follow_script(root)
-        local script = root .. "/.dev/commands/follow.sh"
+        local script = root .. "/.dev/commands/vcs/follow.sh"
         assert(fs.mkdir(fs.dirname(script), { parents = true }))
         local body = table.concat({
             "#!/bin/sh",
@@ -1324,7 +1324,7 @@ if os.which("jj") then
         -- Expect the line once the record is gone
         assert(fs.remove(shipped))
         local behind = dev(root, home, { "board", "status" })
-        ok(behind:find("main checkout: 1 commit behind trunk, run dev follow", 1, true), behind)
+        ok(behind:find("main checkout: 1 commit behind trunk, run dev vcs follow", 1, true), behind)
     end)
 
     test("trunk files reads every file under a folder of a jj trunk", function()

@@ -72,7 +72,7 @@ end
 test("land drop git deletes the landed local and remote branch", function()
     -- Land the work branch
     local root, bare = git_project()
-    local out, code = support.dev(root, { "land" }, { env = IDENT })
+    local out, code = support.dev(root, { "vcs", "land" }, { env = IDENT })
     eq(code, 0, out)
 
     -- Check the output reports both deletions
@@ -95,7 +95,7 @@ test("land drop git keeps the branches of a land that did not reach trunk", func
 
     -- Land the work branch
     local base = rev(bare, "refs/heads/master")
-    local _, code = support.dev(root, { "land" }, { env = IDENT })
+    local _, code = support.dev(root, { "vcs", "land" }, { env = IDENT })
     eq(code, 1)
 
     -- Check trunk did not move and both branches stay
@@ -114,7 +114,7 @@ test("land drop git leaves a child branch on the landed commit", function()
     git(root, "checkout", "-q", "work")
 
     -- Land the work branch
-    local out, code = support.dev(root, { "land" }, { env = IDENT })
+    local out, code = support.dev(root, { "vcs", "land" }, { env = IDENT })
     eq(code, 0, out)
 
     -- Check the child still sits on the landed commit

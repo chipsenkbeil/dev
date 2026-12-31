@@ -101,8 +101,8 @@ The `lint` job of ci passes the words of the run to `dev lint`, each quoted, so
 - the floor types check: the `.dev` files that run under a dev not built from
   the tree, which are the commands that set `remote = false`, the helpers and
   the `.dev/lib` modules they reach, are type-checked with luau-analyze's old
-  solver against the declarations that `dev luautypes` of the `dev` on `PATH`
-  writes. On ci that dev is the release the hub pins, and the log prints its
+  solver against the declarations that the `dev` on `PATH` writes on a run. On
+  ci that dev is the release the hub pins, and the log prints its
   version. Each `@dev` require of a command, helper or reached module must
   name a module that dev holds
 - the comment checks over the Luau files: no run of three or more consecutive
@@ -149,8 +149,8 @@ type errors and syntax errors only.
 
 In this repo the `.dev/types` folder holds the Luau modules of the working
 tree, not those built into the installed dev. The first dev command in a
-workspace, `dev luautypes` and `dev lint` write it. The stamp names only the
-dev version, so an edit or a rebase shows after the next `dev luautypes`, and
+workspace and `dev lint` write it. The stamp names only the
+dev version, so an edit or a rebase shows after the next `dev lint`, and
 a new export in a `luau/dev` module then reaches luau-analyze and an editor's
 luau-lsp. The native declarations follow the running dev, so a change to
 a native function's signature shows only after a build, and `dev --remote lint`

@@ -83,12 +83,16 @@ local function titles(root)
 end
 
 local COMMANDS = {
-    { { "box", "show" }, "Show which box?", "show run-a --json" },
-    { { "box", "stop" }, "Stop which box?", "stop run-a --json" },
-    { { "box", "resume" }, "Resume which box?", "resume stop-a --json" },
-    { { "box", "extend", "--keep" }, "Extend which box?", "extend run-a --keep --json" },
-    { { "box", "tools", "install" }, "Install tools on which box?", "tools install run-a --json" },
-    { { "box", "rm", "-y" }, "Delete which box?", "delete run-a --json" },
+    { { "machine", "show" }, "Show which box?", "show run-a --json" },
+    { { "machine", "stop" }, "Stop which box?", "stop run-a --json" },
+    { { "machine", "resume" }, "Resume which box?", "resume stop-a --json" },
+    { { "machine", "extend", "--keep" }, "Extend which box?", "extend run-a --keep --json" },
+    {
+        { "machine", "tools", "install" },
+        "Install tools on which box?",
+        "tools install run-a --json",
+    },
+    { { "machine", "rm", "-y" }, "Delete which box?", "delete run-a --json" },
 }
 
 for _, case in ipairs(COMMANDS) do
@@ -118,12 +122,12 @@ end
 
 test("resume lists only stopped boxes and stop only running ones", function()
     local root = sandbox()
-    support.dev(root, { "box", "resume" }, env(root, { FAKE_PICK = "stop-a" }))
+    support.dev(root, { "machine", "resume" }, env(root, { FAKE_PICK = "stop-a" }))
     local picks = read(root, "picks")
     ok(picks:find("stop-a", 1, true) and not picks:find("run-a", 1, true), picks)
     fs.remove(root, { recursive = true })
     root = sandbox()
-    support.dev(root, { "box", "stop" }, env(root, { FAKE_PICK = "run-a" }))
+    support.dev(root, { "machine", "stop" }, env(root, { FAKE_PICK = "run-a" }))
     picks = read(root, "picks")
     ok(picks:find("run-a", 1, true) and not picks:find("stop-a", 1, true), picks)
     fs.remove(root, { recursive = true })
@@ -132,16 +136,16 @@ end)
 test("a missing name without a terminal is exit 2 with a hint", function()
     for _, case in ipairs({
         {
-            { "box", "show" },
-            "dev box show: No box given and no terminal to pick one. Pass a name, like dev box show ci-example.\nusage: dev box show [--json] [box]\n",
+            { "machine", "show" },
+            "dev machine show: No box given and no terminal to pick one. Pass a name, like dev machine show ci-example.\nusage: dev machine show [--json] [box]\n",
         },
         {
-            { "box", "rm" },
-            "dev box rm: No box given and no terminal to pick one. Pass a name, like dev box rm ci-example -y.\nusage: dev box rm [--yes] [--no-archive] [box]\n",
+            { "machine", "rm" },
+            "dev machine rm: No box given and no terminal to pick one. Pass a name, like dev machine rm ci-example -y.\nusage: dev machine rm [--yes] [--no-archive] [box]\n",
         },
         {
-            { "box", "resume" },
-            "dev box resume: No box given and no terminal to pick one. Pass a name, like dev box resume ci-example.\nusage: dev box resume [--ttl NAME] [--keep] [box]\n",
+            { "machine", "resume" },
+            "dev machine resume: No box given and no terminal to pick one. Pass a name, like dev machine resume ci-example.\nusage: dev machine resume [--ttl NAME] [--keep] [box]\n",
         },
     }) do
         local root = sandbox()
@@ -159,7 +163,7 @@ test("a command with no box it can act on says so", function()
     assert(fs.write(root .. "/ls.json", '{"ok":true,"boxes":[]}'))
 
     -- Resume a box
-    local out, code = support.dev(root, { "box", "resume" }, env(root))
+    local out, code = support.dev(root, { "machine", "resume" }, env(root))
 
     -- Say that no stopped box exists
     eq(code, 1)
@@ -189,7 +193,7 @@ end)
 test("rm prints the final line with the archive", function()
     -- Delete a box
     local root = sandbox()
-    local out, code = support.dev(root, { "box", "rm", "run-a", "-y" }, env(root))
+    local out, code = support.dev(root, { "machine", "rm", "run-a", "-y" }, env(root))
     eq(code, 0)
 
     -- Print the box with its archive
@@ -203,8 +207,11 @@ test("dev picks every ci form by the client protocol for box rm", function()
     -- Delete a box through each client
     for protocol, word in pairs({ ["132"] = "delete", ["134"] = "rm" }) do
         local root = sandbox()
-        local out, code =
-            support.dev(root, { "box", "rm", "run-a", "-y" }, env(root, { CI_PROTOCOL = protocol }))
+        local out, code = support.dev(
+            root,
+            { "machine", "rm", "run-a", "-y" },
+            env(root, { CI_PROTOCOL = protocol })
+        )
         eq(code, 0, out)
 
         -- Ask ci for the word that client knows
@@ -217,7 +224,7 @@ test("retag runs ci box retag with the target and prints the move", function()
     -- Retag a box
     local root = sandbox()
     local out, code =
-        support.dev(root, { "box", "retag", "run-a", "--target", "linux-dev" }, env(root))
+        support.dev(root, { "machine", "retag", "run-a", "--target", "linux-dev" }, env(root))
     eq(code, 0)
 
     -- Print the move
@@ -238,11 +245,11 @@ test("retag prints the box's own error and exits with ci's code", function()
 
     -- Retag a box
     local out, code =
-        support.dev(root, { "box", "retag", "run-a", "--target", "linux-dev" }, env(root))
+        support.dev(root, { "machine", "retag", "run-a", "--target", "linux-dev" }, env(root))
 
     -- Exit with ci's code and print the box's error
     eq(code, 1)
-    eq(out, "dev box retag: no instance\n")
+    eq(out, "dev machine retag: no instance\n")
 
     -- Remove the project
     fs.remove(root, { recursive = true })
@@ -251,11 +258,11 @@ end)
 test("retag without a box name or a target is a usage error before ci runs", function()
     -- Retag with no box name
     local root = sandbox()
-    local _, code = support.dev(root, { "box", "retag", "--target", "linux-dev" }, env(root))
+    local _, code = support.dev(root, { "machine", "retag", "--target", "linux-dev" }, env(root))
     eq(code, 2)
 
     -- Retag with no target
-    _, code = support.dev(root, { "box", "retag", "run-a" }, env(root))
+    _, code = support.dev(root, { "machine", "retag", "run-a" }, env(root))
     eq(code, 2)
 
     -- Leave ci unrun

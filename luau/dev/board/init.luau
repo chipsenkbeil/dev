@@ -249,11 +249,11 @@ end
 ---Write the card's check and reviews onto the commit the working copy holds.
 ---
 ---A rebase after `dev board check` gives the commit a new id, and the guard on a move into Release
----or Done wants a record at the commit it reads. This finds the checked commit `dev land` would
----carry the records over from, with the same rules, and notes a copy of its check and reviews for
----the working-copy commit. Call it after the rebase and before the push, since a jj merge leaves
----the working copy empty. It writes nothing when the commit has its own records, and the guard
----stays as strict as before.
+---or Done wants a record at the commit it reads. This finds the checked commit `dev board land`
+---would carry the records over from, with the same rules, and notes a copy of its check and
+---reviews for the working-copy commit. Call it after the rebase and before the push, since a jj
+---merge leaves the working copy empty. It writes nothing when the commit has its own records, and
+---the guard stays as strict as before.
 ---@return ok true when the commit is proven now, by its own records or by a carry
 ---@return message why no record was written
 function CardHandle:carry_proof(): (true?, string?)

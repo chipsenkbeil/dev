@@ -389,7 +389,7 @@ end)
 
 test("a machine-local command is refused with the mockup text", function()
     local root, base = setup()
-    for _, words in ipairs({ { "fetch" }, { "box", "ls" }, { "tools", "check" } }) do
+    for _, words in ipairs({ { "fetch" }, { "machine", "ls" }, { "project", "tools", "check" } }) do
         local args = { "--remote" }
         for _, word in ipairs(words) do
             args[#args + 1] = word
@@ -789,9 +789,9 @@ end)
 
 test("-- before a machine-local parent command is still refused", function()
     local root, base = setup()
-    local out, code, log = dev(root, base, { "--remote", "--", "box", "ls" })
+    local out, code, log = dev(root, base, { "--remote", "--", "machine", "ls" })
     eq(code, 2)
-    eq(out, "dev box ls: runs on this machine only, so --remote does not apply\n")
+    eq(out, "dev machine ls: runs on this machine only, so --remote does not apply\n")
     eq(log, "")
 end)
 

@@ -160,14 +160,14 @@ local function worktree_problem(root: string, short: string): string?
     local where = branch_code == 0 and ("the branch " .. branch) or "a detached HEAD"
     return string.format(
         "This is the worktree on %s, not the one named for %s. "
-            .. "Run `dev ws new %s` and work from there.",
+            .. "Run `dev vcs ws new %s` and work from there.",
         where,
         short,
         short
     )
 end
 
----Say whether the working copy sits in the workspace `dev ws new` names for a card.
+---Say whether the working copy sits in the workspace `dev vcs ws new` names for a card.
 ---@param root the project root
 ---@param short the card's short id, which names its workspace
 ---@return problem why this is the wrong workspace, nil in the right one or a git checkout that is not a linked worktree
@@ -193,7 +193,7 @@ function M.workspace_problem(root: string, short: string): string?
     end
     return string.format(
         "This is the workspace %s, not the one named for %s. "
-            .. "Run `dev ws new %s` and work from there.",
+            .. "Run `dev vcs ws new %s` and work from there.",
         table.concat(names, ", "),
         short,
         short
@@ -2914,8 +2914,8 @@ end
 
 ---Count the commits trunk holds that a checkout's base commit lacks.
 ---
----It reads the trunk this clone already knows and fetches nothing. `dev follow` fetches before it
----moves the checkout.
+---It reads the trunk this clone already knows and fetches nothing. `dev vcs follow` fetches before
+---it moves the checkout.
 ---@param main the checkout's absolute path
 ---@return behind the number of commits, nil when the base or trunk cannot be read
 ---@return base the checkout's full base commit id, nil when it cannot be read

@@ -1,4 +1,4 @@
-dev pull
+dev pull (short for dev vcs pull)
   Fetch the remote and rebase local work onto it
 
 usage

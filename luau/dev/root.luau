@@ -40,19 +40,21 @@ local M = {
 
 ---Say whether dev may run these command words as root.
 ---@param words the command words, a command and its subcommand
----@return true for `tools install`, `tools check` and the `__pkg` driver on a root-owned manifest
+---@return true for `project tools install`, `project tools check` and the root-owned `__pkg` driver
 function M.allowed(words: { string }): boolean
     if words[1] == M.DRIVER then
         return M.driver_manifest_ok(words)
     end
-    return words[1] == "tools" and (words[2] == "install" or words[2] == "check")
+    return words[1] == "project"
+        and words[2] == "tools"
+        and (words[3] == "install" or words[3] == "check")
 end
 
 ---The usage line of each command root may run
 local USAGE = {
-    ["tools check"] = "usage: dev tools check [--group NAME]",
-    ["tools install"] = "usage: dev tools install [--system or --user] [--group NAME] "
-        .. "[--dry-run] [--force] [tool...]",
+    ["project tools check"] = "usage: dev project tools check [--group NAME]",
+    ["project tools install"] = "usage: dev project tools install [--system or --user] "
+        .. "[--group NAME] [--dry-run] [--force] [tool...]",
 }
 
 ---Return the usage line a root run prints under a usage error.

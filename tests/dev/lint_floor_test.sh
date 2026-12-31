@@ -35,10 +35,10 @@ mkdir -p "$FLOOR_BIN" "$BROKEN_BIN" "$SILENT_BIN" "$OLD_ONLY_BIN" "$NO_DEV_BIN"
 printf '#!/bin/sh\nexec "%s" "$@"\n' "$DEV" >"$FLOOR_BIN/dev"
 
 # shellcheck disable=SC2016
-printf '#!/bin/sh\nif [ "$1" = luautypes ]; then\n    echo "disk full" >&2\n    exit 3\nfi\nexec "%s" "$@"\n' "$DEV" >"$BROKEN_BIN/dev"
+printf '#!/bin/sh\nif [ "$1" = declare ]; then\n    echo "disk full" >&2\n    exit 3\nfi\nexec "%s" "$@"\n' "$DEV" >"$BROKEN_BIN/dev"
 
 # shellcheck disable=SC2016
-printf '#!/bin/sh\nif [ "$1" = luautypes ]; then\n    exit 0\nfi\nexec "%s" "$@"\n' "$DEV" >"$SILENT_BIN/dev"
+printf '#!/bin/sh\nif [ "$1" = declare ]; then\n    exit 0\nfi\nexec "%s" "$@"\n' "$DEV" >"$SILENT_BIN/dev"
 printf '#!/bin/sh\ncase "$*" in\n*--solver=old*)\n    echo "Unrecognized option --solver=old"\n    exit 1\n    ;;\nesac\nexec "%s" "$@"\n' "$REAL_ANALYZE" >"$OLD_ONLY_BIN/luau-analyze"
 ln -s "$REAL_ANALYZE" "$NO_DEV_BIN/luau-analyze"
 chmod +x "$FLOOR_BIN/dev" "$BROKEN_BIN/dev" "$SILENT_BIN/dev" "$OLD_ONLY_BIN/luau-analyze"
@@ -198,7 +198,7 @@ assert_contains "no dev on PATH is named" "$out" "No dev is on PATH, so the floo
 out="$(lint_on "$BROKEN_BIN:$PATH")"
 rc=$?
 assert_eq "declarations that cannot be written exit non-zero" "$((rc != 0))" "1" "$out"
-assert_contains "declarations that cannot be written are named" "$out" "were not written, dev luautypes failed: disk full"
+assert_contains "declarations that cannot be written are named" "$out" "were not written, its command failed: disk full"
 
 # A floor that writes nothing leaves the alias with no module to reach
 out="$(lint_on "$SILENT_BIN:$PATH")"

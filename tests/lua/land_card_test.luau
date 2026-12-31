@@ -153,7 +153,7 @@ local function approve(tree)
     end
 end
 
-test("land card lands the card its workspace names", function()
+test("dev board land with no card takes the workspace card", function()
     -- Approve the card's workspace
     local main = project()
     local tree = worktree(main, main.id)
@@ -161,7 +161,7 @@ test("land card lands the card its workspace names", function()
     local commit = rev(tree.root, "HEAD")
 
     -- Land it
-    local out, code = dev(tree, { "land" })
+    local out, code = dev(tree, { "board", "land" })
     eq(code, 0, out)
     eq(rev(main.bare, "refs/heads/master"), commit)
 
@@ -173,15 +173,15 @@ test("land card lands the card its workspace names", function()
     ok(note.body:find("Landed commit " .. commit:sub(1, 12), 1, true), note.body)
 end)
 
-test("land card lands the card a prefixed workspace names", function()
+test("dev board land with no card takes the card a prefixed workspace names", function()
     -- Approve a worktree named r- and the card id
     local main = project()
     local tree = worktree(main, "r-" .. main.id)
     approve(tree)
     local commit = rev(tree.root, "HEAD")
 
-    -- Land it with no card flag
-    local out, code = dev(tree, { "land" })
+    -- Land it with no card
+    local out, code = dev(tree, { "board", "land" })
     eq(code, 0, out)
 
     -- Check the commit landed and the card is Done
@@ -189,7 +189,7 @@ test("land card lands the card a prefixed workspace names", function()
     eq(column_of(main.home, main.id), board.DEFAULT_NAMES.done)
 end)
 
-test("land card refuses a workspace that is not a card and lands nothing", function()
+test("dev board land with no card refuses a workspace that is not a card", function()
     -- Record the trunk and the card before landing a plain workspace
     local main = project()
     local tree = worktree(main, "scratchws")
@@ -197,7 +197,7 @@ test("land card refuses a workspace that is not a card and lands nothing", funct
     local trunk = rev(main.bare, "refs/heads/master")
 
     -- Land it and see the refusal
-    local out, code = dev(tree, { "land" })
+    local out, code = dev(tree, { "board", "land" })
     eq(code, 1, out)
     ok(out:find("Cannot land the workspace scratchws as a card", 1, true), out)
 
@@ -206,18 +206,18 @@ test("land card refuses a workspace that is not a card and lands nothing", funct
     eq(column_of(main.home, main.id), before)
 end)
 
-test("land card refuses an unproven card through its proof refusal", function()
+test("land card refuses an unproven card with its reasons", function()
     -- Record the trunk and the card before landing an unproven one
     local main = project()
     local tree = worktree(main, main.id)
     local trunk = rev(main.bare, "refs/heads/master")
     local before = column_of(main.home, main.id)
 
-    -- Land it and see the single proof refusal
-    local out, code = dev(tree, { "land" })
+    -- Land it and see the refusal with its reasons
+    local out, code = dev(tree, { "board", "land" })
     eq(code, 1, out)
-    ok(out:find("cannot land. It is in", 1, true), out)
-    eq(out:find("cannot land for these reasons", 1, true), nil, out)
+    ok(out:find("cannot land for these reasons", 1, true), out)
+    ok(out:find("It is in", 1, true), out)
 
     -- Check nothing moved
     eq(rev(main.bare, "refs/heads/master"), trunk)
@@ -231,8 +231,8 @@ test("land card names the missing agent before any proof refusal", function()
     local trunk = rev(main.bare, "refs/heads/master")
 
     -- Land with no agent set
-    local out, code = dev(tree, { "land" }, { DEV_AGENT = "" })
-    eq(code, 1, out)
+    local out, code = dev(tree, { "board", "land" }, { DEV_AGENT = "" })
+    eq(code, 2, out)
     ok(out:find("Needs DEV_AGENT", 1, true), out)
 
     -- Check nothing landed
@@ -246,7 +246,7 @@ test("land card names the claimant when another agent lands", function()
     must(dev(tree, { "board", "take", main.id }, { DEV_AGENT = "dotfiles/owner" }))
 
     -- Land it as the lander
-    local out, code = dev(tree, { "land" })
+    local out, code = dev(tree, { "board", "land" })
     eq(code, 1, out)
 
     -- Check the refusal names both agents
@@ -254,15 +254,15 @@ test("land card names the claimant when another agent lands", function()
     ok(out:find("not dotfiles/lander", 1, true), out)
 end)
 
-test("land card passes the card and the wait to the landing", function()
+test("dev board land lands the card it names with a wait", function()
     -- Approve the card's workspace
     local main = project()
     local tree = worktree(main, main.id)
     approve(tree)
     local commit = rev(tree.root, "HEAD")
 
-    -- Land it with the card and wait flags
-    local out, code = dev(tree, { "land", "--card", main.id, "--wait", "5" })
+    -- Land it with the card and the wait flag
+    local out, code = dev(tree, { "board", "land", main.id, "--wait", "5" })
     eq(code, 0, out)
 
     -- Check the commit landed and the card is Done
@@ -270,14 +270,14 @@ test("land card passes the card and the wait to the landing", function()
     eq(column_of(main.home, main.id), board.DEFAULT_NAMES.done)
 end)
 
-test("land card names the card flag when it matches nothing", function()
-    -- Record the trunk before landing with a bad card flag
+test("dev board land names the card argument when it matches nothing", function()
+    -- Record the trunk before landing a bad card
     local main = project()
     local tree = worktree(main, main.id)
     local trunk = rev(main.bare, "refs/heads/master")
 
-    -- Land with a card flag that matches nothing
-    local out, code = dev(tree, { "land", "--card", "deadbeef" })
+    -- Land a card that matches nothing
+    local out, code = dev(tree, { "board", "land", "deadbeef" })
     eq(code, 1, out)
     eq(out:find("Cannot land the workspace", 1, true), nil, out)
     ok(out:find("No card starts with deadbeef.", 1, true), out)
@@ -294,9 +294,9 @@ test("land card refuses a wait that is not a number", function()
     local trunk = rev(main.bare, "refs/heads/master")
 
     -- Land with a wait that is not a number
-    local out, code = dev(tree, { "land", "--wait", "abc" })
+    local out, code = dev(tree, { "board", "land", "--wait", "abc" })
     eq(code, 2, out)
-    ok(out:find("The flag `--wait` needs a number, not abc.", 1, true), out)
+    ok(out:find("The --wait flag needs a whole number of seconds", 1, true), out)
 
     -- Check nothing landed
     eq(rev(main.bare, "refs/heads/master"), trunk)

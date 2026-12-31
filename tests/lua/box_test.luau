@@ -82,7 +82,7 @@ end)
 test("a box name with a quote and a command substitution is refused before ci runs", function()
     -- Show a box named with a quote and a command substitution
     local root = sandbox('{"ok":true,"boxes":[]}')
-    local out, code = support.dev(root, { "box", "show", "a'$(touch PWNED)" })
+    local out, code = support.dev(root, { "machine", "show", "a'$(touch PWNED)" })
 
     -- Refuse the name
     eq(code, 2)
@@ -99,7 +99,7 @@ end)
 test("a box name with a leading dash or a newline is refused", function()
     -- Stop a box named with a newline
     local root = sandbox('{"ok":true,"boxes":[]}')
-    local _, code = support.dev(root, { "box", "stop", "a\nb" })
+    local _, code = support.dev(root, { "machine", "stop", "a\nb" })
 
     -- Refuse the name and run nothing
     eq(code, 2)
@@ -134,7 +134,7 @@ test("ls prints plain text with no escape bytes when piped", function()
         .. '"shape":"s","created_by":"agent:x","tmux_sessions":[],"projects":[],"expires_at":null}],'
         .. '"cap":{"running":1,"running_max":3,"memory_limits_gib":1,"memory_max_gib":2},"machines":[]}'
     local root = sandbox(listing)
-    local out, code = support.dev(root, { "box", "ls" })
+    local out, code = support.dev(root, { "machine", "ls" })
     eq(code, 0)
 
     -- Print no escape byte
@@ -229,4 +229,54 @@ end)
 test("an ssh_user that is too long is refused", function()
     local _, code = refused('"' .. string.rep("a", 33) .. '"', '"b1"', { "connect", "b1" })
     eq(code, 6)
+end)
+
+test("the box commands answer under dev machine", function()
+    -- Ask for the help of each leaf under the machine group
+    local root = sandbox('{"ok":true,"boxes":[]}')
+    local leaves = {
+        { "ls" },
+        { "new" },
+        { "show" },
+        { "connect" },
+        { "extend" },
+        { "stop" },
+        { "resume" },
+        { "retag" },
+        { "rm" },
+        { "targets" },
+        { "tools", "install" },
+    }
+    for _, leaf in ipairs(leaves) do
+        local words = { "machine" }
+        for _, word in ipairs(leaf) do
+            words[#words + 1] = word
+        end
+        local args = table.clone(words)
+        args[#args + 1] = "--help"
+        local out, code = support.dev(root, args)
+
+        -- Answer with the leaf's own help
+        eq(code, 0)
+        eq(out:find("dev " .. table.concat(words, " "), 1, true) ~= nil, true)
+    end
+
+    -- Remove the project
+    fs.remove(root, { recursive = true })
+end)
+
+test("dev box names no command and exits 2", function()
+    -- Run the old group word and a leaf under it
+    local root = sandbox('{"ok":true,"boxes":[]}')
+    local out, code = support.dev(root, { "box", "ls" })
+
+    -- Refuse both as an unknown command and run no ci
+    eq(code, 2)
+    eq(out:find("unknown command box", 1, true) ~= nil, true)
+    eq(calls(root), "")
+    _, code = support.dev(root, { "box" })
+    eq(code, 2)
+
+    -- Remove the project
+    fs.remove(root, { recursive = true })
 end)

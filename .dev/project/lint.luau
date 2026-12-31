@@ -180,17 +180,21 @@ end
 ---@param plan the files to require, copy and analyse, as `floor.plan` gives them
 local function check_floor_files(lint: Lint, tmp: string, version: string, plan: any)
     -- Have the dev on PATH write its declarations into a project with no repo file in it
-    local bare = { [".luaurc"] = floor.LUAURC, [".dev/.keep"] = "", ["probe.luau"] = floor.PROBE }
+    local bare = {
+        [".luaurc"] = floor.LUAURC,
+        [`.dev/commands/{floor.COMMAND}.luau`] = floor.COMMAND_FILE,
+        ["probe.luau"] = floor.PROBE,
+    }
     local why = write_floor_files(tmp, bare)
     if why then
         lint:fail(FLOOR, `The temporary project could not be written: {why}.`)
         return
     end
-    local out, code = os.capture({ "dev", "luautypes" }, { cwd = tmp, stderr = "stdout" })
+    local out, code = os.capture({ "dev", floor.COMMAND }, { cwd = tmp, stderr = "stdout" })
     if code ~= 0 then
         lint:fail(
             FLOOR,
-            `The declarations of {version} were not written, dev luautypes failed: {trim(out)}`
+            `The declarations of {version} were not written, its command failed: {trim(out)}`
         )
         return
     end

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pure-bash tests for `dev box` and `dev connect`. ci and et are stubs first on PATH that
+# Pure-bash tests for `dev machine` and `dev connect`. ci and et are stubs first on PATH that
 # log their arguments, one per line, and ci answers from fixture files in $FX. dev runs through
 # `dev -l` on a wrapper that loads tests/lua/fake_env.luau first, where FAKE_PICK picks a box and
 # PICK_LOG records the picker items. dev gets no jq.
@@ -208,7 +208,7 @@ CREATING="$(mkbox new-111 creating '[]' null null)"
 
 reset
 fx ls "$(lsdoc "$RUNNING" "$STOPPED" "$KEPT" "$CREATING")"
-out="$(box box ls)"
+out="$(box machine ls)"
 assert_eq "ls prints the hub line from the cap" "$(printf '%s\n' "$out" | sed -n 1p)" "Boxes   2 of 3 running · 1 more can start"
 assert_eq "ls renders a header and a row per box" "$(printf '%s\n' "$out" | tail -n +3 | tr -s ' ')" "NAME TARGET STATE ACTIVITY WHO SHAPE PROJECTS TIME LEFT
 ● myproject-k3x $TARGET @ example-box running ? you medium myproject $RUN_LEFT
@@ -219,82 +219,82 @@ assert_not_contains "ls has no escape bytes when piped" "$out" "$(printf '\033')
 assert_eq "ls asks ci for json" "$(calls)" "ci box ls --json"
 reset
 fx ls "$(lsdoc)"
-out="$(box box ls --all)"
+out="$(box machine ls --all)"
 assert_eq "ls with no boxes says so after the hub line" "$out" "Boxes   2 of 3 running · 1 more can start
 no boxes"
 assert_eq "ls --all passes --all" "$(calls)" "ci box ls --json --all"
 reset
 fx ls "$(lsdoc "$RUNNING")"
-assert_eq "ls --json prints ci's document" "$(box box ls --json)" "$(cat "$FX/ls.json")"
-out="$(box box ls extra 2>&1)"
+assert_eq "ls --json prints ci's document" "$(box machine ls --json)" "$(cat "$FX/ls.json")"
+out="$(box machine ls extra 2>&1)"
 assert_eq "ls rejects an argument" "$?" "2"
 
 reset
 fx targets '{"ok":true,"targets":[]}'
 fx shapes "$SHAPES_DOC"
-assert_eq "targets --json at protocol 134 prints the targets document only" "$(CI_PROTOCOL=134 box box targets --json)" "$(cat "$FX/targets.json")"
+assert_eq "targets --json at protocol 134 prints the targets document only" "$(CI_PROTOCOL=134 box machine targets --json)" "$(cat "$FX/targets.json")"
 assert_eq "targets at protocol 134 makes the one box targets call" "$(calls)" "ci box targets --json"
 
 reset
 fx target_ls "$TARGETS_DOC"
 fx shapes "$SHAPES_DOC"
-assert_eq "targets --json at protocol 143 prints the target ls document only" "$(CI_PROTOCOL=143 box box targets --json)" "$(cat "$FX/target_ls.json")"
+assert_eq "targets --json at protocol 143 prints the target ls document only" "$(CI_PROTOCOL=143 box machine targets --json)" "$(cat "$FX/target_ls.json")"
 assert_eq "targets at protocol 143 reads target ls, then box targets" "$(calls)" "ci target ls --json
 ci box targets --json"
 
 reset
 fx shapes "$SHAPES_DOC"
 fx target_ls '{"ok":false,"error":{"code":"no_server","message":"cannot reach the server"}}' 3
-out="$(CI_PROTOCOL=143 box box targets --json 2>&1)"
+out="$(CI_PROTOCOL=143 box machine targets --json 2>&1)"
 assert_eq "targets exits with ci's code" "$?" "3"
-assert_contains "targets names the failing request's error" "$out" "dev box targets: cannot reach the server"
+assert_contains "targets names the failing request's error" "$out" "dev machine targets: cannot reach the server"
 assert_not_contains "a succeeding document is not echoed" "$out" "default_shape"
 
 # --- create ---
 
 reset
 fx create "$(doc "$(mkbox myproject-k3x running '["myproject"]' "$NEW_OFF" null)")"
-out="$(DEV_AGENT=dotfiles/runner/x inproj box new)"
+out="$(DEV_AGENT=dotfiles/runner/x inproj machine new)"
 assert_eq "create prints the summary" "$out" "Created myproject-k3x · $TARGET @ example-box · medium · $NEW_LEFT · dev connect myproject-k3x"
 assert_eq "create inside a project defaults --project to its basename" "$(calls)" "ci box create --by dotfiles/runner/x --json -- myproject"
 reset
 fx create "$(doc "$KEPT")"
-out="$(inproj box new --target windows-vm-dev --shape large --by agent:s1 --keep a b)"
+out="$(inproj machine new --target windows-vm-dev --shape large --by agent:s1 --keep a b)"
 assert_eq "create with explicit projects skips the default" "$(calls)" "ci box create --target windows-vm-dev --shape large --by agent:s1 --keep --json -- a b"
 assert_contains "create shows kept and no projects" "$out" "Created scratch-a1b · $TARGET @ example-box · medium · kept · dev connect scratch-a1b"
 reset
-DEV_AGENT=dotfiles/runner/x box box new >/dev/null 2>&1
+DEV_AGENT=dotfiles/runner/x box machine new >/dev/null 2>&1
 assert_eq "create outside a project passes no project" "$(calls)" "ci box create --by dotfiles/runner/x --json"
 reset
-DEV_AGENT=dotfiles/runner/x box box new --ttl 6 >/dev/null 2>&1
+DEV_AGENT=dotfiles/runner/x box machine new --ttl 6 >/dev/null 2>&1
 assert_eq "create passes --ttl in bare hours at protocol 132" "$(calls)" "ci box create --by dotfiles/runner/x --ttl 6 --json"
 reset
-DEV_AGENT=dotfiles/runner/x box box new --wait 30m >/dev/null 2>&1
+DEV_AGENT=dotfiles/runner/x box machine new --wait 30m >/dev/null 2>&1
 assert_eq "create passes --wait" "$(calls)" "ci box create --by dotfiles/runner/x --wait 30m --json"
 reset
-DEV_AGENT=dotfiles/runner/x box box new --by agent:s2 >/dev/null 2>&1
+DEV_AGENT=dotfiles/runner/x box machine new --by agent:s2 >/dev/null 2>&1
 assert_eq "create passes --by over DEV_AGENT" "$(calls)" "ci box create --by agent:s2 --json"
 reset
-out="$(box box new 2>&1 </dev/null)"
+out="$(box machine new 2>&1 </dev/null)"
 assert_eq "create with no DEV_AGENT or terminal fails" "$?" "1"
 assert_eq "ci is not called without an identity" "$(calls)" ""
 reset
-out="$(box box new --ttl 3 --keep 2>&1)"
+out="$(box machine new --ttl 3 --keep 2>&1)"
 assert_eq "create refuses --ttl with --keep" "$?" "2"
 assert_contains "the --ttl and --keep refusal says why" "$out" "--ttl and --keep cannot be combined"
 assert_eq "ci is not called for --ttl with --keep" "$(calls)" ""
-out="$(box box new --profile large 2>&1)"
+out="$(box machine new --profile large 2>&1)"
 assert_eq "create refuses the removed --profile" "$?" "2"
-out="$(box box new --project x 2>&1)"
+out="$(box machine new --project x 2>&1)"
 assert_eq "create refuses the removed --project" "$?" "2"
-out="$(box box new --nope 2>&1)"
-assert_contains "create names an unknown flag" "$out" "dev box new: Unknown flag --nope."
+out="$(box machine new --nope 2>&1)"
+assert_contains "create names an unknown flag" "$out" "dev machine new: Unknown flag --nope."
 
 # --- show, stop, resume, extend, delete ---
 
 reset
 fx show "$(doc "$(jq -c '.tmux_sessions = [{name: "main", attached: true, idle_seconds: 0}, {name: "build", attached: false, idle_seconds: 300}] | .expires_at = "2026-10-20T02:03:11Z"' <<<"$RUNNING")")"
-out="$(box box show myproject-k3x)"
+out="$(box machine show myproject-k3x)"
 assert_eq "show argv" "$(calls)" "ci box show myproject-k3x --json"
 assert_eq "show renders key: value lines" "$out" "name: myproject-k3x
 state: running
@@ -310,96 +310,96 @@ expires_at: 2026-10-20T02:03:11Z
 tmux_sessions: main (attached), build (idle 5m)"
 reset
 fx show "$(doc "$KEPT")"
-out="$(box box show scratch-a1b)"
+out="$(box machine show scratch-a1b)"
 assert_contains "show prints unknown for a null tmux_sessions" "$out" "tmux_sessions: unknown"
 reset
 fx show "$(doc "$(jq -c '.tmux_sessions = []' <<<"$KEPT")")"
-out="$(box box show scratch-a1b)"
+out="$(box machine show scratch-a1b)"
 assert_contains "show prints none for an empty tmux_sessions" "$out" "tmux_sessions: none"
 reset
 fx show "$(doc "$STOPPED")"
-out="$(box box show ci-abc)"
+out="$(box machine show ci-abc)"
 assert_not_contains "show leaves tmux_sessions out for a stopped box" "$out" "tmux_sessions"
 reset
 DASH="$TMP/-dash"
 mkdir -p "$DASH/.git"
 fx create "$(doc "$KEPT")"
-out="$(cd "$DASH" && DEV_AGENT=dotfiles/runner/x PATH="$STUBS:$BASE_PATH" "$DEV" box new 2>&1)"
+out="$(cd "$DASH" && DEV_AGENT=dotfiles/runner/x PATH="$STUBS:$BASE_PATH" "$DEV" machine new 2>&1)"
 assert_eq "create skips a default project that starts with a dash" "$(calls)" "ci box create --by dotfiles/runner/x --json"
 assert_contains "the skipped default is warned about" "$out" "Not using -dash as the default project"
 reset
 NOHOST="$(jq -c '.tailnet_name = null | .state = "creating" | .expires_at = null' <<<"$RUNNING")"
 fx show "$(doc "$NOHOST")"
-out="$(box box show myproject-k3x)"
+out="$(box machine show myproject-k3x)"
 assert_contains "show prints - for a null tailnet_name" "$out" "tailnet_name: -"
 reset
 fx create "$(doc "$NOHOST")"
-out="$(DEV_AGENT=dotfiles/runner/x box box new)"
+out="$(DEV_AGENT=dotfiles/runner/x box machine new)"
 assert_eq "create prints the state while the box has no expiry yet" "$out" "Created myproject-k3x · $TARGET @ example-box · medium · creating · dev connect myproject-k3x"
 reset
 fx resume "$(doc "$NOHOST")"
-out="$(box box resume myproject-k3x)"
+out="$(box machine resume myproject-k3x)"
 assert_contains "resume prints host - for a null tailnet_name" "$out" ", host -"
-out="$(box box show 2>&1)"
+out="$(box machine show 2>&1)"
 assert_eq "show needs a box" "$?" "2"
 reset
-out="$(box box show 'Bad Name' 2>&1)"
+out="$(box machine show 'Bad Name' 2>&1)"
 assert_eq "show refuses a bad box name" "$?" "2"
 assert_contains "the bad name is named" "$out" "bad box name Bad Name"
 assert_eq "ci is not called for a bad box name" "$(calls)" ""
 
 reset
 fx stop "$(doc "$STOPPED")"
-out="$(box box stop ci-abc)"
+out="$(box machine stop ci-abc)"
 assert_eq "stop argv" "$(calls)" "ci box stop ci-abc --json"
 assert_eq "stop output" "$out" "stopped ci-abc, deleted in $(((STOP_OFF + 86399) / 86400))d unless resumed"
 
 reset
 fx resume "$(doc "$RUNNING")"
-out="$(box box resume myproject-k3x --ttl 2)"
+out="$(box machine resume myproject-k3x --ttl 2)"
 assert_eq "resume argv" "$(calls)" "ci box resume myproject-k3x --ttl 2 --json"
 assert_eq "resume output" "$out" "resumed myproject-k3x ($TARGET, medium, myproject), $RUN_LEFT, host myproject-k3x"
 
 reset
 fx extend "$(doc "$RUNNING")"
-box box extend myproject-k3x --ttl 8 >/dev/null 2>&1
+box machine extend myproject-k3x --ttl 8 >/dev/null 2>&1
 assert_eq "extend --ttl argv" "$(calls)" "ci box extend myproject-k3x --ttl 8 --json"
 reset
-CI_PROTOCOL=134 box box extend myproject-k3x --ttl 8 >/dev/null 2>&1
+CI_PROTOCOL=134 box machine extend myproject-k3x --ttl 8 >/dev/null 2>&1
 assert_eq "extend --ttl argv at protocol 134" "$(calls)" "ci box extend myproject-k3x --ttl 8h --json"
 reset
-box box extend myproject-k3x --keep >/dev/null 2>&1
+box machine extend myproject-k3x --keep >/dev/null 2>&1
 assert_eq "extend --keep argv" "$(calls)" "ci box extend myproject-k3x --keep --json"
 reset
-out="$(box box extend myproject-k3x 2>&1)"
+out="$(box machine extend myproject-k3x 2>&1)"
 assert_eq "extend needs --ttl or --keep" "$?" "2"
 assert_contains "extend names what it needs" "$out" "needs --ttl HOURS or --keep"
 assert_eq "ci is not called for a bare extend" "$(calls)" ""
-out="$(box box extend myproject-k3x --ttl 2 --keep 2>&1)"
+out="$(box machine extend myproject-k3x --ttl 2 --keep 2>&1)"
 assert_eq "extend refuses --ttl with --keep" "$?" "2"
 
 reset
 fx tools "$(jq -c '. + {installed: [{project: "myproject", manifest: true}, {project: "dotfiles", manifest: false}]}' <<<"$(doc "$RUNNING")")"
-out="$(box box tools install myproject-k3x)"
+out="$(box machine tools install myproject-k3x)"
 assert_eq "tools install argv" "$(calls)" "ci box tools install myproject-k3x --json"
 assert_eq "tools install output" "$out" "myproject: tools installed
 dotfiles: no .dev/tools.tsv, nothing installed"
 reset
 fx tools "$(doc "$RUNNING")"
-box box tools install myproject-k3x myproject dotfiles >/dev/null 2>&1
+box machine tools install myproject-k3x myproject dotfiles >/dev/null 2>&1
 assert_eq "tools install sends projects after --" "$(calls)" "ci box tools install myproject-k3x --json -- myproject dotfiles"
-out="$(box box tools install myproject-k3x --project x 2>&1)"
+out="$(box machine tools install myproject-k3x --project x 2>&1)"
 assert_eq "tools install refuses the removed --project" "$?" "2"
 reset
 fx tools '{"ok":false,"error":{"code":"bad_state","message":"Box ci-abc is stopped, and only a running box can have its tools installed","state":"stopped"}}' 6
-out="$(box box tools install ci-abc 2>&1)"
+out="$(box machine tools install ci-abc 2>&1)"
 assert_eq "tools install on a stopped box exits with ci's 6" "$?" "6"
-assert_eq "tools install passes ci's message on" "$out" "dev box tools install: Box ci-abc is stopped, and only a running box can have its tools installed"
+assert_eq "tools install passes ci's message on" "$out" "dev machine tools install: Box ci-abc is stopped, and only a running box can have its tools installed"
 reset
-out="$(box box tools install 2>&1)"
+out="$(box machine tools install 2>&1)"
 assert_eq "tools install needs a box name" "$?" "2"
-assert_eq "tools install says to pass a name" "$out" "dev box tools install: No box given and no terminal to pick one. Pass a name, like dev box tools install ci-example.
-usage: dev box tools install [box] [rest...]"
+assert_eq "tools install says to pass a name" "$out" "dev machine tools install: No box given and no terminal to pick one. Pass a name, like dev machine tools install ci-example.
+usage: dev machine tools install [box] [rest...]"
 assert_eq "ci is not called for tools install without a name" "$(calls)" ""
 
 reset
@@ -407,17 +407,17 @@ fx delete "$(doc "$(jq -c '.state = "deleted" | .archive = {path: "/var/lib/devb
 if { : </dev/tty; } 2>/dev/null; then
     echo "SKIP - delete without a terminal (this shell has a controlling tty and no way to drop it)"
 else
-    out="$(box box rm ci-abc 2>&1 </dev/null)"
+    out="$(box machine rm ci-abc 2>&1 </dev/null)"
     assert_eq "delete without a tty or -y exits 2" "$?" "2"
     assert_contains "the delete refusal names -y" "$out" "pass -y"
     assert_eq "ci is not called by a refused delete" "$(calls)" ""
 fi
-out="$(box box rm ci-abc -y)"
+out="$(box machine rm ci-abc -y)"
 assert_eq "delete -y argv" "$(calls)" "ci box delete ci-abc --json"
 assert_eq "delete -y output" "$out" "Deleted ci-abc · archive /var/lib/devbox-archive/x.tar.gz"
 reset
 fx delete "$(doc "$(jq -c '.state = "deleted"' <<<"$STOPPED")")"
-out="$(box box rm ci-abc -y --no-archive)"
+out="$(box machine rm ci-abc -y --no-archive)"
 assert_eq "delete --no-archive argv" "$(calls)" "ci box delete ci-abc --no-archive --json"
 assert_eq "delete --no-archive output" "$out" "Deleted ci-abc · no archive"
 
@@ -432,7 +432,7 @@ if [ -z "$PTY" ]; then
     echo "SKIP - the delete prompt tests (script is missing or unusable)"
 else
     cat >"$TMP/delete.sh" <<RUN
-cd "$NOPROJ" && PATH="$STUBS:$BASE_PATH" exec "$DEV" box rm ci-abc
+cd "$NOPROJ" && PATH="$STUBS:$BASE_PATH" exec "$DEV" machine rm ci-abc
 RUN
     for answer in n y; do
         reset
@@ -467,45 +467,45 @@ fi
 
 reset
 fx create '{"ok":false,"error":{"code":"over_cap","message":"Box cap is full (3 of 3 running): a, b, c. Stop one with ci box stop NAME"}}' 4
-out="$(DEV_AGENT=dotfiles/runner/x box box new 2>&1)"
+out="$(DEV_AGENT=dotfiles/runner/x box machine new 2>&1)"
 assert_eq "over_cap exits with ci's code" "$?" "4"
-assert_eq "over_cap prints the message" "$out" "dev box new: Box cap is full (3 of 3 running): a, b, c. Stop one with ci box stop NAME"
+assert_eq "over_cap prints the message" "$out" "dev machine new: Box cap is full (3 of 3 running): a, b, c. Stop one with ci box stop NAME"
 reset
 fx show '{"ok":false,"error":{"code":"not_found","message":"no box named nope"}}' 3
-out="$(box box show nope 2>&1)"
+out="$(box machine show nope 2>&1)"
 assert_eq "not_found exits 3" "$?" "3"
-assert_eq "not_found prints the message" "$out" "dev box show: no box named nope"
+assert_eq "not_found prints the message" "$out" "dev machine show: no box named nope"
 reset
 fx ls '{"ok":false,"error":{"code":"hub_unreachable","message":"cannot reach the hub"}}' 10
-out="$(box box ls 2>&1)"
+out="$(box machine ls 2>&1)"
 assert_eq "hub_unreachable exits 10" "$?" "10"
-assert_contains "hub_unreachable prints the message" "$out" "dev box ls: cannot reach the hub"
+assert_contains "hub_unreachable prints the message" "$out" "dev machine ls: cannot reach the hub"
 reset
 fx ls '{"ok":false,"error":{"code":"protocol_mismatch","message":"hub speaks another protocol"}}' 11
-out="$(box box ls 2>&1)"
+out="$(box machine ls 2>&1)"
 assert_eq "protocol_mismatch exits 11" "$?" "11"
 reset
 echo "error: unexpected argument '--bogus'" >"$FX/ls.err"
 echo 2 >"$FX/ls.rc"
-out="$(box box ls 2>&1)"
+out="$(box machine ls 2>&1)"
 assert_eq "non-JSON usage text keeps ci's exit code" "$?" "2"
 assert_eq "non-JSON usage text passes through" "$out" "error: unexpected argument '--bogus'"
 reset
 fx ls "usage: ci box ls [--all]" 2
-out="$(box box ls 2>&1 >/dev/null)"
+out="$(box machine ls 2>&1 >/dev/null)"
 assert_eq "text on ci's stdout with a failure keeps ci's code" "$?" "2"
 assert_eq "text on ci's stdout with a failure passes through on stderr" "$out" "usage: ci box ls [--all]"
 reset
 fx ls '{"ok":false,"error":{"code":"internal"}}' 1
-out="$(box box ls 2>&1 >/dev/null)"
+out="$(box machine ls 2>&1 >/dev/null)"
 assert_eq "an error document with no message exits with ci's code" "$?" "1"
 assert_contains "an error document with no message is printed as it is" "$out" '"code":"internal"'
 reset
 fx create "$(doc "$RUNNING")"
 echo "ci: cloning myproject" >"$FX/create.err"
-out="$(DEV_AGENT=dotfiles/runner/x box box new 2>&1 >/dev/null)"
+out="$(DEV_AGENT=dotfiles/runner/x box machine new 2>&1 >/dev/null)"
 assert_eq "ci's progress lines reach stderr" "$out" "ci: cloning myproject"
-out="$(cd "$NOPROJ" && PATH="$BASE_PATH" "$DEV" box ls 2>&1)"
+out="$(cd "$NOPROJ" && PATH="$BASE_PATH" "$DEV" machine ls 2>&1)"
 assert_eq "a missing ci is an error" "$?" "1"
 assert_contains "the missing ci is named" "$out" "The ci client is not found. Install it and put it on PATH"
 
@@ -519,7 +519,7 @@ ci box show myproject-k3x --json
 et --ssh-option UserKnownHostsFile=$KH --ssh-option StrictHostKeyChecking=yes -c tmux new -A -s myproject -c $PROJECTS_DIR/myproject user@myproject-k3x"
 reset
 fx ls "$(lsdoc "$RUNNING")"
-box box connect myproject-k3x --ssh
+box machine connect myproject-k3x --ssh
 assert_eq "--ssh runs ssh" "$(calls)" "ci box ls --json
 ci ssh myproject-k3x -- tmux new -A -s myproject -c $PROJECTS_DIR/myproject"
 reset
@@ -565,7 +565,7 @@ reset
 fx ls "$(lsdoc)"
 out="$(box connect 2>&1)"
 assert_eq "connect with no boxes outside a project exits 1" "$?" "1"
-assert_eq "connect with no boxes says how to create one" "$out" "There are no boxes. Create one with dev box new."
+assert_eq "connect with no boxes says how to create one" "$out" "There are no boxes. Create one with dev machine new."
 
 reset
 fx ls "$(lsdoc "$KEPT" "$STOPPED" "$RUNNING")"
@@ -773,71 +773,62 @@ assert_eq "a shown box with no ssh user exits 6" "$?" "6"
 assert_contains "the missing ssh user is named" "$out" "has no tailnet name or ssh user"
 assert_not_contains "no et without an ssh user" "$(calls)" "et --ssh-option"
 
-# --- ci logs ---
+# --- the old ci word ---
 
 reset
 out="$(inproj ci logs 4711 2>&1)"
-assert_eq "ci logs exits 0" "$?" "0"
-assert_eq "ci logs reads the run in the project root" "$(calls)" "ci -C $PROJ logs 4711"
-reset
-inproj ci logs 4711 --job lint >/dev/null 2>&1
-assert_eq "ci logs passes --job through" "$(calls)" "ci -C $PROJ logs 4711 --job lint"
-reset
-out="$(inproj ci logs 2>&1)"
-assert_eq "ci logs with no RUN exits 2" "$?" "2"
-assert_contains "ci logs with no RUN is a usage error" "$out" "dev ci logs: The argument run is required."
-assert_eq "ci logs with no RUN calls no ci" "$(calls)" ""
-out="$(inproj ci logs 4711 --frob 2>&1)"
-assert_eq "ci logs rejects an unknown flag" "$?" "2"
+assert_eq "the old ci word names no command and exits 2" "$?" "2"
+assert_contains "the old ci word is an unknown command" "$out" "unknown command ci"
+assert_eq "the old ci word calls no ci" "$(calls)" ""
 
 # --- dispatch ---
 
-out="$(box --remote box ls 2>&1)"
+out="$(box --remote machine ls 2>&1)"
 assert_eq "--remote refuses box ls" "$?" "2"
-assert_contains "--remote names the refused subcommand" "$out" "dev box ls: runs on this machine only, so --remote does not apply"
+assert_contains "--remote names the refused subcommand" "$out" "dev machine ls: runs on this machine only, so --remote does not apply"
 out="$(box --remote connect 2>&1)"
 assert_eq "--remote refuses connect" "$?" "2"
-assert_contains "--remote names connect" "$out" "dev connect: runs on this machine only, so --remote does not apply"
+assert_contains "--remote names connect" "$out" "dev machine connect: runs on this machine only, so --remote does not apply"
 out="$(box help)"
-assert_contains "dev help lists box" "$out" "box "
+assert_contains "dev help lists machine" "$out" "machine "
 assert_contains "dev help lists connect" "$out" "connect "
-out="$(box help box)"
+out="$(box help machine)"
 for sub in ls new show stop resume extend tools rm connect; do
-    assert_contains "dev help box lists $sub" "$out" "  $sub "
+    assert_contains "dev help machine lists $sub" "$out" "  $sub "
 done
-out="$(box help box new)"
+out="$(box help machine new)"
 assert_contains "new help states the default lifetime" "$out" "4 hours"
 assert_contains "new help names the target and shape" "$out" "--target <string>"
 assert_contains "new help lists --keep" "$out" "--keep"
 assert_contains "new help lists --wait" "$out" "--wait <string>"
-assert_eq "completion box lists the subcommands" "$(box __complete -- box "" | cut -f1 | paste -sd' ' -)" "connect extend ls new resume retag rm show stop targets tools"
-assert_eq "completion box new" "$(box __complete -- box new -- | cut -f1 | sed -n 1,6p | paste -sd' ' -)" "--target --shape --arch --by --ttl --keep"
-assert_eq "completion box rm" "$(box __complete -- box rm -- | cut -f1 | sed -n 1,3p | paste -sd' ' -)" "--yes --no-archive --help"
-out="$(box box create 2>&1)"
+assert_eq "completion box lists the subcommands" "$(box __complete -- machine "" | cut -f1 | paste -sd' ' -)" "connect extend ls new resume retag rm show stop targets tools"
+assert_eq "completion box new" "$(box __complete -- machine new -- | cut -f1 | sed -n 1,6p | paste -sd' ' -)" "--target --shape --arch --by --ttl --keep"
+assert_eq "completion box rm" "$(box __complete -- machine rm -- | cut -f1 | sed -n 1,3p | paste -sd' ' -)" "--yes --no-archive --help"
+out="$(box machine create 2>&1)"
 code=$?
-assert_eq "dev box create is gone with no alias" "$((code != 0))" "1"
+assert_eq "dev machine create is gone with no alias" "$((code != 0))" "1"
 assert_eq "completion connect" "$(box __complete -- connect -- | cut -f1 | sed -n 1p)" "--ssh"
-assert_eq "completion box ls" "$(box __complete -- box ls -- | cut -f1 | sed -n 1p)" "--all"
+assert_eq "completion box ls" "$(box __complete -- machine ls -- | cut -f1 | sed -n 1p)" "--all"
 TOPICPROJ="$TMP/topicproj"
 mkdir -p "$TOPICPROJ/.dev/help" "$TOPICPROJ/.git"
 FENCE="$(printf '\140\140\140')"
-printf '%s\n' '# frob: scratch' '' "$FENCE" 'dev box ls --all' 'dev box frob' 'dev box ls --nope' "$FENCE" >"$TOPICPROJ/.dev/help/frob.md"
+printf '%s\n' '# frob: scratch' '' "$FENCE" 'dev machine ls --all' 'dev machine frob' 'dev machine ls --nope' "$FENCE" >"$TOPICPROJ/.dev/help/frob.md"
 out="$(cd "$TOPICPROJ" && "$DEV" help --check-topics 2>&1)"
 assert_eq "help --check-topics fails on a bad box line" "$?" "1"
-assert_contains "help --check-topics names the bad box subcommand" "$out" "dev box has no subcommand frob"
-assert_contains "help --check-topics names the bad box flag" "$out" "dev box ls takes no flag --nope"
+assert_contains "help --check-topics names the bad box subcommand" "$out" "dev machine has no subcommand frob"
+assert_contains "help --check-topics names the bad box flag" "$out" "dev machine ls takes no flag --nope"
 assert_not_contains "help --check-topics accepts a good box line" "$out" "--all"
-out="$(box box frobnicate 2>&1)"
+out="$(box machine frobnicate 2>&1)"
 assert_eq "an unknown box subcommand exits 2" "$?" "2"
-assert_contains "an unknown box subcommand is named" "$out" "dev box: unknown subcommand frobnicate"
+assert_contains "an unknown box subcommand is named" "$out" "dev machine: unknown subcommand frobnicate"
 
-out="$(box box install-tools myproject-k3x 2>&1)"
+out="$(box machine install-tools myproject-k3x 2>&1)"
 assert_eq "box install-tools is no longer a subcommand" "$?" "2"
-assert_contains "box install-tools is unknown" "$out" "dev box: unknown subcommand install-tools"
-out="$(box help box tools)"
-assert_contains "dev help box tools lists install" "$out" "  install "
-assert_eq "completion box tools lists install" "$(box __complete -- box tools "" | cut -f1)" "install"
-assert_eq "completion box tools install has no flag of its own" "$(box __complete -- box tools install -- | cut -f1 | sed -n 1p)" "--help"
+assert_contains "box install-tools is unknown" "$out" "dev machine: unknown subcommand install-tools"
+out="$(box help machine tools)"
+assert_contains "dev help machine tools lists install" "$out" "  install "
+assert_eq "completion box tools lists install" "$(box __complete -- machine tools "" | cut -f1)" "install"
+assert_eq "completion box tools install has no flag of its own" "$(box __complete -- machine tools install -- | cut -f1 | sed -n 1p)" "--help"
 
 if [ "$fails" -gt 0 ]; then
     printf '\n%d failure(s)\n' "$fails"

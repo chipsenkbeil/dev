@@ -423,7 +423,7 @@ end
 ---@param boxes the boxes ci lists
 ---@param others the connectables ci lists
 ---@param project the current project, empty outside one
----@param ctx the context of `connect` or `box connect`, whose usage line a refusal leaves out
+---@param ctx the context of `connect` or `machine connect`, whose usage line a refusal leaves out
 ---@return value the picked name, or `__new__`
 local function choose(
     boxes: { box.Box },
@@ -433,7 +433,7 @@ local function choose(
 ): string
     local items = items_for(boxes, others, project)
     if #items == 0 then
-        command.note("There are no boxes. Create one with dev box new.")
+        command.note("There are no boxes. Create one with dev machine new.")
         dev_os.exit(Exit.FAILED)
     end
     if not box.interactive() then
@@ -441,7 +441,7 @@ local function choose(
         bare.usage = nil
         command.usage_error(
             bare,
-            "No box given and no terminal to pick one. Pass a name, like dev box connect ci-example."
+            "No box given and no terminal to pick one. Pass a name, like dev machine connect ci-example."
         )
     end
     local opts: picker.Opts = {
@@ -475,10 +475,10 @@ end
 ---Connect to a box or a connectable, picking, resuming or creating one first.
 ---@param opts the parsed flags
 ---@param args the parsed arguments
----@param ctx the context of `connect` or `box connect`
+---@param ctx the context of `connect` or `machine connect`
 ---@return code the exit code of a hand-off that could not start
 local function run(opts: box.Flags, args: box.Words, ctx: command.Ctx): number
-    ctx.name = "box connect"
+    ctx.name = "machine connect"
     local parsed = box.gather(ctx, opts, args)
     if #parsed.pos > 1 then
         command.usage_error(ctx, "unexpected argument " .. parsed.pos[2])

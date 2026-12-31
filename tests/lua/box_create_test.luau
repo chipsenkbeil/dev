@@ -86,7 +86,7 @@ test("create asks for the target, then the shape, then creates", function()
     local root = sandbox({ targets = TARGETS, shapes = SHAPES, create = CREATED })
     local out, code = support.dev(
         root,
-        { "box", "new", "--keep", "proj" },
+        { "machine", "new", "--keep", "proj" },
         env(root, { FAKE_PICK = "linux-dev medium", CI_PROTOCOL = "134" })
     )
 
@@ -129,7 +129,7 @@ test("at protocol 143 create reads the rows of target ls and the shapes of box t
     local root = sandbox({ target_ls = rows, shapes = SHAPES, create = CREATED })
     local out, code = support.dev(
         root,
-        { "box", "new", "--keep", "proj" },
+        { "machine", "new", "--keep", "proj" },
         env(root, { FAKE_PICK = "linux-dev medium", CI_PROTOCOL = "143" })
     )
 
@@ -161,7 +161,7 @@ test("a shape below the target's minimum is greyed", function()
     local root = sandbox({ targets = TARGETS, shapes = SHAPES, create = CREATED })
     local _, code = support.dev(
         root,
-        { "box", "new", "proj" },
+        { "machine", "new", "proj" },
         env(root, { FAKE_PICK = "linux-mid medium", CI_PROTOCOL = "134" })
     )
     eq(code, 0)
@@ -177,7 +177,8 @@ end)
 test("--target skips both pickers and takes ci's default shape", function()
     -- Create a box with the target given
     local root = sandbox({ create = CREATED })
-    local _, code = support.dev(root, { "box", "new", "--target", "linux-dev", "proj" }, env(root))
+    local _, code =
+        support.dev(root, { "machine", "new", "--target", "linux-dev", "proj" }, env(root))
     eq(code, 0)
 
     -- Pass no shape to ci and show no picker
@@ -196,7 +197,7 @@ test("--shape skips the second picker only", function()
     local root = sandbox({ targets = TARGETS, shapes = SHAPES, create = CREATED })
     local _, code = support.dev(
         root,
-        { "box", "new", "--shape", "large", "proj" },
+        { "machine", "new", "--shape", "large", "proj" },
         env(root, { FAKE_PICK = "linux-dev", CI_PROTOCOL = "134" })
     )
     eq(code, 0)
@@ -215,7 +216,7 @@ test("--arch passes the architecture to ci box create", function()
     local root = sandbox({ create = CREATED })
     local _, code = support.dev(
         root,
-        { "box", "new", "--arch", "aarch64", "--target", "linux-dev", "proj" },
+        { "machine", "new", "--arch", "aarch64", "--target", "linux-dev", "proj" },
         env(root)
     )
     eq(code, 0)
@@ -234,7 +235,7 @@ test("--priority passes the flag to ci box create", function()
     -- Create a box with priority
     local root = sandbox({ create = CREATED })
     local _, code = support.dev(root, {
-        "box",
+        "machine",
         "new",
         "--wait",
         "30m",
@@ -258,7 +259,8 @@ end)
 test("without --priority ci gets no --priority flag", function()
     -- Create a box with no priority
     local root = sandbox({ create = CREATED })
-    local _, code = support.dev(root, { "box", "new", "--target", "linux-dev", "proj" }, env(root))
+    local _, code =
+        support.dev(root, { "machine", "new", "--target", "linux-dev", "proj" }, env(root))
     eq(code, 0)
 
     -- Pass no priority to ci
@@ -271,11 +273,11 @@ test("without --priority ci gets no --priority flag", function()
     fs.remove(root, { recursive = true })
 end)
 
-test("box new completes --priority", function()
-    -- Complete the flags of box new
+test("machine new completes --priority", function()
+    -- Complete the flags of machine new
     local root = sandbox({})
     local out = os.capture(
-        { runtime.exe, "__complete", "--", "box", "new", "--" },
+        { runtime.exe, "__complete", "--", "machine", "new", "--" },
         { cwd = root, stderr = "null" }
     )
 
@@ -289,7 +291,8 @@ end)
 test("without --arch ci gets no --arch flag", function()
     -- Create a box with no architecture
     local root = sandbox({ create = CREATED })
-    local _, code = support.dev(root, { "box", "new", "--target", "linux-dev", "proj" }, env(root))
+    local _, code =
+        support.dev(root, { "machine", "new", "--target", "linux-dev", "proj" }, env(root))
     eq(code, 0)
 
     -- Pass no architecture to ci
@@ -307,7 +310,7 @@ test("create at a terminal falls back to LOGNAME when USER is unset", function()
     local root = sandbox({ create = CREATED })
     local _, code = support.dev(
         root,
-        { "box", "new", "--target", "linux-dev", "proj" },
+        { "machine", "new", "--target", "linux-dev", "proj" },
         env(root, { FAKE_TTY = "1", USER = "", DEV_AGENT = "", LOGNAME = "tester2" })
     )
     eq(code, 0)
@@ -327,7 +330,7 @@ test("without a terminal there are no pickers and ci applies its defaults", func
     local root = sandbox({ create = CREATED })
     local out, code = support.dev(
         root,
-        { "box", "new", "proj" },
+        { "machine", "new", "proj" },
         env(root, { FAKE_TTY = "0", DEV_AGENT = "dotfiles/runner/x" })
     )
     eq(code, 0)
@@ -347,7 +350,7 @@ test("create labels the box with DEV_AGENT when --by is missing", function()
     local root = sandbox({ create = CREATED })
     local _, code = support.dev(
         root,
-        { "box", "new", "--target", "linux-dev", "proj" },
+        { "machine", "new", "--target", "linux-dev", "proj" },
         env(root, { DEV_AGENT = "dotfiles/runner/x" })
     )
     eq(code, 0)
@@ -367,7 +370,7 @@ test("--by wins over DEV_AGENT", function()
     local root = sandbox({ create = CREATED })
     local _, code = support.dev(
         root,
-        { "box", "new", "--target", "linux-dev", "--by", "agent:y", "proj" },
+        { "machine", "new", "--target", "linux-dev", "--by", "agent:y", "proj" },
         env(root, { DEV_AGENT = "dotfiles/runner/x" })
     )
     eq(code, 0)
@@ -382,7 +385,7 @@ end)
 test("create without a terminal or DEV_AGENT refuses and names --by human:$USER", function()
     -- Create a box with no terminal and no agent
     local root = sandbox({ create = CREATED })
-    local out, code = support.dev(root, { "box", "new", "proj" }, env(root, { FAKE_TTY = "0" }))
+    local out, code = support.dev(root, { "machine", "new", "proj" }, env(root, { FAKE_TTY = "0" }))
 
     -- Refuse and name the flag to pass
     eq(code, 1)
@@ -400,7 +403,7 @@ test("cancelling a picker exits 1 and creates nothing", function()
     local root = sandbox({ targets = TARGETS, shapes = SHAPES, create = CREATED })
     local _, code = support.dev(
         root,
-        { "box", "new", "proj" },
+        { "machine", "new", "proj" },
         env(root, { FAKE_PICK = "CANCEL", CI_PROTOCOL = "134" })
     )
     eq(code, 1)
@@ -427,7 +430,7 @@ test("a target that waits for room can be picked and says why", function()
     local root = sandbox({ targets = waiting, shapes = shapes, create = CREATED })
     local _, code = support.dev(
         root,
-        { "box", "new", "proj" },
+        { "machine", "new", "proj" },
         env(root, { FAKE_PICK = "linux-wait medium", CI_PROTOCOL = "134" })
     )
     eq(code, 0)
@@ -453,7 +456,7 @@ test("when no target fits, dev names the running box to stop", function()
     -- Create a box when no target fits
     local root = sandbox({ targets = only, shapes = SHAPES, ls = LISTING, create = CREATED })
     local out, code =
-        support.dev(root, { "box", "new", "proj" }, env(root, { CI_PROTOCOL = "134" }))
+        support.dev(root, { "machine", "new", "proj" }, env(root, { CI_PROTOCOL = "134" }))
 
     -- Refuse and name the running box to stop
     eq(code, 1)
@@ -469,7 +472,7 @@ test("a machine ci could not ask makes every shape unpickable", function()
     local root = sandbox({ targets = TARGETS, shapes = down, ls = LISTING, create = CREATED })
     local out, code = support.dev(
         root,
-        { "box", "new", "proj" },
+        { "machine", "new", "proj" },
         env(root, { FAKE_PICK = "linux-dev", CI_PROTOCOL = "134" })
     )
 
@@ -486,7 +489,7 @@ test("dev picks every ci form by the client protocol for box new", function()
     local root = sandbox({ targets = TARGETS, shapes = SHAPES, create = CREATED })
     local out, code = support.dev(
         root,
-        { "box", "new", "--target", "linux-dev", "proj" },
+        { "machine", "new", "--target", "linux-dev", "proj" },
         env(root, { CI_PROTOCOL = "134" })
     )
     eq(code, 0, out)
@@ -504,7 +507,7 @@ test("dev passes every ci time flag a duration with a unit for a box lifetime", 
     local root = sandbox({ create = CREATED })
     local out, code = support.dev(
         root,
-        { "box", "new", "--target", "linux-dev", "--ttl", "8", "--wait", "30", "proj" },
+        { "machine", "new", "--target", "linux-dev", "--ttl", "8", "--wait", "30", "proj" },
         env(root)
     )
     eq(code, 0, out)
@@ -518,7 +521,7 @@ test("dev passes every ci time flag a duration with a unit for a box lifetime", 
     root = sandbox({ create = CREATED })
     out, code = support.dev(
         root,
-        { "box", "new", "--target", "linux-dev", "--ttl", "90m", "proj" },
+        { "machine", "new", "--target", "linux-dev", "--ttl", "90m", "proj" },
         env(root)
     )
     eq(code, 0, out)
@@ -532,7 +535,7 @@ test("dev passes every ci time flag a duration with a unit for a box lifetime", 
     root = sandbox({ create = CREATED })
     out, code = support.dev(
         root,
-        { "box", "new", "--target", "linux-dev", "--ttl", "8", "--wait", "30", "proj" },
+        { "machine", "new", "--target", "linux-dev", "--ttl", "8", "--wait", "30", "proj" },
         env(root, { CI_PROTOCOL = "134" })
     )
     eq(code, 0, out)
@@ -546,7 +549,7 @@ test("dev passes every ci time flag a duration with a unit for a box lifetime", 
     root = sandbox({ create = CREATED })
     out, code = support.dev(
         root,
-        { "box", "new", "--target", "linux-dev", "--ttl", "1h30m", "proj" },
+        { "machine", "new", "--target", "linux-dev", "--ttl", "1h30m", "proj" },
         env(root, { CI_PROTOCOL = "134" })
     )
     eq(code, 0, out)
@@ -564,7 +567,7 @@ test("a box lifetime the ci client cannot take is a usage error before ci runs",
     local root = sandbox({ create = CREATED })
     local out, code = support.dev(
         root,
-        { "box", "new", "--target", "linux-dev", "--ttl", "soon", "proj" },
+        { "machine", "new", "--target", "linux-dev", "--ttl", "soon", "proj" },
         env(root)
     )
     eq(code, 2)
@@ -575,7 +578,7 @@ test("a box lifetime the ci client cannot take is a usage error before ci runs",
     for _, given in ipairs({ "0", "soon" }) do
         out, code = support.dev(
             root,
-            { "box", "new", "--target", "linux-dev", "--ttl", given, "proj" },
+            { "machine", "new", "--target", "linux-dev", "--ttl", given, "proj" },
             env(root, { CI_PROTOCOL = "134" })
         )
         eq(code, 2, out)
@@ -597,7 +600,7 @@ test("--ttl with --keep is a usage error even when ci gives no protocol", functi
     -- Ask for both flags
     local out, code = support.dev(
         root,
-        { "box", "new", "--target", "linux-dev", "--ttl", "8", "--keep", "proj" },
+        { "machine", "new", "--target", "linux-dev", "--ttl", "8", "--keep", "proj" },
         env(root)
     )
 

@@ -82,15 +82,19 @@ local function temp_count()
 end
 
 test(
-    "allowed accepts only tools install, tools check and a __pkg driver on a root-owned manifest",
+    "allowed accepts only project tools install, project tools check and a __pkg driver",
     function()
-        ok(root.allowed({ "tools", "install" }))
-        ok(root.allowed({ "tools", "check" }))
+        ok(root.allowed({ "project", "tools", "install" }))
+        ok(root.allowed({ "project", "tools", "check" }))
+        ok(not root.allowed({ "tools", "install" }))
+        ok(not root.allowed({ "tools", "check" }))
+        ok(not root.allowed({ "project", "init" }))
+        ok(not root.allowed({ "project", "tools" }))
         ok(not root.allowed({ "__pkg", "check" }))
         ok(not root.allowed({ "__pkg", "check", "--manifest", "/nonexistent-zzz" }))
         ok(not root.allowed({ "__pkg", "install" }))
         ok(root.allowed({ "__pkg" }))
-        ok(not root.allowed({ "tools", "extra" }))
+        ok(not root.allowed({ "project", "tools", "extra" }))
         ok(not root.allowed({ "tools" }))
         ok(not root.allowed({ "lint" }))
         ok(not root.allowed({ "install", "check" }))

@@ -17,7 +17,11 @@ return command({
         { name = "json", kind = "boolean", help = "With --dry-run, print the conditions as JSON" },
     },
     args = {
-        { name = "card", help = "The card", complete = "board-card" },
+        {
+            name = "card",
+            help = "The card, or the one the workspace is named for",
+            complete = "board-card",
+        },
         {
             name = "rest",
             list = true,

@@ -22,7 +22,8 @@ local version = require("@dev/version")
 local ws = require("@dev/cmd/ws")
 
 local stderr = os.stderr
-local ROOT_REFUSAL = "As root, dev runs only `dev tools install` and `dev tools check`.\n"
+local ROOT_REFUSAL =
+    "As root, dev runs only `dev project tools install` and `dev project tools check`.\n"
 
 ---The global flags and the words after them, as the core reads them from the command line.
 export type Globals = {
@@ -107,8 +108,7 @@ local function require_min_version(project_root: string)
 end
 
 ---Built-in command names that act on dev itself and read no project command.
-local ACTS_ON_DEV: { [string]: boolean } =
-    { upgrade = true, config = true, doctor = true, completion = true, help = true }
+local ACTS_ON_DEV: { [string]: boolean } = { self = true, doctor = true, help = true }
 
 local function acts_on_dev(row: registry.Row?, name: string): boolean
     return row ~= nil and row.kind == registry.Kind.BUILTIN and ACTS_ON_DEV[name] == true
@@ -809,7 +809,7 @@ end
 local function run_as_root(parsed: Globals): number
     local args = parsed.args
     local is_driver = args[1] == root.DRIVER
-    local words = if is_driver then { args[1] } else { args[1], args[2] }
+    local words = if is_driver then { args[1] } else { args[1], args[2], args[3] }
     local rest = tail(args, #words + 1)
     local ctx: command.Ctx = {
         name = table.concat(words, " "),
@@ -947,7 +947,15 @@ function M.main(parsed: Globals): number?
         reg, name = reg:view(source), bare or name
     end
     local words = { name }
-    local row, rest = descend(reg, words, tail(args, 2), parsed)
+    local named, rest = descend(reg, words, tail(args, 2), parsed)
+    local typed = words
+    local target: registry.Row? = if named and named.short_for
+        then reg:find(named.short_for)
+        else nil
+    local row = target or named
+    if target then
+        words = { table.unpack(target.words) }
+    end
     if not acts_on_dev(row, words[1]) then
         require_min_version(project_root)
     end
@@ -965,7 +973,7 @@ function M.main(parsed: Globals): number?
     os.setenv("CI_ARGS", nil)
     local level, back = retake_verbosity(row and row.script and (reg:spec(row)) or nil, parsed)
     if back then
-        rest = words_after_path(parsed.args, back, #words)
+        rest = words_after_path(parsed.args, back, #typed)
     end
     local passthrough = parsed.after > 0 and tail(rest, #rest - parsed.after + 1) or {}
     local ctx: command.Ctx = {
@@ -999,7 +1007,7 @@ function M.main(parsed: Globals): number?
     local runs_local = row_spec ~= nil
         and (row_spec.runs_local == true or fetch_job ~= nil or patch_job ~= nil or pinned ~= nil)
     if flag then
-        return help.command(ctx, reg, { words = words, short = flag == "-h" })
+        return help.command(ctx, reg, { words = typed, short = flag == "-h" })
     end
     if name == "help" and not parsed.remote and not (row and row.script) then
         return help.run(ctx, reg)

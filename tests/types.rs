@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 
 use assert_cmd::cargo::cargo_bin_cmd;
 use assert_fs::TempDir;
-use assert_fs::fixture::{PathChild, PathCreateDir};
+use assert_fs::fixture::{FileWriteStr, PathChild, PathCreateDir};
 
 /// The module that stands for the native handle types, which the LuaLS text keeps in one file.
 const HANDLES: &str = "handles";
@@ -41,28 +41,48 @@ fn read_tree(root: &Path, dir: &Path, files: &mut Files) {
     }
 }
 
+/// The `.luaurc` of the throwaway project, whose `dev` alias makes every run refresh the folder.
+const LUAURC: &str = "{ \"aliases\": { \"dev\": \"./.dev/types\" } }\n";
+
+/// A project command that does nothing, so the run only shows what the refresh writes.
+const NOOP: &str = "return require(\"@dev/command\")({\n    summary = \"Do nothing\",\n    \
+                    remote = false,\n    run = function()\n        return 0\n    end,\n})\n";
+
 /// Writes the types folder of a throwaway project with the built dev, and reads it back.
 fn generate() -> Files {
-    // Make a throwaway project, which goes with its folder when it drops, a panic included
+    // Make a throwaway project and data home, which go when they drop, a panic included
     let project = TempDir::new().expect("the project folder should be made");
+    let data = TempDir::new().expect("the data home should be made");
     project
         .child(".dev")
+        .child("commands")
         .create_dir_all()
         .expect("the project folder should be made");
+    project
+        .child(".dev")
+        .child("commands")
+        .child("noop.luau")
+        .write_str(NOOP)
+        .expect("the command should be written");
+    project
+        .child(".luaurc")
+        .write_str(LUAURC)
+        .expect("the .luaurc should be written");
 
-    // Run dev luautypes in it
+    // Run the command, so the refresh of the run writes the folder
     let output = cargo_bin_cmd!("dev")
         .env_remove("DEV_REMOTE")
         .env_remove("VERBOSE")
+        .env("XDG_DATA_HOME", data.path())
         .arg("-C")
         .arg(project.path())
-        .arg("luautypes")
+        .arg("noop")
         .current_dir(project.path())
         .output()
         .expect("the built dev should start");
     assert!(
         output.status.success(),
-        "dev luautypes failed: {}",
+        "the project command failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
 
@@ -73,7 +93,7 @@ fn generate() -> Files {
     files
 }
 
-/// Returns the files `dev luautypes` writes, made once for every test.
+/// Returns the files the refresh of a run writes, made once for every test.
 fn generated() -> &'static Files {
     static FILES: OnceLock<Files> = OnceLock::new();
     FILES.get_or_init(generate)

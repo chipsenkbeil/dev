@@ -173,6 +173,8 @@ export type Spec = {
     long: string?,
     ---the help pages `dev help` points at
     see_also: { string }?,
+    ---the words of the one command a top-level short form stands for, the only field it sets
+    short_for: { string }?,
     ---runs the command
     run: (opts: Opts, args: Args, ctx: Ctx) -> number?,
 }
@@ -399,6 +401,21 @@ function M.load(path: string, embedded: boolean?): (Spec?, string?, string?)
         return nil, reason, code
     end
     local checked_spec: Spec = checked
+    if checked_spec.short_for then
+        local others: { string } = {}
+        for key in pairs(checked_spec) do
+            if key ~= "short_for" then
+                others[#others + 1] = tostring(key)
+            end
+        end
+        table.sort(others)
+        if #others > 0 then
+            return nil,
+                `the short form {path} sets \`{others[1]}\` beside \`short_for\`, and a short form sets no other field`,
+                nil
+        end
+        return checked_spec, nil, nil
+    end
     if type(checked_spec.run) ~= "function" then
         return nil, "the command spec has no `run` function", nil
     end

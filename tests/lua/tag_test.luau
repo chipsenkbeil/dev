@@ -47,7 +47,7 @@ test("tag rm deletes a tag on the remote after naming its commit", function()
     local head = git(root, "rev-parse", "HEAD")
 
     -- Delete one tag and see its commit named
-    local out, code = support.dev(root, { "tag", "rm", "archive-1" })
+    local out, code = support.dev(root, { "vcs", "tag", "rm", "archive-1" })
     eq(code, 0, out)
     eq(out:find(`Tag archive-1 on origin points at {head}`, 1, true) ~= nil, true, out)
     eq(out:find("Deleted tag archive-1 from origin.", 1, true) ~= nil, true, out)
@@ -72,7 +72,7 @@ end
 test("tag rm names a remote without the tag and deletes on the other", function()
     -- Delete a tag only origin holds
     local root, origin, gerrit = gerrit_fixture("archive-1")
-    local out, code = support.dev(root, { "tag", "rm", "archive-1" })
+    local out, code = support.dev(root, { "vcs", "tag", "rm", "archive-1" })
     eq(code, 0, out)
     eq(out:find("Tag archive-1 is not on gerrit.", 1, true) ~= nil, true, out)
     eq(out:find("Deleted tag archive-1 from origin.", 1, true) ~= nil, true, out)
@@ -90,7 +90,7 @@ test("tag rm exits 1 naming a remote that denies the delete", function()
     assert(os.run({ "chmod", "755", hook }) == 0, "chmod failed")
 
     -- Delete the tag and see gerrit named as the failure
-    local out, code = support.dev(root, { "tag", "rm", "archive-1" })
+    local out, code = support.dev(root, { "vcs", "tag", "rm", "archive-1" })
     eq(code, 1, out)
     eq(out:find("The delete of tag archive-1 from gerrit failed.", 1, true) ~= nil, true, out)
     eq(out:find("Deleted tag archive-1 from origin.", 1, true) ~= nil, true, out)
@@ -108,7 +108,7 @@ test("tag rm deletes nothing when a remote cannot be read", function()
     git(root, "remote", "set-url", "gerrit", `{gerrit}/missing`)
 
     -- Delete the tag and see nothing deleted on origin
-    local out, code = support.dev(root, { "tag", "rm", "archive-1" })
+    local out, code = support.dev(root, { "vcs", "tag", "rm", "archive-1" })
     eq(code, 1, out)
     local want = "The tags of gerrit cannot be read. No tag was deleted."
     eq(out:find(want, 1, true) ~= nil, true, out)
@@ -126,7 +126,7 @@ test("tag rm names the commit of an annotated tag", function()
     local head = git(root, "rev-parse", "HEAD")
 
     -- Delete it and see the commit named, not the tag object
-    local out, code = support.dev(root, { "tag", "rm", "old-1" })
+    local out, code = support.dev(root, { "vcs", "tag", "rm", "old-1" })
     eq(code, 0, out)
     eq(out:find(`points at {head}`, 1, true) ~= nil, true, out)
     eq(git(remote, "tag", "--list"), "")
@@ -142,10 +142,10 @@ test("tag rm refuses a release tag and deletes nothing", function()
     eq(pushed, 0)
 
     -- Each release pattern is refused with its reason
-    local out, code = support.dev(root, { "tag", "rm", "v1" })
+    local out, code = support.dev(root, { "vcs", "tag", "rm", "v1" })
     eq(code, 1, out)
     eq(out:find("Tag v1 matches the release pattern v*.", 1, true) ~= nil, true, out)
-    local batch, batch_code = support.dev(root, { "tag", "rm", "batch-7" })
+    local batch, batch_code = support.dev(root, { "vcs", "tag", "rm", "batch-7" })
     eq(batch_code, 1, batch)
     eq(batch:find("Tag batch-7 matches the release pattern batch-*.", 1, true) ~= nil, true, batch)
 
@@ -158,7 +158,7 @@ test("tag rm refuses a tag no remote holds", function()
     -- Tag a commit that was never pushed
     local root, remote = fixture()
     git(root, "tag", "local-only")
-    local out, code = support.dev(root, { "tag", "rm", "local-only" })
+    local out, code = support.dev(root, { "vcs", "tag", "rm", "local-only" })
     eq(code, 1, out)
     local want = "No remote holds tag local-only (checked origin). Nothing was deleted."
     eq(out:find(want, 1, true) ~= nil, true, out)
@@ -199,7 +199,7 @@ if os.which("jj") then
         eq(git(remote, "tag", "--list"), "archive-1")
 
         -- Delete it
-        local out, code = support.dev(root, { "tag", "rm", "archive-1" })
+        local out, code = support.dev(root, { "vcs", "tag", "rm", "archive-1" })
         eq(code, 0, out)
         eq(out:find(`points at {sha}`, 1, true) ~= nil, true, out)
         eq(git(remote, "tag", "--list"), "")

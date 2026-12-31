@@ -184,10 +184,14 @@ function M.install(flags: command.Opts, tools: unknown, ctx: command.Ctx): numbe
         command.usage_error(ctx, "as root, pass --system")
     end
     if scope == Scope.SYSTEM and not is_root and os.name() ~= "Darwin" then
-        return fail("tools install --system installs packages and needs root, run it as root")
+        return fail(
+            "project tools install --system installs packages and needs root, run it as root"
+        )
     end
     if scope == Scope.USER and is_root then
-        return fail("tools install --user installs into the user's home and refuses to run as root")
+        return fail(
+            "project tools install --user installs into the user's home and refuses to run as root"
+        )
     end
     local args: { string } = {}
     if opts.dry_run then

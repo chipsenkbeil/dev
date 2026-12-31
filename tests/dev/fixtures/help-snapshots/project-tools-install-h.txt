@@ -1,0 +1,15 @@
+dev project tools install
+  Install the manifest's tools, by install scope
+
+usage
+  dev project tools install [flags] [tool...]
+
+flags
+  --dry-run
+  --force
+  --group <string>
+  --system
+  --user
+
+Run `dev project tools install --help` for every flag and argument.
+exit 0

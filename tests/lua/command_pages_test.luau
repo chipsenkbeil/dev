@@ -121,6 +121,19 @@ test("a hidden or unknown command has no page", function()
     eq(help.markdown(reg, { "nosuch" }), nil)
 end)
 
+test("a short form has no command page of its own", function()
+    -- Stand a short form beside the command it names
+    local reg = fixture({
+        ["go.luau"] = 'return require("@dev/command")({ short_for = { "greet" } })\n',
+    })
+
+    -- Expect no page and no reason for the short form, and the leaf's page as before
+    local page, why = help.markdown(reg, { "go" })
+    eq(page, nil)
+    eq(why, nil)
+    ok(help.markdown(reg, { "greet" }) ~= nil)
+end)
+
 test("a page is nil with the reason when a spec fails to load", function()
     local reg = fixture({
         ["broken.luau"] = 'error("spec exploded")\n',
@@ -158,8 +171,8 @@ test("the pages stop and name the command when a built-in spec fails to load", f
     local cases = {
         { words = { "lint" }, message = "Cannot render the page of dev lint. The spec of lint" },
         {
-            words = { "ws", "new" },
-            message = "Cannot render the page of dev ws. The spec of ws new",
+            words = { "vcs", "ws", "new" },
+            message = "Cannot render the page of dev vcs. The spec of vcs ws new",
         },
     }
     for _, case in ipairs(cases) do
@@ -180,7 +193,8 @@ test("the pages cover the visible built-in commands and leave out the project la
         names[#names + 1] = page.name
     end
     ok(by_name.lint, "lint has a page")
-    ok(by_name.ws:find("\n## dev ws new\n", 1, true), by_name.ws)
+    ok(by_name.vcs:find("\n### dev vcs ws new\n", 1, true), by_name.vcs)
+    eq(by_name.ws, nil)
     eq(by_name.greet, nil)
     eq(by_name.grp, nil)
     eq(by_name.help, nil)

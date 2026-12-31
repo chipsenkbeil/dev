@@ -2,8 +2,6 @@ dev: rust project at <root>
 
 Check your work
   build              builtin               Build the project
-  check              builtin               Type-check the project's Luau files with luau-lsp
-  fetch              builtin               Download the crates and advisory data for offline lint and test
   fmt                builtin               Format the source for the project type
   lint               project over builtin  Lint the fixture.
   run                builtin               Run the project
@@ -12,31 +10,20 @@ Check your work
   prose              builtin               Check prose against the mechanical voice rules
 
 Share it
-  abandon            builtin               Abandon an open Gerrit change by its number or Change-Id
-  follow             builtin               Move the main checkout onto trunk
-  land               builtin               Land the workspace's card, or its change with no board
   pull               builtin               Fetch the remote and rebase local work onto it
   push               builtin               Push the trunk or current branch to the remote of record
   board              builtin               Read and update the project's board
-  branch             builtin               List, archive and prune branches by content
-  tag                builtin               Delete a tag on the remotes
+  vcs                builtin               Pull, push, follow, land, abandon, make workspaces and clean up branches and tags
 
 Set up a machine or project
-  completion         builtin               Print the shell completion script for bash, zsh, fish or powershell
-  config             builtin               Ask for the user config keys that are unset and write them
   doctor             builtin               Check a node's tailnet, board, credential and offline queue, writing nothing
-  embed              builtin               Give a repo a launcher that fetches a pinned dev release
-  init               builtin               Set up a project's version control and remotes
-  luautypes          builtin               Write the declarations luau-analyze reads for the dev modules
   upgrade            builtin               Replace this dev with the latest release
-  jj                 builtin               Run the jj helpers that the jj aliases call
-  tools              builtin               Install and check the tools in .dev/tools.tsv
-  ws                 builtin               Make, list and remove workspaces under one central root
+  project            builtin               Set up a project and pin dev in it
+  self               builtin               Upgrade, configure and complete dev itself
 
-Boxes
+Machines
   connect            builtin               Attach to a box or machine, creating a box if needed
-  box                builtin               Create, show, stop, resume, extend, retag and delete dev boxes
-  ci                 builtin               Read what ci recorded
+  machine            builtin               Create, show, stop, resume, extend, retag and delete dev boxes
 
 Greeting
   greet              project               Say hello.
@@ -50,6 +37,7 @@ Widgets
 Hidden
   __complete         builtin               List what the last word can complete to, for shell completion
   __pkg              builtin               Run the tools package driver, check or install
+  fetch              builtin               Download the crates and advisory data for offline lint and test
   help               builtin               Show the commands, the details of one command or a help page
   __board            builtin               The board's helper processes
   __board agentkey   builtin               Issue or revoke the Pomb key of one reviewer or verifier agent

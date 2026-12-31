@@ -74,13 +74,13 @@ dev upgrade
 
 ## Embed in a repo
 
-`dev embed DIR` writes `DIR/vendor/dev/bin/dev`, a launcher that fetches the
-pinned release, checks it against `SHA256SUMS`, caches it and runs it, and
+`dev project embed DIR` writes `DIR/vendor/dev/bin/dev`, a launcher that
+fetches the pinned release, checks it against `SHA256SUMS`, caches it and runs it, and
 `DIR/vendor/dev/VERSION`, which holds the pin. A repo can then run dev where
-none is installed. See `dev help embed` and `docs/commands.md`.
+none is installed. See `dev help project embed` and `docs/commands.md`.
 
 ```sh
-dev embed .
+dev project embed .
 ```
 
 ## Build from source

@@ -101,7 +101,7 @@ function M.behind_line(root: string, name: string): string?
         return nil
     end
     local noun = if behind == 1 then "commit" else "commits"
-    return `main checkout: {behind} {noun} behind trunk, run dev follow`
+    return `main checkout: {behind} {noun} behind trunk, run dev vcs follow`
 end
 
 ---Say what ci found about a failed run's first bad commit.

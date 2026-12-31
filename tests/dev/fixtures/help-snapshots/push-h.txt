@@ -1,4 +1,4 @@
-dev push
+dev push (short for dev vcs push)
   Push the trunk or current branch to the remote of record
 
 usage

@@ -27,9 +27,9 @@ dev push --tag v1.2.0 --tag batch-7
 dev help push
 ```
 
-## dev abandon
+## dev vcs abandon
 
-`dev abandon CHANGE` abandons an open change on the project's Gerrit, for a
+`dev vcs abandon CHANGE` abandons an open change on the project's Gerrit, for a
 draft that was pushed and is no longer wanted. CHANGE is a change number or a
 Change-Id. `--reason TEXT` sends TEXT as the abandon message.
 
@@ -44,17 +44,17 @@ is missing or not NEW exits 1 and sends no review call. Otherwise dev sends
 set's revision. It never restores a change.
 
 ```
-dev abandon 101
-dev abandon I8473b95934b5732ac55d26311a706c9c2bde9940
-dev abandon I8473b95934b5732ac55d26311a706c9c2bde9940 --reason "superseded"
+dev vcs abandon 101
+dev vcs abandon I8473b95934b5732ac55d26311a706c9c2bde9940
+dev vcs abandon I8473b95934b5732ac55d26311a706c9c2bde9940 --reason "superseded"
 ```
 
-## dev branch
+## dev vcs branch
 
-`dev branch ls`, `dev branch archive REV` and `dev branch prune NAME` clean a
-repo to one trunk without losing unlanded work. They run git on the project's
-store (the git store under `.jj` on jj, the repo itself on git) and use the
-remotes the project has.
+`dev vcs branch ls`, `dev vcs branch archive REV` and
+`dev vcs branch prune NAME` clean a repo to one trunk without losing unlanded
+work. They run git on the project's store (the git store under `.jj` on jj, the
+repo itself on git) and use the remotes the project has.
 
 The trunk is the remote of record's `master` or `main`, else the local one.
 A branch is landed by content when every commit of `trunk..BRANCH` has its
@@ -62,11 +62,11 @@ A branch is landed by content when every commit of `trunk..BRANCH` has its
 base and the trunk. A squash or a rebase gives a landed commit a new hash but
 the same patch-id, so only this comparison says what is on the trunk.
 
-`dev branch ls` lists the local branches, the remote branches per remote from
-the last fetch and, on jj, the non-empty heads no bookmark holds, each marked
-`landed` or `unlanded`.
+`dev vcs branch ls` lists the local branches, the remote branches per remote
+from the last fetch and, on jj, the non-empty heads no bookmark holds, each
+marked `landed` or `unlanded`.
 
-`dev branch archive REV` takes a branch, a bookmark, a jj change id or any
+`dev vcs branch archive REV` takes a branch, a bookmark, a jj change id or any
 revision. It pushes the commit to `refs/archive/YYYY-MM-DD/NAME` on every
 remote. `NAME` is the bookmark or branch name, else the change id (jj) or the
 short commit id (git). It never uses `refs/tags`, which jj treats as immutable
@@ -76,10 +76,10 @@ heads that would freeze the archived commits. Then it reads each remote with
 The flag `--to NAME` pushes to the one remote `NAME` and reads only that remote
 back. A `NAME` the project has no remote for refuses before anything is pushed.
 
-`dev branch prune NAME` deletes the local branch and the remote branches named
-`NAME`. It refuses, deleting nothing, while any of them is neither landed by
-content nor held by an archive ref of `NAME` on every remote, at that commit or
-a descendant of it. It refuses the trunk. It reads a remote branch from the
+`dev vcs branch prune NAME` deletes the local branch and the remote branches
+named `NAME`. It refuses, deleting nothing, while any of them is neither landed
+by content nor held by an archive ref of `NAME` on every remote, at that commit
+or a descendant of it. It refuses the trunk. It reads a remote branch from the
 last fetch, so fetch first.
 
 Pushes never carry a plus or `--force`, so a
@@ -87,18 +87,19 @@ remote that denies creating or deleting a ref, as Gerrit does without those
 permissions, makes the command fail and say which remote refused.
 
 ```
-dev branch ls
-dev branch archive my-topic
-dev branch archive my-topic --to gerrit
-dev branch archive kkmpptxzrspx
-dev branch prune my-topic
+dev vcs branch ls
+dev vcs branch archive my-topic
+dev vcs branch archive my-topic --to gerrit
+dev vcs branch archive kkmpptxzrspx
+dev vcs branch prune my-topic
 ```
 
-## dev tag
+## dev vcs tag
 
-`dev tag rm NAME` deletes the tag `NAME` on every remote the project has among
-`origin`, `gerrit` and the remote of record. It runs git on the project's store,
-as `dev branch` does, so it works in a jj repo and in a plain git repo.
+`dev vcs tag rm NAME` deletes the tag `NAME` on every remote the project has
+among `origin`, `gerrit` and the remote of record. It runs git on the project's
+store, as `dev vcs branch` does, so it works in a jj repo and in a plain git
+repo.
 
 For each remote that holds the tag it prints `Tag NAME on REMOTE points at SHA.`
 and then pushes the delete. `SHA` is the commit the tag points at, so an
@@ -111,7 +112,7 @@ before anything is deleted. A remote that denies the delete, as Gerrit does
 without the permission, makes the command exit 1 and name that remote.
 
 ```
-dev tag rm archive/a48ef4b6
+dev vcs tag rm archive/a48ef4b6
 ```
 
 ## The forge setting
@@ -156,15 +157,19 @@ record can name a commit that trunk never holds, which reads as a rollback.
 `dev board land` does the same: it fetches and reads the change on trunk after
 `jj land`.
 
-## dev pull
+## dev vcs pull
 
-On jj, `dev pull` runs `jj git fetch --all-remotes` and then rebases the whole
-branch of the working copy onto `trunk()`. It reads no jj alias. Before the
-rebase it refuses, names the workspace and moves nothing when another
-workspace's working copy sits in the set that rebase would move. Move that
-workspace off the branch, or rebase the branch by hand, first. A root already
-on `trunk()` moves nothing, and a working copy off a trunk ancestor keeps its
-commit id.
+`dev pull` and `dev push` are short forms of `dev vcs pull` and `dev vcs push`.
+On jj, `dev pull` holds the whole sync and reads no jj alias. It runs
+`jj git fetch --all-remotes`, and when that fails it warns and fetches the
+default remote. It then moves the trunk bookmark to its origin bookmark, warning
+when jj refuses, and rebases the whole branch of the working copy onto
+`trunk()`. Before the rebase it refuses, names the workspace and moves nothing
+when another workspace's working copy sits in the set that rebase would move.
+Move that workspace off the branch, or rebase the branch by hand, first. A root
+already on `trunk()` moves nothing, and a working copy off a trunk ancestor
+keeps its commit id. With `JJ_WORKSPACE_ROOT` set to a jj workspace, it syncs
+that workspace whatever the folder it runs in.
 
 On git it runs `git pull --rebase origin <branch>`. It refuses a detached HEAD
 and a tree with uncommitted changes.

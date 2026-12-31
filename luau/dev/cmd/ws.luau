@@ -243,7 +243,7 @@ local DESCRIPTIONS: { [Refusal]: (why: Reason) -> string } = {
     end,
     [Refusal.UNTRACKED] = function(why: Reason): string
         return assert(why.path)
-            .. " is a jj folder that jj no longer tracks. Run `dev ws rm "
+            .. " is a jj folder that jj no longer tracks. Run `dev vcs ws rm "
             .. assert(why.name)
             .. " --forgotten` to discard it."
     end,
@@ -623,7 +623,7 @@ type MakeOpts = {
     warn: ((line: string) -> ())?,
 }
 
----Make the workspace NAME of the project at `root`, as `dev ws new` does, and print nothing.
+---Make the workspace NAME of the project at `root`, as `dev vcs ws new` does, and print nothing.
 ---
 ---With `opts.on` the workspace starts on the change of that workspace instead of trunk: a jj
 ---workspace on a new change above its working copy, a git worktree on a new branch off its
@@ -1617,7 +1617,7 @@ local function leave_workspaces(label: string, leftover: { PlanStep }): number
                     .. step.name
                     .. " alone. "
                     .. (if step.why == Leave.ELSEWHERE
-                        then "Its folder is not where ws new puts it"
+                        then "Its folder is not where `dev vcs ws new` puts it"
                         else "Its name is not the id of a done card")
                     .. (if step.would then ", but --idle would remove it" else "")
             )

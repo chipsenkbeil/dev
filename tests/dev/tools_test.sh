@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pure-bash tests for `dev tools install` and `dev tools check`, run against the dev binary. A fake project holds
+# Pure-bash tests for `dev project tools install` and `dev project tools check`, run against the dev binary. A fake project holds
 # .dev/tools.tsv, the fake_root.luau fixture overrides the uid and the system name from FAKE_UID and FAKE_OS before it calls
 # dev.cli, DEV_HOST_KERNEL and DEV_HOST_ARCH fix the host as Linux, and pacman is a stub first on PATH recording every call and
 # reporting nothing installed.
@@ -16,7 +16,7 @@ trap 'rm -rf "$TMP"' EXIT
 STUBS="$TMP/stubs"
 export FAKE_UID=1000 FAKE_OS=Linux
 export CALLS="$TMP/calls" RECORD="$TMP/record"
-ROOT_REFUSAL="As root, dev runs only \`dev tools install\` and \`dev tools check\`."
+ROOT_REFUSAL="As root, dev runs only \`dev project tools install\` and \`dev project tools check\`."
 if [ "$EUID" -eq 0 ]; then REAL_ROOT=1; else REAL_ROOT=0; fi
 
 skip_user() {
@@ -67,12 +67,12 @@ assert_not_contains() {
     esac
 }
 
-# tools <dir> <args...>: run dev tools in a project with the stubs first on PATH.
+# tools <dir> <args...>: run dev project tools in a project with the stubs first on PATH.
 tools() {
     local dir="$1"
     shift
     : >"$CALLS"
-    (cd "$dir" && PATH="$STUBS:$PATH" "${DEVRUN[@]}" tools "$@")
+    (cd "$dir" && PATH="$STUBS:$PATH" "${DEVRUN[@]}" project tools "$@")
 }
 
 cat >"$TMP/installer.sh" <<'STUB'
@@ -206,8 +206,8 @@ if [ "$REAL_ROOT" = 0 ]; then
     assert_contains "check reports the missing tool" "$out" "[ ] pkg-a"
     out="$(tools "$proj" check --bogus 2>&1)"
     assert_eq "check with a bad flag exits 2" "$?" "2"
-    assert_contains "check names the bad flag" "$out" "dev tools check: Unknown flag --bogus"
-    assert_contains "check prints its usage line after the bad flag" "$out" "usage: dev tools check [--group NAME]"
+    assert_contains "check names the bad flag" "$out" "dev project tools check: Unknown flag --bogus"
+    assert_contains "check prints its usage line after the bad flag" "$out" "usage: dev project tools check [--group NAME]"
     hostile="$TMP/x'\$(touch PWNED)"
     mkdir -p "$hostile/.dev"
 
@@ -251,26 +251,22 @@ mkdir -p "$copy/bin"
 cp "$DEV" "$copy/bin/dev"
 chmod -R a-w "$copy"
 out="$(FAKE_UID=0 HOME="$TMP/nohome" tools "$proj" install --system --dry-run 2>&1)"
-out_copy="$(cd "$proj" && FAKE_UID=0 HOME="$TMP/nohome" PATH="$STUBS:$PATH" "$copy/bin/dev" -l "$RUN" tools install --system --dry-run 2>&1)"
+out_copy="$(cd "$proj" && FAKE_UID=0 HOME="$TMP/nohome" PATH="$STUBS:$PATH" "$copy/bin/dev" -l "$RUN" project tools install --system --dry-run 2>&1)"
 out_copy="${out_copy//"$copy/bin/dev"/$DEV}"
 assert_eq "a read-only copy of the binary gives the same plan" "$out_copy" "$out"
 assert_eq "a read-only copy leaves HOME unmade" "$([ -e "$TMP/nohome" ] && echo made || echo none)" "none"
 chmod -R u+w "$copy"
 
-mkdir -p "$proj/.dev/commands/tools"
-cat >"$proj/.dev/commands/tools/install.sh" <<'STUB'
+mkdir -p "$proj/.dev/commands/project/tools"
+cat >"$proj/.dev/commands/project/tools/install.sh" <<'STUB'
 #!/bin/sh
 echo "OVERRIDE RAN $*"
 STUB
-cat >"$proj/.dev/commands/tools/extra.sh" <<'STUB'
+cat >"$proj/.dev/commands/project/tools/extra.sh" <<'STUB'
 #!/bin/sh
 echo "extra ran"
 STUB
-cat >"$proj/.dev/commands/tools.sh" <<'STUB'
-#!/bin/sh
-echo "FLAT OVERRIDE RAN $*"
-STUB
-chmod +x "$proj/.dev/commands/tools/install.sh" "$proj/.dev/commands/tools/extra.sh" "$proj/.dev/commands/tools.sh"
+chmod +x "$proj/.dev/commands/project/tools/install.sh" "$proj/.dev/commands/project/tools/extra.sh"
 if [ -x /usr/bin/pacman ] && [ "$EUID" -eq 0 ]; then
     out="$(FAKE_UID=0 tools "$proj" install --system --dry-run 2>&1)"
     assert_not_contains "a project script cannot replace a built-in tools subcommand" "$out" "OVERRIDE RAN"
@@ -283,8 +279,8 @@ if [ "$REAL_ROOT" = 0 ]; then
     assert_contains "a built-in subcommand a project script replaces is marked as an override" "$out" "(override)"
     out="$(cd "$proj" && PATH="$STUBS:$PATH" "${DEVRUN[@]}" help)"
     assert_not_contains "dev help does not mark the noun as an override" "$out" "(override)"
-    out="$(cd "$proj" && PATH="$STUBS:$PATH" "${DEVRUN[@]}" help tools install)"
-    assert_contains "dev help tools install names the built-in a project script replaces" "$out" "(project over builtin)"
+    out="$(cd "$proj" && PATH="$STUBS:$PATH" "${DEVRUN[@]}" help project tools install)"
+    assert_contains "dev help project tools install names the built-in a project script replaces" "$out" "(project over builtin)"
     out="$(FAKE_UID=1000 tools "$proj" extra 2>&1)"
     assert_eq "a project-only tools subcommand runs as a user" "$out" "extra ran"
 else
@@ -310,25 +306,37 @@ fi
 out="$(cd "$proj" && FAKE_UID=0 PATH="$STUBS:$PATH" "${DEVRUN[@]}" verify-prod 2>&1)"
 assert_eq "dev refuses a flat project command as root" "$?" "2"
 assert_contains "the flat refusal says what root may run" "$out" "$ROOT_REFUSAL"
+printf '#!/bin/sh\necho "FLAT OVERRIDE RAN $*"\n' >"$proj/.dev/commands/project/tools.sh"
+chmod +x "$proj/.dev/commands/project/tools.sh"
 out="$(FAKE_UID=0 tools "$proj" check 2>&1)"
-assert_not_contains "the built-in tools check ignores .dev/commands/tools.sh" "$out" "FLAT OVERRIDE"
-rm -f "$proj/.dev/commands/tools.sh" "$proj/.dev/commands/tools/install.sh"
+assert_not_contains "as root the built-in tools check ignores a project tools.sh" "$out" "FLAT OVERRIDE"
+assert_not_contains "as root a project tools.sh raises no clash" "$out" "is both the command file"
+if [ "$REAL_ROOT" = 0 ]; then
+    out="$(FAKE_UID=1000 tools "$proj" check 2>&1)"
+    assert_eq "a project tools.sh beside the built-in tools group exits 1" "$?" "1"
+    assert_contains "the clash names the file and the built-in folder" "$out" "The name project tools is both the command file $proj/.dev/commands/project/tools.sh and the folder "
+    assert_contains "the clash tells the owner to rename one" "$out" "A name is a command or a group, never both, so rename one."
+    assert_not_contains "the clashing tools.sh runs nothing" "$out" "FLAT OVERRIDE"
+else
+    skip_user
+fi
+rm -f "$proj/.dev/commands/project/tools.sh" "$proj/.dev/commands/project/tools/install.sh"
 if [ "$REAL_ROOT" = 0 ]; then
     out="$(tools "$proj" --help)"
-    assert_contains "dev tools --help lists install" "$out" "install"
-    assert_contains "dev tools --help lists check" "$out" "check"
+    assert_contains "dev project tools --help lists install" "$out" "install"
+    assert_contains "dev project tools --help lists check" "$out" "check"
     assert_not_contains "a built-in subcommand no script replaces is not marked as an override" "$out" "(override)"
-    out="$(cd "$proj" && PATH="$STUBS:$PATH" "${DEVRUN[@]}" help tools install)"
-    assert_not_contains "dev help tools install is not an override without a project script" "$out" "(override)"
+    out="$(cd "$proj" && PATH="$STUBS:$PATH" "${DEVRUN[@]}" help project tools install)"
+    assert_not_contains "dev help project tools install is not an override without a project script" "$out" "(override)"
     out="$(tools "$proj" frobnicate 2>&1)"
     assert_eq "an unknown tools subcommand exits 2" "$?" "2"
-    assert_contains "an unknown tools subcommand is named" "$out" "dev tools: unknown subcommand frobnicate"
-    out="$(cd "$proj" && PATH="$STUBS:$PATH" "${DEVRUN[@]}" help)"
-    assert_contains "dev help lists the tools noun" "$out" "tools"
-    out="$(cd "$proj" && "${DEVRUN[@]}" --remote tools install 2>&1)"
+    assert_contains "an unknown tools subcommand is named" "$out" "dev project tools: unknown subcommand frobnicate"
+    out="$(cd "$proj" && PATH="$STUBS:$PATH" "${DEVRUN[@]}" help project)"
+    assert_contains "dev help project lists the tools noun" "$out" "tools"
+    out="$(cd "$proj" && "${DEVRUN[@]}" --remote project tools install 2>&1)"
     assert_eq "--remote refuses tools install" "$?" "2"
-    assert_contains "--remote names the refused subcommand" "$out" "dev tools install: runs on this machine only, so --remote does not apply"
-    out="$(cd "$proj" && "${DEVRUN[@]}" --remote tools check 2>&1)"
+    assert_contains "--remote names the refused subcommand" "$out" "dev project tools install: runs on this machine only, so --remote does not apply"
+    out="$(cd "$proj" && "${DEVRUN[@]}" --remote project tools check 2>&1)"
     assert_eq "--remote refuses tools check" "$?" "2"
 else
     skip_user

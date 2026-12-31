@@ -1,5 +1,6 @@
 dev lint (project over builtin)
   Lint the fixture.
+  the replaced command runs as `dev builtin:lint`
 
 usage
   dev lint [flags]

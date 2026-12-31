@@ -1,19 +1,19 @@
 # boxes: Dev boxes through ci box, and dev connect
 
-`dev box` is a client for `ci box ... --json`. It needs only `ci` on PATH and
-never talks to Incus, ssh-keys or Tailscale itself.
+`dev machine` is a client for `ci box ... --json`. It needs only `ci` on PATH
+and never talks to Incus, ssh-keys or Tailscale itself.
 
 ```
-dev box ls
-dev box ls --json
-dev box targets
-dev box new --shape large --ttl 8 myproject
-dev box stop myproject-k3x
-dev box resume myproject-k3x --keep
-dev box extend myproject-k3x --ttl 2
-dev box tools install myproject-k3x myproject
-dev box rm myproject-k3x -y
-dev box rm myproject-k3x -y --no-archive
+dev machine ls
+dev machine ls --json
+dev machine targets
+dev machine new --shape large --ttl 8 myproject
+dev machine stop myproject-k3x
+dev machine resume myproject-k3x --keep
+dev machine extend myproject-k3x --ttl 2
+dev machine tools install myproject-k3x myproject
+dev machine rm myproject-k3x -y
+dev machine rm myproject-k3x -y --no-archive
 ```
 
 ## Which ci forms dev uses
@@ -32,9 +32,9 @@ above gets the new forms, except that protocol 145 lists jobs with
 | remove a box | `ci box delete` | `ci box rm` | `ci box rm` |
 | a project's runs | `ci ps --repo` | `ci ps --project` | `ci ps --project` |
 
-`dev box targets` and `dev box new` read what a box can run in two forms. No
-client below protocol 134 is left, so dev has no form for one. From protocol
-143, `ci box targets` prints the shapes document alone:
+`dev machine targets` and `dev machine new` read what a box can run in two
+forms. No client below protocol 134 is left, so dev has no form for one. From
+protocol 143, `ci box targets` prints the shapes document alone:
 
 | dev calls | protocol 134 to 142 | protocol 143 or above |
 |---|---|---|
@@ -43,14 +43,14 @@ client below protocol 134 is left, so dev has no form for one. From protocol
 
 A read that fails, or whose answer holds no protocol, ends the run with an
 error naming the command and its output. Card 4651446f removes the old forms
-after ci LIVE 86. `dev box new` and `dev box rm` replace the old `create` and
-`delete` subcommands with no alias, whatever the client.
+after ci LIVE 86. `dev machine new` and `dev machine rm` replace the old
+`create` and `delete` subcommands with no alias, whatever the client.
 
 ## Listing and targets
 
-### dev box ls
+### dev machine ls
 
-`dev box ls` opens with the room. A hub `Boxes` line comes first, such as
+`dev machine ls` opens with the room. A hub `Boxes` line comes first, such as
 `2 of 3 running · 1 more can start` (from the cap). Then each machine ci
 reports gets its name, a `Boxes` line with the running count and a `Memory`
 line.
@@ -75,9 +75,9 @@ document unchanged.
   a stopped one. A running box past its expiry shows `expired`, a stopped one
   past its deletion time shows `deleted soon`, and other states show `-`.
 
-### dev box targets
+### dev machine targets
 
-`dev box targets` shows what a box can run, grouped by machine. Each machine
+`dev machine targets` shows what a box can run, grouped by machine. Each machine
 heads its block with its room (`8 GiB free · 2 more boxes`, or `unreachable`).
 
 Below the room is one row per target. The columns are OS, image, the smallest
@@ -86,11 +86,11 @@ is `✓ fits` or ci's reason in dim. `--json` prints ci's document unchanged.
 
 ## Creating
 
-`dev box new` calls `ci box new` and blocks until the box runs. Projects are
+`dev machine new` calls `ci box new` and blocks until the box runs. Projects are
 positional:
 
 ```
-dev box new [--target T] [--shape S] [--arch ARCH] [--by LABEL]
+dev machine new [--target T] [--shape S] [--arch ARCH] [--by LABEL]
 [--ttl HOURS | --keep] [--wait DURATION] [PROJECT...]
 ```
 
@@ -167,21 +167,21 @@ only the boxes the command can act on: running ones for `stop`, `extend` and
 `tools install`, stopped ones for `resume`.
 
 Without a terminal a missing name exits 2 and says to pass a name, with an
-example command such as `dev box rm ci-example -y`.
+example command such as `dev machine rm ci-example -y`.
 
 ### show
 
-`dev box show` prints the box as `key: value` lines. It prints `tmux_sessions`
-as items such as `main (attached)` or `build (idle 5m)`, `none` when there is
-no tmux server and `unknown` when ci could not read them. A box that is not
-running has no such line.
+`dev machine show` prints the box as `key: value` lines. It prints
+`tmux_sessions` as items such as `main (attached)` or `build (idle 5m)`, `none`
+when there is no tmux server and `unknown` when ci could not read them. A box
+that is not running has no such line.
 
 dev sends the projects after `--`, and skips a default project whose name
 starts with `-`, with a warning. A null `tailnet_name` prints as `-`.
 
 ### retag
 
-`dev box retag BOX --target T` moves a box to another target its machine
+`dev machine retag BOX --target T` moves a box to another target its machine
 offers. It runs `ci box retag BOX --target T --json` and prints
 `retagged BOX to T`, after ci changes the target in the store and in the
 instance's config.
@@ -192,18 +192,18 @@ other box commands, and dev exits with ci's code.
 
 ### tools install
 
-`dev box tools install BOX [PROJECT...]` reinstalls a running box's tools, for
-every project or the projects named after the box. It prints one line per
+`dev machine tools install BOX [PROJECT...]` reinstalls a running box's tools,
+for every project or the projects named after the box. It prints one line per
 project. A box that is not running exits 6.
 
 ### extend
 
-`dev box extend` needs `--ttl HOURS` or `--keep`. It prints the same summary
+`dev machine extend` needs `--ttl HOURS` or `--keep`. It prints the same summary
 line as `resume`, led by `extended`.
 
 ### rm
 
-`dev box rm` calls `ci box rm`. It asks on `/dev/tty` unless you pass `-y`,
+`dev machine rm` calls `ci box rm`. It asks on `/dev/tty` unless you pass `-y`,
 and exits 2 with no terminal. Answering no prints `not deleted` and exits 1.
 
 The prompt wraps its consequence to the terminal width on lines above the
@@ -213,7 +213,7 @@ box is attached.
 The command ends with `Deleted <name> · archive <path>` or
 `Deleted <name> · no archive`.
 
-`dev box rm --no-archive` deletes the box without archiving its projects,
+`dev machine rm --no-archive` deletes the box without archiving its projects,
 so anything not pushed is lost, and its question says so.
 
 ### Names and limits
@@ -243,11 +243,11 @@ dev connect
 dev connect myproject-k3x --ssh
 ```
 
-`dev connect` and `dev box connect` are the same command. With no name it
+`dev connect` and `dev machine connect` are the same command. With no name it
 lists the boxes, the current project's first, and you pick one.
 
 Inside a project the last item, `new box for <project>`, asks for the target
-and the shape as `dev box new` does, then creates a box and attaches. A
+and the shape as `dev machine new` does, then creates a box and attaches. A
 stopped box is resumed first.
 
 Any other state than running or stopped exits 6, as does a box with no
@@ -296,15 +296,15 @@ offers the boxes, while a name that is no box exits with ci's code.
 ## Errors
 
 When ci exits non-zero with an `{"ok":false}` document, dev prints
-`dev box <sub>: <message>` to stderr and exits with ci's code (2 to 11, 10 and
-11 included). Other output passes through, such as clap usage text, with ci's
-exit code. Progress lines ci writes to stderr reach the terminal.
+`dev machine <sub>: <message>` to stderr and exits with ci's code (2 to 11, 10
+and 11 included). Other output passes through, such as clap usage text, with
+ci's exit code. Progress lines ci writes to stderr reach the terminal.
 
-`dev --remote` refuses `box` and `connect`.
+`dev --remote` refuses `machine` and `connect`.
 
 ## Reference: the subcommands in detail
 
-`dev box` is a built-in command with subcommands for any project. It reads
+`dev machine` is a built-in command with subcommands for any project. It reads
 ci's JSON with `dev.json` and needs `ci` on PATH, else it dies saying so.
 Every box is named by ci, and dev takes the host only from the box's
 `tailnet_name`.
@@ -422,7 +422,7 @@ Every box is named by ci, and dev takes the host only from the box's
     `<project>: no .dev/tools.tsv, nothing installed` per project, and
     `no projects` when ci installed none.
   - A box that is not running exits with ci's 6, and a ci error prints as
-    dev box tools install: <message>.
+    dev machine tools install: <message>.
 - `rm [BOX] [-y] [--no-archive]`: runs `ci box rm` (`ci box delete` below
   protocol 134). It asks on `/dev/tty`, with the consequence wrapped to the
   terminal width on lines above the question.
@@ -458,13 +458,14 @@ like this, in the command's own words, with `-y` only for `rm`:
 
 ```
 No box given and no terminal to pick one. Pass a name,
-like dev box rm ci-example -y.
+like dev machine rm ci-example -y.
 ```
 
 ### Errors and data
 
-- ci's `{"ok":false,...}` document: `dev box <sub>` prints `error.message` to
-  stderr and exits with ci's code (2 to 11, 10 and 11 included).
+- ci's `{"ok":false,...}` document: `dev machine <sub>` prints
+  `error.message` to stderr and exits with ci's code (2 to 11, 10 and 11
+  included).
 - Output that is not JSON, such as clap usage text, passes through with ci's
   exit code. Progress lines ci writes to stderr reach the terminal.
 - `tailnet_name`: null from ci while the box has none, shown as `-` as its
@@ -477,14 +478,15 @@ like dev box rm ci-example -y.
   `~/.config/ci/config.toml`.
 - box name: must match `^[a-z0-9-]{1,40}$`, else exit 2.
 - times: computed in Lua from the RFC 3339 stamps, so macOS and Linux agree.
-- `dev --remote`: refuses every `box` subcommand.
+- `dev --remote`: refuses every `machine` subcommand.
 
 ### dev connect in detail
 
-`dev connect [BOX] [--ssh]` is the same handler as `dev box connect`. With no
-box it lists them as `ls` does, the current project's boxes first, and picks
-one with the shared picker (`dev.ui.picker`, titled `Connect to a box`). Outside
-a project the picker skips the screen when exactly one row would be left.
+`dev connect [BOX] [--ssh]` is the same handler as `dev machine connect`. With
+no box it lists them as `ls` does, the current project's boxes first, and
+picks one with the shared picker (`dev.ui.picker`, titled `Connect to a box`).
+Outside a project the picker skips the screen when exactly one row would be
+left.
 
 Inside a project it offers a last item `new box for <project>`. That item asks
 for the target and the shape with the pickers of `new`, then creates and
@@ -492,7 +494,7 @@ attaches.
 
 With no name and no terminal, once boxes exist, it is a usage error like the
 other box commands (exit 2). With no boxes outside a project it prints
-`There are no boxes. Create one with dev box new.` and exits 1.
+`There are no boxes. Create one with dev machine new.` and exits 1.
 
 A stopped box is resumed first. Any state other than running or stopped exits
 6, as does a box whose `tailnet_name` is still null.

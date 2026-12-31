@@ -5,7 +5,7 @@ local M = {}
 M.SHELLS = { "bash", "zsh", "fish", "powershell" }
 
 local BASH = [=[
-# Completion for dev. Load it with: source <(dev completion bash)
+# Completion for dev. Load it with: source <(dev self completion bash)
 _dev_complete() {
     local line value cur prefix w i cword mode=plain joined=0
     local -a words args values
@@ -57,7 +57,7 @@ complete -F _dev_complete dev
 
 local ZSH = [=[
 #compdef dev
-# Completion for dev. Load it with: dev completion zsh > "${fpath[1]}/_dev"
+# Completion for dev. Load it with: dev self completion zsh > "${fpath[1]}/_dev"
 _dev() {
     local -a candidates
     local line value desc
@@ -75,7 +75,7 @@ _dev "$@"
 ]=]
 
 local FISH = [=[
-# Completion for dev. Load it with: dev completion fish | source
+# Completion for dev. Load it with: dev self completion fish | source
 function __dev_complete
     set -l words (commandline -opc) (commandline -ct)
     command dev __complete -- $words[2..-1] 2>/dev/null
@@ -84,7 +84,7 @@ complete -c dev -f -a '(__dev_complete)'
 ]=]
 
 local POWERSHELL = [=[
-# Completion for dev. Load it with: dev completion powershell | Out-String | Invoke-Expression
+# Completion for dev. Load it with: dev self completion powershell | Out-String | Invoke-Expression
 Register-ArgumentCompleter -Native -CommandName dev -ScriptBlock {
     param($wordToComplete, $commandAst, $cursorPosition)
     $before = @($commandAst.CommandElements | Select-Object -Skip 1 |

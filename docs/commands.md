@@ -37,7 +37,8 @@ A project's `.dev/` holds these and nothing else dev reads:
 - `help/`: help pages, one `.md` file each. See "Project help pages".
 - `lib/`: Lua modules. The `lib` alias of the project's `.luaurc` names it, so
   `.dev/lib/myproj/checks.luau` loads with `require("@lib/myproj/checks")`.
-  `dev init` writes that alias. `dev help porting` has the require forms.
+  `dev project init` writes that alias. `dev help porting` has the require
+  forms.
 - `tests/`: the project's own `*_test.luau` suites, which `dev test` runs.
 - `helpers/`: scripts that commands call. dev never lists them, never runs
   them as commands and never completes them. They have no `__` prefix.
@@ -61,20 +62,27 @@ names each command's layer and what it overrides. A global command runs with
 the project you are in as its root, and `-v` prints its path relative to the
 global folder.
 
-A command file replaces a built-in of the same name, and `dev help` marks it
-`(override)`. A global file that replaces a built-in with a ci job runs here
-under the remote default (ci never has the global folder). A command that
-matches no built-in is a local command. A built-in command with subcommands
-(`dev tools`) is never replaced by a file, but a file replaces one of its
-subcommands and can add new ones.
+A command file replaces a built-in command file of the same name, and
+`dev help` marks it `(override)`. A global file that replaces a built-in with a
+ci job runs here under the remote default (ci never has the global folder). A
+command that matches no built-in is a local command. A file also replaces a
+built-in subcommand of a group (`dev project tools install`) and can add new
+ones.
+
+A name is a command or a group, never both, in every layer. A command file and
+a folder of command files with one name clash, whether they sit in one layer
+or in two, and a built-in group under a project or global file of its name is
+a clash too. The name then exits 1 with a sentence naming the file and the
+folder, no word below it is a command, and every other command keeps working.
+`dev help` still lists the name. Rename one of the two to fix it. A folder that
+holds no command file is no group and clashes with nothing.
 
 ## Commands with subcommands
 
 `dev <command> <sub>` runs `.dev/commands/<command>/<sub>.luau`. A folder of
-command files is a command with subcommands, unless a flat file takes the
-whole name, and dev then warns once that the file shadows the folder.
-Subcommands nest to any depth. Such a command run with no subcommand, or an
-unknown one, exits 2 and lists the subcommands.
+command files is a command with subcommands, and no command file may share its
+name. Subcommands nest to any depth. Such a command run with no subcommand, or
+an unknown one, exits 2 and lists the subcommands.
 
 A command word may hold a hyphen, so `.dev/commands/gerrit/listen-build.luau`
 is the command `gerrit listen-build`. A subcommand folder is preferred. A
@@ -91,14 +99,20 @@ A first word of the form `builtin:<command>` or `global:<command>` answers
 from that layer alone, whatever the project holds:
 
 ```
-dev builtin:init
+dev builtin:project init
 dev builtin:board ls
 ```
 
-`builtin:` runs the built-in, to let a global `init` call the built-in one
-first. `global:` runs the command in the global folder and skips a project
+`builtin:` runs the built-in, to let a global `project init` call the built-in
+one first. `global:` runs the command in the global folder and skips a project
 command of the same name. The rest of the line reads as it does without the
 prefix: `dev help builtin:board` and shell completion take the prefix too.
+
+The help of an override names its prefix. The help of a project `lint` prints
+a line under the summary that says the replaced command runs as
+`dev builtin:lint`, and a project command over a global one over a built-in
+one names both the `global:` and the `builtin:` prefix. A nested command
+keeps every word after the prefix, as in `dev builtin:board ls`.
 
 A prefixed command always runs on this machine. `--remote` with one exits 2,
 and the remote default does not send it.
@@ -115,9 +129,10 @@ There is no `project:` prefix.
 ## The built-in project commands
 
 `dev lint`, `dev fmt` and `dev test` are built-ins that run a fixed sequence
-for the project's type. `dev build`, `dev run` and `dev fetch` work the same
-way. dev reads the type from the files at the project root, and the first
-match in this order wins:
+for the project's type. `dev build` and `dev run` work the same way, and so
+does `dev fetch`, which is plumbing that only ci and the image builds call.
+`dev help` leaves it out and `dev help -a` lists it. dev reads the type from
+the files at the project root, and the first match in this order wins:
 
 1. `Cargo.toml`: rust
 2. `main.lua` and `conf.lua` together: love2d
@@ -166,6 +181,10 @@ project's own steps:
   The selene rules are built into dev, so no selene binary is needed. They read
   `selene.toml` at the project root, and a finding prints as
   `FILE:LINE:COLUMN: RULE: MESSAGE`.
+
+`luau-analyze` reads each file's `--!strict` or `--!nonstrict` line. A user
+command type-checks non-strict unless it opens with a mode line such as
+`--!strict`, so a file with no mode line gets the loose check.
 
 Every step of the built-ins is a check of one table, with a word of its own and
 a category. The steps on `.dev/` take the category `dev` and the steps of the
@@ -225,10 +244,10 @@ for that project, as the three layers above describe, and the built-in no
 longer runs there. dev's own repo does this, so its checks differ from the
 sequence above. `CONTRIBUTING.md` describes them.
 
-## dev embed
+## dev project embed
 
-`dev embed DIR` gives a repo its own way to run a pinned dev where dev is not
-installed, such as a fresh checkout or a generated ci workflow. It writes
+`dev project embed DIR` gives a repo its own way to run a pinned dev where dev
+is not installed, such as a fresh checkout or a generated ci workflow. It writes
 `DIR/vendor/dev/VERSION`, which holds a release tag, and
 `DIR/vendor/dev/bin/dev`, a POSIX sh launcher. The tag is the running dev's
 release, or the `--tag` value, which a dev built from source needs. A second
@@ -253,36 +272,9 @@ arguments. A cached binary is not downloaded again.
 Embed a repo and run its launcher:
 
 ```
-dev embed .
+dev project embed .
 vendor/dev/bin/dev help
 ```
-
-## dev check
-
-`dev check` type-checks the project's `.luau` files with `luau-lsp analyze`,
-which reads each file's `--!strict` or `--!nonstrict` line and the project's
-`.luaurc`. It lists the files the way `dev lint` does, so a path in
-`.dev/lint-ignore` stays out. The `dev` alias of the `.luaurc` gives the files
-their declarations of the dev modules (`dev help porting`).
-
-`dev check` reports no finding inside the folder the `dev` alias names, which
-holds dev's own modules that the project does not edit. It hands luau-lsp
-`--ignore` with that folder's glob, and `dev lint` drops the findings under the
-folder the same way.
-
-A user command type-checks non-strict unless it opens with a mode line such as
-`--!strict`, so a file with no mode line gets the loose check. dev's own
-modules under `luau/dev` are all strict, and `dev lint` in the dev repo fails a
-module whose first line is not `--!strict`.
-
-luau-lsp prints its findings as `FILE(LINE,COL): TypeError: MESSAGE`. dev
-passes them through without luau-lsp's own log lines, and exits with
-luau-lsp's code, 1 when a file has a type error. A project with no `.luau`
-file says so and exits 0.
-
-A machine with no luau-lsp on PATH gets a sentence that names luau-lsp and
-`dev tools install luau-lsp`, and exit 1. The tools manifest
-(`dev help manifest`) holds the luau-lsp row.
 
 ## The dev.command spec
 
@@ -324,7 +316,7 @@ The fields:
   checkout that
   is the main one. A tempdir with no `.jj` or `.git` is never refused. A test
   that makes a checkout there leaves `DEV_AGENT` out of the environment it
-  passes, or runs the command in a workspace made with `dev ws new`.
+  passes, or runs the command in a workspace made with `dev vcs ws new`.
 - `requires = { "lead" }`: refuses the command in a primary checkout when
   `DEV_AGENT` names the lead role, under the same checkout test. A command
   lists both words to refuse every agent role there.
@@ -339,6 +331,19 @@ The fields:
   takes the built-in's `remote = false` when it sets no `remote`. Without it a
   replacement keeps only the facts it declares. The flags stay per-script. A
   script that replaces no built-in and sets `inherit` fails to load.
+- `short_for = { "vcs", "pull" }`: the words of one command. A top-level file
+  that sets only this field is a short form of that command and has no `run`.
+  It answers with the command's spec, flags, requires and remote facts through
+  every layer, so a project override of the command answers the short form
+  too. It runs the command with the same arguments, and `--remote` and the
+  remote default follow the command, so the job of `--remote pull` is the job
+  of `vcs pull`. `dev help` lists it in the command's group with the command's
+  summary, and its help is the command's, headed
+  `dev <name> (short for dev <words>)`. Completion offers the command's flags.
+  `dev docs` writes no page for it, and the command's page covers it.
+  A short form that names a missing command, a group or another short form, a
+  `short_for` file below the top level, and one that sets another field fail to
+  load. The `.sh` and `.ps1` headers have no such field.
 - `positional`: keep `KEY=value` words in the arguments. Without it, every word
   shaped `KEY=value` whose key starts with an uppercase letter goes to
   `ctx.vars` and is dropped from the words, before the spec parses them. A
@@ -418,12 +423,13 @@ completion context and returns values or `{ value, description }` pairs. A
 
 A bad flag or argument prints one sentence, then the usage line drawn from the
 spec, on standard error and exits 2. The sentence starts with the command name
-and a colon, and the usage line reads `usage: dev tools check [--group NAME]`
-for that command. The line prints a required flag bare, as `--reason NAME`,
-and an optional flag in brackets. A usage error that a command raises from its
-own checks, in `run`, prints the usage line too, except in the `dev board`
-subcommands, whose refusals print the reason alone. A spec refusal of a board
-subcommand still prints the usage line. No curated help follows it.
+and a colon, and the usage line reads
+`usage: dev project tools check [--group NAME]` for that command. The line
+prints a required flag bare, as `--reason NAME`, and an optional flag in
+brackets. A usage error that a command raises from its own checks, in `run`,
+prints the usage line too, except in the `dev board` subcommands, whose
+refusals print the reason alone. A spec refusal of a board subcommand still
+prints the usage line. No curated help follows it.
 
 ## Header lines of .sh and .ps1
 
@@ -473,8 +479,8 @@ that aliases `lib` to `lib`.
 
 ## Completion
 
-`dev completion <shell>` prints a completion script for `bash`, `zsh`, `fish`
-or `powershell`. An unknown shell exits 2 and names the four. Each script
+`dev self completion <shell>` prints a completion script for `bash`, `zsh`,
+`fish` or `powershell`. An unknown shell exits 2 and names the four. Each script
 passes the words typed so far to `dev __complete` and offers its lines, one
 `value`, a tab and a description per line. A provider that fails or takes too
 long prints nothing and exits 0.
@@ -482,10 +488,10 @@ long prints nothing and exits 0.
 Load a script once per shell:
 
 ```
-source <(dev completion bash)
-dev completion zsh > "${fpath[1]}/_dev"
-dev completion fish | source
-dev completion powershell | Out-String | Invoke-Expression
+source <(dev self completion bash)
+dev self completion zsh > "${fpath[1]}/_dev"
+dev self completion fish | source
+dev self completion powershell | Out-String | Invoke-Expression
 ```
 
 Card ids come from a cache that `dev __complete` refreshes in the background
@@ -515,8 +521,8 @@ it checks `docs/` on disk.
 
 ## Running as root
 
-As root, dev runs only `dev tools install`, `dev tools check` and the `__pkg`
-driver, and refuses every other command.
+As root, dev runs only `dev project tools install`, `dev project tools check`
+and the `__pkg` driver, and refuses every other command.
 
 ## Long text and help pages
 

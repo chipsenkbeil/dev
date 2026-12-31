@@ -122,7 +122,7 @@ test("git worktree guard refuses a worktree that is not the card", function()
     git(root, "worktree", "add", "-q", "-b", "other", base .. "/other")
     local problem = land.workspace_problem(base .. "/other", "abc12345")
     ok(problem and problem:find("other", 1, true), tostring(problem))
-    ok(problem:find("dev ws new abc12345", 1, true), problem)
+    ok(problem:find("dev vcs ws new abc12345", 1, true), problem)
 
     -- Accept a worktree on the card's branch
     git(root, "worktree", "add", "-q", "-b", "abc12345", base .. "/card")
@@ -133,10 +133,10 @@ test("git worktree guard refuses a worktree that is not the card", function()
     eq(land.workspace_problem(base .. "/prefixed", "abc12345"), nil)
     git(root, "worktree", "add", "-q", "-b", "xabc12345", base .. "/glued")
     problem = land.workspace_problem(base .. "/glued", "abc12345")
-    ok(problem and problem:find("dev ws new abc12345", 1, true), tostring(problem))
+    ok(problem and problem:find("dev vcs ws new abc12345", 1, true), tostring(problem))
     git(root, "worktree", "add", "-q", "-b", "r-abc12345-x", base .. "/suffixed")
     problem = land.workspace_problem(base .. "/suffixed", "abc12345")
-    ok(problem and problem:find("dev ws new abc12345", 1, true), tostring(problem))
+    ok(problem and problem:find("dev vcs ws new abc12345", 1, true), tostring(problem))
 
     -- Refuse a detached worktree
     git(root, "worktree", "add", "-q", "--detach", base .. "/loose")

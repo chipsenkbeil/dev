@@ -93,6 +93,28 @@ test("a named connectable writes the config, lists and execs ssh ci-NAME", funct
     fs.remove(root, { recursive = true })
 end)
 
+test("dev connect is a short form of dev machine connect", function()
+    -- Connect to a box by name through each spelling
+    local short = sandbox()
+    local short_out, short_code = support.dev(short, { "connect", "b1", "--ssh" }, env())
+    local long = sandbox()
+    local long_out, long_code = support.dev(long, { "machine", "connect", "b1", "--ssh" }, env())
+
+    -- Expect the same output, exit code and ci calls
+    eq(short_code, 0)
+    eq(long_code, short_code)
+    eq(long_out, short_out)
+    eq(calls(long), calls(short))
+
+    -- Expect the short form's help to name the leaf it stands for
+    local help = support.dev(short, { "connect", "--help" }, env())
+    ok(help:find("^dev connect %(short for dev machine connect%)\n"), help)
+
+    -- Remove the projects
+    fs.remove(short, { recursive = true })
+    fs.remove(long, { recursive = true })
+end)
+
 test("a named box never asks ci ssh config", function()
     -- Connect to a box by name
     local root = sandbox()

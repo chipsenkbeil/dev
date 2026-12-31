@@ -502,6 +502,15 @@ test("a read-only file refuses a write from every user id but root", function()
     fs.remove(root, { recursive = true })
 end)
 
+test("the old luautypes word names no command and exits 2", function()
+    local root = support.tempdir()
+    local out, code = os.capture({ runtime.exe, "luautypes" }, { cwd = root, stderr = "stdout" })
+    eq(code, 2)
+    ok(out:find("unknown command luautypes", 1, true) ~= nil)
+    eq(fs.exists(`{root}/.dev/types`), false)
+    fs.remove(root, { recursive = true })
+end)
+
 ---Run a test with `XDG_DATA_HOME` in a temporary folder, so no shared copy lands in the real one.
 local function refresh_test(name: string, body: (data: string) -> ())
     test(name, function()
@@ -1516,7 +1525,7 @@ if os.which("luau-analyze") then
                 'local sentence: string = text.sentence("hello")',
                 'local order: number? = version.compare("1.0.0", "1.0.1")',
                 "local top: string = project.root()",
-                'local usage: string? = root.usage({ "tools", "check" })',
+                'local usage: string? = root.usage({ "project", "tools", "check" })',
                 "return { trimmed, sentence, order, top, usage }",
                 "",
             }, "\n")

@@ -90,7 +90,7 @@ end
 test("targets groups by machine and shows each NOW state", function()
     -- List the targets
     local root = sandbox({ targets = TARGETS, shapes = SHAPES })
-    local out, code = support.dev(root, { "box", "targets" }, ENV)
+    local out, code = support.dev(root, { "machine", "targets" }, ENV)
     eq(code, 0)
     local lines = split(out)
 
@@ -113,7 +113,7 @@ end)
 test("targets reads the structured list and --json prints ci's document", function()
     -- List the targets as JSON
     local root = sandbox({ targets = TARGETS, shapes = SHAPES })
-    local out, code = support.dev(root, { "box", "targets", "--json" }, ENV)
+    local out, code = support.dev(root, { "machine", "targets", "--json" }, ENV)
     eq(code, 0)
 
     -- Print ci's document
@@ -135,7 +135,7 @@ test(
             local root = sandbox({ targets = TARGETS, shapes = SHAPES })
             local out, code = support.dev(
                 root,
-                { "box", "targets", "--json" },
+                { "machine", "targets", "--json" },
                 { env = { CI_PROTOCOL = protocol } }
             )
             eq(code, 0, out)
@@ -150,7 +150,7 @@ test(
 test("at protocol 143 targets reads target ls and box targets and prints the same table", function()
     -- List the targets
     local root = sandbox({ target_ls = TARGET_LS, shapes = SPLIT_SHAPES })
-    local out, code = support.dev(root, { "box", "targets" }, SPLIT_ENV)
+    local out, code = support.dev(root, { "machine", "targets" }, SPLIT_ENV)
     eq(code, 0, out)
     local lines = split(out)
 
@@ -174,7 +174,7 @@ end)
 test("at protocol 143 --json prints the target ls document", function()
     -- List the targets as JSON
     local root = sandbox({ target_ls = TARGET_LS, shapes = SPLIT_SHAPES })
-    local out, code = support.dev(root, { "box", "targets", "--json" }, SPLIT_ENV)
+    local out, code = support.dev(root, { "machine", "targets", "--json" }, SPLIT_ENV)
     eq(code, 0, out)
 
     -- Print the rows' document alone
@@ -190,7 +190,7 @@ test("at protocol 143 a barred machine and a drained target cannot take a box no
         :gsub('("target":"linux%-dev".-"drained":)null', '%1"since 5m ago: image swap"', 1)
         :gsub('("target":"mac%-dev".-"held":)null', '%1"since 1h ago: no Mac jobs"', 1)
     local root = sandbox({ target_ls = rows, shapes = SPLIT_SHAPES })
-    local out, code = support.dev(root, { "box", "targets" }, SPLIT_ENV)
+    local out, code = support.dev(root, { "machine", "targets" }, SPLIT_ENV)
     eq(code, 0, out)
     local lines = split(out)
 
@@ -211,11 +211,11 @@ test("at protocol 143 a failed target ls exits with ci's code and prints its mes
     assert(fs.write(root .. "/rc", "4"))
 
     -- List the targets
-    local out, code = support.dev(root, { "box", "targets" }, SPLIT_ENV)
+    local out, code = support.dev(root, { "machine", "targets" }, SPLIT_ENV)
 
     -- Exit with ci's code and print its message
     eq(code, 4)
-    eq(out, "dev box targets: the targets are unavailable\n")
+    eq(out, "dev machine targets: the targets are unavailable\n")
     eq(assert(fs.read(root .. "/log")), "target ls --json\n")
 
     -- Remove the project
@@ -231,11 +231,11 @@ test("at protocol 143 a failed box targets exits with ci's code and prints its m
     assert(fs.write(root .. "/rc_shapes", "3"))
 
     -- List the targets
-    local out, code = support.dev(root, { "box", "targets" }, SPLIT_ENV)
+    local out, code = support.dev(root, { "machine", "targets" }, SPLIT_ENV)
 
     -- Exit with ci's code and print its message
     eq(code, 3)
-    eq(out, "dev box targets: the shapes are unavailable\n")
+    eq(out, "dev machine targets: the shapes are unavailable\n")
     eq(assert(fs.read(root .. "/log")), "target ls --json\nbox targets --json\n")
 
     -- Remove the project
@@ -247,7 +247,7 @@ test("at protocol 143 a box targets with no ok document ends the run", function(
     local root = sandbox({ target_ls = TARGET_LS, shapes = '{"protocol":145}' })
 
     -- List the targets
-    local out, code = support.dev(root, { "box", "targets" }, SPLIT_ENV)
+    local out, code = support.dev(root, { "machine", "targets" }, SPLIT_ENV)
 
     -- Name the command that printed no ok document
     eq(code, 1)
@@ -261,7 +261,7 @@ test("at protocol 143 a target that is not usable cannot take a box now", functi
     -- Mark the linux-dev row unusable though its shape would start
     local rows = TARGET_LS:gsub('("target":"linux%-dev".-"usable":)true', "%1false", 1)
     local root = sandbox({ target_ls = rows, shapes = SPLIT_SHAPES })
-    local out, code = support.dev(root, { "box", "targets" }, SPLIT_ENV)
+    local out, code = support.dev(root, { "machine", "targets" }, SPLIT_ENV)
     eq(code, 0, out)
 
     -- Say it is not usable
@@ -312,7 +312,7 @@ test("at protocol 143 a target ls with no targets list ends the run", function()
         sandbox({ target_ls = '{"protocol":145,"commit":"0123456789ab"}', shapes = SPLIT_SHAPES })
 
     -- List the targets
-    local out, code = support.dev(root, { "box", "targets" }, SPLIT_ENV)
+    local out, code = support.dev(root, { "machine", "targets" }, SPLIT_ENV)
 
     -- Name the command that printed no document
     eq(code, 1)
@@ -325,7 +325,7 @@ end)
 test("targets says when ci lists none", function()
     -- List the targets of a ci with none
     local root = sandbox({ targets = '{"ok":true,"targets":[]}', shapes = SHAPES })
-    local out, code = support.dev(root, { "box", "targets" }, ENV)
+    local out, code = support.dev(root, { "machine", "targets" }, ENV)
     eq(code, 0)
 
     -- Say there are no targets
@@ -338,7 +338,7 @@ end)
 test("targets refuses an argument", function()
     -- List the targets with an extra word
     local root = sandbox({ targets = TARGETS, shapes = SHAPES })
-    local _, code = support.dev(root, { "box", "targets", "extra" }, ENV)
+    local _, code = support.dev(root, { "machine", "targets", "extra" }, ENV)
 
     -- Refuse the word
     eq(code, 2)
@@ -356,11 +356,11 @@ test("targets after a shapes-only failure exits with ci's code and prints its me
     assert(fs.write(root .. "/rc", "3"))
 
     -- List the targets
-    local out, code = support.dev(root, { "box", "targets" }, ENV)
+    local out, code = support.dev(root, { "machine", "targets" }, ENV)
 
     -- Exit with ci's code and print its message
     eq(code, 3)
-    eq(out, "dev box targets: the shapes are unavailable\n")
+    eq(out, "dev machine targets: the shapes are unavailable\n")
 
     -- Remove the project
     fs.remove(root, { recursive = true })
@@ -375,15 +375,15 @@ test("targets after both requests failed prints both messages and ci's code", fu
     assert(fs.write(root .. "/rc", "4"))
 
     -- List the targets
-    local out, code = support.dev(root, { "box", "targets" }, ENV)
+    local out, code = support.dev(root, { "machine", "targets" }, ENV)
 
     -- Exit with ci's code and print both messages
     eq(code, 4)
     eq(
         out,
         table.concat({
-            "dev box targets: the targets are unavailable",
-            "dev box targets: the shapes are unavailable",
+            "dev machine targets: the targets are unavailable",
+            "dev machine targets: the shapes are unavailable",
             "",
         }, "\n")
     )
@@ -398,7 +398,7 @@ test("targets after empty output with a non-zero exit prints nothing and ci's co
     assert(fs.write(root .. "/rc", "5"))
 
     -- List the targets
-    local out, code = support.dev(root, { "box", "targets" }, ENV)
+    local out, code = support.dev(root, { "machine", "targets" }, ENV)
 
     -- Exit with ci's code and print nothing
     eq(code, 5)

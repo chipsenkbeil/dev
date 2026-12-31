@@ -114,13 +114,13 @@ local function wizard(user, terminal, input, more)
     for name, value in pairs(more or {}) do
         env[name] = value
     end
-    local out, code = support.dev(root, { "config" }, { input = input, env = env })
+    local out, code = support.dev(root, { "self", "config" }, { input = input, env = env })
 
     -- Hand back what it printed and what it wrote
     return out, code, fs.read(path), home
 end
 
-test("dev config asks for each missing key on a terminal and appends the answers", function()
+test("dev self config asks for each missing key on a terminal and appends the answers", function()
     -- Run the wizard on a config that has only the host
     local out, code, body = wizard(
         lines({ "# mine", "[gerrit]", 'host = "h"', "" }),
@@ -144,20 +144,20 @@ test("dev config asks for each missing key on a terminal and appends the answers
     })
 end)
 
-test("dev config asks a required key again after a blank answer", function()
+test("dev self config asks a required key again after a blank answer", function()
     local input = lines({ "", "https://u", "pass:a/b", "host.example", "", "", "", "" })
     local _, code, body = wizard(nil, true, input)
     eq(code, 0)
     eq(assert(toml.parse(body)).gerrit, { host = "host.example" })
 end)
 
-test("dev config exits 0 with no gerrit.host when the required keys are set", function()
+test("dev self config exits 0 with no gerrit.host when the required keys are set", function()
     local out, code = wizard(lines({ "[board.pomb]", 'url = "u"', 'token = "pass:a"', "" }), false)
     eq(code, 0)
     ok(out:find("gerrit.host: unset\n", 1, true), out)
 end)
 
-test("dev config lists each key without a terminal and exits 1 for a required one", function()
+test("dev self config lists each key without a terminal and exits 1 for a required one", function()
     -- Run the wizard without a terminal
     local out, code, body = wizard(HOST_ONLY, false)
     eq(code, 1)
@@ -182,7 +182,7 @@ test("dev config lists each key without a terminal and exits 1 for a required on
 end)
 
 test(
-    "dev config lists each key without a terminal and exits 0 when the required are set",
+    "dev self config lists each key without a terminal and exits 0 when the required are set",
     function()
         local out, code = wizard(REQUIRED_SET, false)
         eq(code, 0)
@@ -195,7 +195,7 @@ local function no_bus(dir)
 end
 
 if os.name() == "Linux" then
-    test("dev config stores a token in the age store and writes only its reference", function()
+    test("dev self config stores a token in the age store and writes only its reference", function()
         -- Answer the token with a value on a host with no session bus
         local data = support.tempdir()
         local out, code, body = wizard(
@@ -218,7 +218,7 @@ if os.name() == "Linux" then
         eq(back, "raw-made-up-value")
     end)
 
-    test("dev config asks again when no store takes the token", function()
+    test("dev self config asks again when no store takes the token", function()
         -- A data folder that is a file leaves the age store unusable, and no bus the keychain
         local data = support.tempdir() .. "/blocked"
         assert(fs.write(data, "x"))
@@ -306,7 +306,7 @@ test("storing a token withholds a store reason that holds the token", function()
     eq(refusal:find("tok-en", 1, true), nil)
 end)
 
-test("dev config writes each reference prefix as typed and refuses a path out", function()
+test("dev self config writes each reference prefix as typed and refuses a path out", function()
     local references = {
         "pass:a/b",
         "keychain:svc/acct",
@@ -345,7 +345,7 @@ test("dev config writes each reference prefix as typed and refuses a path out", 
     end
 end)
 
-test("dev config takes a pass reference after it refused another answer", function()
+test("dev self config takes a pass reference after it refused another answer", function()
     -- Answer the token with two bad references and then a good one
     local input = lines({ "https://u", "pass:", "pass:../x", "pass:ok/ref", "h", "", "", "", "" })
     local out, code, body = wizard(nil, true, input)
@@ -358,7 +358,7 @@ test("dev config takes a pass reference after it refused another answer", functi
     eq(assert(toml.parse(body)).board.pomb.token, "pass:ok/ref")
 end)
 
-test("dev config takes a review round cap, refuses a bad one and lists a set one", function()
+test("dev self config takes a review round cap, refuses a bad one and lists a set one", function()
     -- Answer the cap with 0 and then 5, and skip the keys before it
     local out, code, body = wizard(REQUIRED_SET, true, lines({ "", "", "", "0", "5", "" }))
     eq(code, 0)
@@ -373,14 +373,14 @@ test("dev config takes a review round cap, refuses a bad one and lists a set one
     ok(out:find("board.review.round_cap: set\n", 1, true), out)
 end)
 
-test("dev config refuses a port that is not in range", function()
+test("dev self config refuses a port that is not in range", function()
     local input = lines({ "", "abc", "1000000000000000000", "70000", "22", "", "" })
     local out, _, body = wizard(REQUIRED_SET, true, input)
     ok(out:find("gerrit.port takes a whole number from 1 to 65535.", 1, true), out)
     eq(assert(toml.parse(body)).gerrit, { host = "h", port = 22 })
 end)
 
-test("dev config refusals for a bad port and a bad list open with a word", function()
+test("dev self config refusals for a bad port and a bad list open with a word", function()
     -- Answer a bad port and a bad list, then good answers
     local input = lines({ "", "abc", "70000", "22", ",", "src/", "" })
     local out, code, body = wizard(REQUIRED_SET, true, input)
@@ -395,7 +395,7 @@ test("dev config refusals for a bad port and a bad list open with a word", funct
     eq(assert(toml.parse(body)).board.ship.source_roots, { "src/" })
 end)
 
-test("dev config stops with a sentence when the key cannot be added to the file", function()
+test("dev self config stops with a sentence when the key cannot be added to the file", function()
     local user = lines({ '[board."pomb"]', 'url = "u"', "" })
     local out, code = wizard(user, true, lines({ "pass:a", "h", "", "", "" }))
     eq(code, 1)
@@ -443,7 +443,7 @@ test("a missing Pomb url starts the prompt on a terminal and the command carries
     eq(out:find("must be an http or https address", 1, true), nil)
 end)
 
-test("a missing Pomb url refuses with the dev config sentence without a prompt", function()
+test("a missing Pomb url refuses with the dev self config sentence without a prompt", function()
     local cases = {
         { terminal = false, agent = "" },
         { terminal = true, agent = "x/implementer/y" },
@@ -451,15 +451,19 @@ test("a missing Pomb url refuses with the dev config sentence without a prompt",
     for _, case in ipairs(cases) do
         local out, code, body = board_without_url(case)
         eq(code, 1, out)
-        ok(out:find("Run `dev config` to set it.", 1, true), out)
+        ok(out:find("Run `dev self config` to set it.", 1, true), out)
         eq(out:find("Pomb URL: ", 1, true), nil)
         eq(body, nil)
     end
 end)
 
-test("dev config refuses an argument", function()
+test("dev self config refuses an argument", function()
     local root = support.sandbox({}, {})
-    local _, code = support.dev(root, { "config", "extra" }, { env = { HOME = support.tempdir() } })
+    local _, code = support.dev(
+        root,
+        { "self", "config", "extra" },
+        { env = { HOME = support.tempdir() } }
+    )
     eq(code, 2)
 end)
 

@@ -757,31 +757,26 @@ screen) while a step is live.
   `usage_error`, `no_args`, `say`, `relay`, `note`, `die`, `show`, `need`).
 - `@dev/cmd/types`: the project type's built-ins and the command lines
   `dev help <command>` prints for them.
-- `@dev/cmd/tools`: `tools install` and `tools check`.
-- `@dev/cmd/land`: `land`, which reads the card from the workspace name through
-  `dev.scm` and `dev.board`, refuses it through the card's `land_problem`,
-  hands it to the `board land` command, or lands a plain change when the
-  project has no board.
-- `@dev/cmd/box`: the `box` subcommands, the time-left text and the `ci box`
+- `@dev/cmd/tools`: `project tools install` and `project tools check`.
+- `@dev/cmd/land`: `vcs land`, which lands a plain change through `dev.scm`
+  and refuses in a project with a board, which lands with `board land`.
+- `@dev/cmd/box`: the `machine` subcommands, the time-left text and the `ci box`
   call.
-- `@dev/cmd/config`: `config`, the first-run wizard for the user config. See
-  `dev help flags`, the config command section.
-- `@dev/cmd/upgrade`: `upgrade`, which checks the latest release and swaps the
-  running binary, and `cargo_build` and `is_current`, the two checks it pins.
-- `@dev/cmd/connect`: `connect` and `box connect`.
-- `@dev/cmd/jj`: the `jj` noun, whose verb `cheat` renders the markdown
-  tables of the jj cheatsheet and filters them by a query, and whose verb
-  `sync` fetches every remote and rebases onto trunk, or with `--new` starts
-  a change on it.
-- `@dev/cmd/setup`: `init` with `--name`, `--dry-run` and `--force`. It sets up
-  version control, the default pipeline `.ci/jobs.lua`, the `.luaurc` and
-  `.luarc.json` entries, the `[board]` section of `.dev/config.toml` named for
-  the project and the `origin` remote hint. It prints one `created:`, `kept:`
-  or `refreshed:` line for each file, with the reason after `kept:`, then the
-  files left for the owner, the Pomb board hint and its note that Pomb refused
-  the token. A run can be repeated: a file it owns (`.ci/jobs.lua` and the
-  `backend` and `name` keys of `[board]`) is kept when it exists, and `--force`
-  rewrites it. A shared file (`.luaurc`, `.luarc.json`, the rest of
+- `@dev/cmd/config`: `self config`, the first-run wizard for the user config.
+  See `dev help flags`, the config command section.
+- `@dev/cmd/upgrade`: `self upgrade`, which checks the latest release and swaps
+  the running binary, and `cargo_build` and `is_current`, the two checks it
+  pins.
+- `@dev/cmd/connect`: `connect` and `machine connect`.
+- `@dev/cmd/setup`: `project init` with `--name`, `--dry-run` and `--force`. It
+  sets up version control, the default pipeline `.ci/jobs.lua`, the `.luaurc`
+  and `.luarc.json` entries, the `[board]` section of `.dev/config.toml` named
+  for the project and the `origin` remote hint. It prints one `created:`,
+  `kept:` or `refreshed:` line for each file, with the reason after `kept:`,
+  then the files left for the owner, the Pomb board hint and its note that Pomb
+  refused the token. A run can be repeated: a file it owns (`.ci/jobs.lua` and
+  the `backend` and `name` keys of `[board]`) is kept when it exists, and
+  `--force` rewrites it. A shared file (`.luaurc`, `.luarc.json`, the rest of
   `.dev/config.toml`, `.git` and `.jj`) gets what init needs and keeps the
   rest, or is kept as it is when it holds comments or sets an alias to another
   value, whatever `--force` says. `--dry-run` prints the same lines and writes
@@ -884,8 +879,9 @@ screen) while a step is live.
 
 ### Workspaces
 
-`dev.cmd.ws` holds `ws new NAME`, `ws ls`, `ws adopt PATH`, `ws rm NAME` and
-`ws prune`. `ws` is machine-local, so `--remote` refuses it.
+`dev.cmd.ws` holds `vcs ws new NAME`, `vcs ws ls`, `vcs ws adopt PATH`,
+`vcs ws rm NAME` and `vcs ws prune`. The workspace commands are
+machine-local, so `--remote` refuses them.
 
 The path of a workspace is `DEV_WS_ROOT`, else `~/.local/share/workspaces`,
 then the project folder's name, then NAME. A path that exists is refused with
@@ -1023,9 +1019,9 @@ restores an entry. The folder is moved back by hand.
 
 A jj folder whose name `jj workspace list` no longer shows is refused by
 default. jj has no working-copy commit to read there, and the message says jj
-no longer tracks it and that `dev ws rm NAME --forgotten` moves it to the
-trash. `--forgotten` skips the clean check and the forget and moves the folder
-under the same guards. It is refused for a folder jj still lists.
+no longer tracks it and that `dev vcs ws rm NAME --forgotten` moves it to
+the trash. `--forgotten` skips the clean check and the forget and moves the
+folder under the same guards. It is refused for a folder jj still lists.
 
 A plain file directly under ROOT/<repo> is moved under the same guards, and
 `ws rm` prints `Moved PATH to TRASH.` followed by the purge lines. The call
@@ -1078,9 +1074,9 @@ and its line ends with the first line of their error. A workspace whose folder
 exists and whose name is not the short id of a Done card gets a `Left workspace
 NAME alone.` line (`worktree` for git) and counts in the closing `Left N items
 alone`, in a dry run and a real one. The workspace of a Done card whose
-folder is elsewhere gets the same line, with the reason
-`Its folder is not where ws new puts it.` Ignored files do not count as
-changes, as with `ws rm`. A project with no board, or a board that cannot be
+folder is elsewhere gets the same line, with the reason that its folder is
+not where `dev vcs ws new` puts it. Ignored files do not count as changes, as
+with `dev vcs ws rm`. A project with no board, or a board that cannot be
 read, skips the card test and says so. A board setting that is invalid stops
 prune with exit 1 before any change. `dev.board.open.finished(root)` lists the
 Done short ids.
@@ -1134,8 +1130,8 @@ of `fallback` when `text` has none, and nil when neither has one.
   user file alone. `config.prefer_user(root, key)` reads the user file first
   and the project file second. A malformed file is
   `<path>:<line>: <reason>` with exit 1, and as root no file is read.
-- `@dev/root`: the command words dev may run as root (`tools install` and
-  `tools check`) and the checked manifest copy.
+- `@dev/root`: the command words dev may run as root (`project tools install`
+  and `project tools check`) and the checked manifest copy.
 - `@dev/remote`: `--remote`.
 - `@dev/fetch`: the `# fetch JOB FILE` and `# patch JOB FILE` command
   headers. `fetch.pull(root, spec)` runs the job on ci for this host's
@@ -1251,7 +1247,7 @@ of `fallback` when `text` has none, and nil when neither has one.
   `duration` and `ttl` give a time flag the unit
   ci needs (`dev help boxes`). `split_targets` answers from the same read
   whether the protocol is `SPLIT_TARGETS_PROTOCOL` (143) or above, which is
-  when `dev box` reads the targets from `ci target ls`.
+  when `dev machine` reads the targets from `ci target ls`.
 - `@dev/host`: `kernel` and `arch`, the one place that reads the host's
   kernel and machine, and `Kernel`, the names `kernel` answers with
   (`DARWIN`, `LINUX` and `WINDOWS`). `DEV_HOST_KERNEL` and `DEV_HOST_ARCH`
@@ -1266,8 +1262,8 @@ of `fallback` when `text` has none, and nil when neither has one.
   through the registry and the command spec, and completes command words, flag
   names, flag values and arguments. `dev.complete.board_card`, `board_column`,
   `box` and `file` are the providers a spec names in `complete`, and
-  `dev.complete.scripts` holds the four shell scripts `dev completion` prints.
-  A provider that errors prints nothing. See `dev help commands`.
+  `dev.complete.scripts` holds the four shell scripts `dev self completion`
+  prints. A provider that errors prints nothing. See `dev help commands`.
 - `@dev/topics`: the help page files, read from the embedded `docs/` and the
   project's `.dev/help/`, and the check behind `dev help --check-topics`.
 

@@ -427,7 +427,7 @@ function M.prune(name: string, ctx: command.Ctx): number
                 .. name
                 .. " is neither landed by content nor archived, or it moved since the last fetch ("
                 .. table.concat(unsafe, ", ")
-                .. "). Run dev branch archive "
+                .. "). Run dev vcs branch archive "
                 .. name
                 .. " first. Nothing was deleted."
         )

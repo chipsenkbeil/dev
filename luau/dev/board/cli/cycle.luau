@@ -7,6 +7,7 @@ local conditions = require("@dev/board/conditions")
 local config = require("@dev/config")
 local core = require("@dev/board/core")
 local follow = require("@dev/cmd/follow")
+local fs = require("@dev/fs")
 local gates = require("@dev/board/cli/gates")
 local guards = require("@dev/board/guards")
 local hold = require("@dev/board/hold")
@@ -687,10 +688,15 @@ function M.land(backend: core.Backend, opts: command.Opts, args: command.Args): 
     local MAX_LAND_ATTEMPTS = 5
     local HOLD_AFTER_LOST_PASSES = 1
     local HELD_PASS_WAIT_SECONDS = 600
-    local card_word = shape.text(args.card)
-    if not card_word then
-        return usage("Needs a card.")
+    local named_word = shape.text(args.card)
+    local workspace: string?
+    if not named_word then
+        if not backend.root then
+            return usage("Needs a card.")
+        end
+        workspace = fs.basename(backend.root)
     end
+    local card_word: string = named_word or land.workspace_card(workspace or "")
     local words: { string } = { card_word }
     for _, word in ipairs(listed(args.rest) or {}) do
         words[#words + 1] = word
@@ -716,6 +722,11 @@ function M.land(backend: core.Backend, opts: command.Opts, args: command.Args): 
     end
     local card, err = find_card(backend, card_word)
     if not card then
+        if workspace and err and err.message then
+            return failure(
+                `Cannot land the workspace {workspace} as a card. {text.sentence(err.message)}`
+            )
+        end
         return err or failure(nil)
     end
     local short = card.id:sub(1, core.MIN_PREFIX)
