@@ -28,7 +28,8 @@ function M.read(comment: { read [string]: unknown }, question: core.Question?): 
     local author = text(comment.author)
     local kind = shape.text(comment.actor_kind)
     local actor = if kind then ACTORS[kind] or kind else nil
-    local body, agent = core.split_agent(text(comment.body) or "")
+    local stored = text(comment.body) or ""
+    local body, agent = core.split_agent(stored)
     agent = agent or core.claim_name(body)
     return {
         id = id,
@@ -37,6 +38,7 @@ function M.read(comment: { read [string]: unknown }, question: core.Question?): 
         actor = actor,
         at = text(comment.created_at) or "",
         body = body,
+        stored = stored,
         agent = agent,
         kind = text(comment.kind),
         author = if author ~= DEFAULT_AUTHOR then author else nil,

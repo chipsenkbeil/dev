@@ -1606,8 +1606,10 @@ body column, so a numbered menu reads whole. A card with no description prints
 `no description`, and one with no comments `no comments`.
 
 Use it instead of the Pomb API to read a card, so the token stays inside dev.
-`links` lists its links. A child also prints `parent: <id prefix> <name>` under
-the `ls` line, and an epic `children: N of M done`.
+`notes CARD --json` prints the comments as stored, for a program that reads a
+body whole. `links` lists its links. A child also prints
+`parent: <id prefix> <name>` under the `ls` line, and an epic
+`children: N of M done`.
 
 `edit CARD [--board B]` replaces a card's description with the text of
 `--file PATH`, or of standard input when there is no `--file`. It prints
@@ -3994,6 +3996,30 @@ on another board of the same Pomb server.
   follow indented under the body column, as `show` prints them.
 - It prints `no comments` when there are none.
 
+`dev board notes CARD --json` prints the comments as one compact JSON array
+instead, as `unanswered --json` prints its cards, with the stored text of each
+comment and none of the layout above.
+
+- The array keeps the order the board returned the comments in, which is the
+  order `notes` prints. dev never sorts it by time, so two notes with the same
+  stamp keep the board's order, and the newest `dev-check:` record is the last
+  one in it.
+- Each entry holds the same seven keys, and a missing value is `null`.
+  - `id`: the full comment id.
+  - `who`: the token's name, else the actor kind, else `unknown`. A note the
+    owner wrote in Pomb has no token name and reads `human`.
+  - `actor`: the actor kind, `human` for a person and `agent` for a token.
+  - `kind`: the kind tag.
+  - `role`: the role label, with Pomb's default `api-token` counted as none.
+  - `at`: the stamp as the board holds it, an RFC 3339 UTC string and not cut
+    to the minute.
+  - `body`: the text as the board stores it. It adds no row command to a
+    `dev-check:` record and keeps its `ran=`, `tree=` and `reused=` fields,
+    CRLF line ends, trailing blank lines and the `dev-agent:` trailer line of a
+    free note.
+- A card with no comments prints `[]` and exits 0. A comments read that fails
+  exits 1 and prints no JSON.
+
 ### history
 
 `dev board history CARD` lists the card's history events, newest first, from
@@ -4499,9 +4525,9 @@ dev-check: commit=<full commit id> change=<change id, - in git> mode=run rows=2 
 
 The stored record holds no command text, only each row's index, result and ci
 run id, which keeps it under Pomb's 5000-byte comment cap up to about 300
-rows. `show` adds each row's command after the run id when the record's `rows`
-count and `sum` match the card's checks rows. Otherwise it prints the record as
-stored.
+rows. `show` and `notes` add each row's command after the run id when the
+record's `rows` count and `sum` match the card's checks rows. Otherwise they
+print the record as stored. `notes --json` always prints it as stored.
 A plain `dev --remote test` row that `check` narrowed to the suites the change
 touches has a fourth field, as in
 `1 pass 8cb600 ran=a_test.lua,b_test.lua`.
@@ -4517,8 +4543,8 @@ A row whose run reported a tree carries `tree=ID` after `ran=`, the git tree the
 run tested, and a row whose job took its result from another run carries
 `reused=RUN` after it, as in `1 pass 8cb600 tree=ID reused=5ea111`. Both fields
 are optional. A record without them reads as before, and land counts a record
-that has them the same as one that does not. When `show` adds each row's
-command, it leaves the fields out.
+that has them the same as one that does not. When `show` or `notes` adds each
+row's command, it leaves the fields out.
 `sum` is a hash of the card's checks rows in order, and land refuses a record
 whose `sum` differs from the card's rows with ``The checks rows changed since
 the newest check run at commit <12 characters>. Run `dev board check` again.``

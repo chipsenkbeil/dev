@@ -666,8 +666,12 @@ List a card's comments
 **Usage**
 
 ```
-dev board notes [card]
+dev board notes [flags] [card]
 ```
+
+**Flags**
+
+- `--json`: Print the comments as JSON
 
 **Arguments**
 

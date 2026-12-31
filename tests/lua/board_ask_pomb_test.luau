@@ -1800,6 +1800,46 @@ test("notes, note --edit and note --delete reach pomb's comment routes", functio
     ok(requests(root):find("DELETE /", 1, true), requests(root))
 end)
 
+test("notes --json prints the stored text and who wrote each Pomb comment", function()
+    -- Seed a free note with a trailer, a token's decision and an owner's note
+    local root, home = sandbox()
+    local token_id = "aaaaaaaa-1111-4111-8111-111111111111"
+    local decision_id = "bbbbbbbb-1111-4111-8111-111111111111"
+    local owner_id = "cccccccc-1111-4111-8111-111111111111"
+    local free = '{"id":"'
+        .. token_id
+        .. '","author":"api-token","actor_kind":"api_token","token_name":"worker",'
+        .. '"created_at":"2026-10-27T09:30:12.345Z","body":"first\\r\\n\\r\\n\\ndev-agent: dotfiles/one"}'
+    local decision = '{"id":"'
+        .. decision_id
+        .. '","author":"reviewer","actor_kind":"api_token","token_name":"worker",'
+        .. '"created_at":"2026-10-27T09:31:00Z","kind":"decision","body":"chose"}'
+    local owner = '{"id":"'
+        .. owner_id
+        .. '","author":"x","actor_kind":"user","token_name":null,'
+        .. '"created_at":"2026-10-27T10:00:00Z","body":"mine"}'
+    assert(
+        fs.write(root .. "/comments.json", "[" .. free .. "," .. decision .. "," .. owner .. "]")
+    )
+
+    -- Print the notes as JSON
+    local out, code = dev(root, home, { "board", "notes", "11111111-a", "--json" })
+    eq(code, 0, out)
+    local entries = json.decode(out)
+
+    -- Keep the free note's trailer and the stamp as Pomb sent it
+    eq(entries[1].body, "first\r\n\r\n\ndev-agent: dotfiles/one")
+    eq(entries[1].at, "2026-10-27T09:30:12.345Z")
+    eq({ entries[1].who, entries[1].actor }, { "worker", "agent" })
+    eq({ entries[1].kind, entries[1].role }, { json.null, json.null })
+
+    -- Name the token's kind and role
+    eq({ entries[2].kind, entries[2].role }, { "decision", "reviewer" })
+
+    -- Read an owner's note as human
+    eq({ entries[3].who, entries[3].actor, entries[3].role }, { "human", "human", "x" })
+end)
+
 local HISTORY = '{"id":"e1","kind":"created","time":"2026-11-17T08:00:00Z",'
     .. '"user":"admin","old_value":"(none)","new_value":"(none)"},'
     .. '{"id":"e2","kind":"moved","time":"2026-11-18T09:30:12Z",'

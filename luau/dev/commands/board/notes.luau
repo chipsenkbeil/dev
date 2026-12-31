@@ -5,6 +5,9 @@ return command({
     group = "Share it",
     remote = false,
     summary = "List a card's comments",
+    flags = {
+        { name = "json", kind = "boolean", help = "Print the comments as JSON" },
+    },
     args = {
         { name = "card", help = "The card", complete = "board-card" },
     },

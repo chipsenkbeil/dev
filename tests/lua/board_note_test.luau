@@ -3,6 +3,7 @@
 local testing = require("@dev/testing")
 local test, eq, ok = testing.test, testing.eq, testing.ok
 local board = require("@dev/cmd/board")
+local check = require("@dev/board/check")
 local board_support = require("./board_support")
 local ID_A = board_support.ID_A
 local ID_C = board_support.ID_C
@@ -163,6 +164,112 @@ test("show and notes indent the rest of a multi-line body under its body", funct
             (" "):rep(BODY_COLUMN) .. "more",
         }, "\n")
     )
+end)
+
+test("notes --json prints each comment with the seven keys in the board's order", function()
+    -- Print the comments with a missing kind and role as null and the stamp whole
+    local backend = with_comments()
+    backend.listed[2].actor = "human"
+    local result = board.run("notes", { "cccccccc", "--json" }, backend)
+    eq(result.code, nil)
+    eq(
+        result.output,
+        table.concat({
+            '[{"id":"' .. COMMENT_1 .. '","who":"worker","actor":null,"kind":"decision",',
+            '"role":"reviewer","at":"2026-10-27T09:30:12Z","body":"first line\\nsecond"},',
+            '{"id":"' .. COMMENT_2 .. '","who":"human","actor":"human","kind":null,',
+            '"role":null,"at":"2026-10-27T10:00:00Z","body":"ok"}]',
+        })
+    )
+
+    -- Keep the order of the board for two comments with the same stamp
+    backend.listed[1].at = backend.listed[2].at
+    backend.listed[1], backend.listed[2] = backend.listed[2], backend.listed[1]
+    local entries = json.decode(board.run("notes", { "cccccccc", "--json" }, backend).output)
+    eq({ entries[1].id, entries[2].id }, { COMMENT_2, COMMENT_1 })
+
+    -- Keep a comment with an earlier stamp last when the board returned it last
+    local early = "cccccccc-3333-4333-8333-333333333333"
+    backend.listed[3] = { id = early, who = "worker", at = "2026-10-26T08:00:00Z", body = "old" }
+    entries = json.decode(board.run("notes", { "cccccccc", "--json" }, backend).output)
+    eq({ entries[1].id, entries[2].id, entries[3].id }, { COMMENT_2, COMMENT_1, early })
+end)
+
+test("notes --json prints a check record and a CRLF body exactly as stored", function()
+    -- Store a record with the fields the text views drop
+    local rows = {
+        {
+            run_id = "8cb600",
+            run = "dev --remote test",
+            result = "pass",
+            code = 0,
+            tail = "",
+            ran = { "tests/lua/a_test.luau", "tests/lua/b_test.luau" },
+            tree = "abc123",
+        },
+        { run_id = "-", run = "dev --remote lint", result = "fail", code = 1, tail = "" },
+    }
+    local record = check.record({ commit = "aa11", change = "chg" }, rows, false)
+    local crlf = "one\r\n\r\ntwo\r\n\r\n\r\n"
+    local cards = sample()
+    cards[3].checks = { "dev --remote test", "dev --remote lint" }
+    local backend = fake(cards)
+    backend.listed = {
+        { id = COMMENT_1, who = "worker", at = "2026-10-27T09:30:12Z", body = record },
+        { id = COMMENT_2, who = "worker", at = "2026-10-27T09:31:12Z", body = crlf },
+    }
+
+    -- Check the text view adds the row commands to this record
+    local text = board.run("notes", { "cccccccc" }, backend).output
+    ok(text:find("dev --remote lint", 1, true), text)
+
+    -- Read both bodies back whole
+    local entries = json.decode(board.run("notes", { "cccccccc", "--json" }, backend).output)
+    eq(entries[1].body, record)
+    eq(entries[2].body, crlf)
+
+    -- Parse the record back with its ran and tree fields
+    local parsed = check.parse(entries[1].body)
+    eq(parsed.rows[1].ran, rows[1].ran)
+    eq(parsed.rows[1].tree, "abc123")
+    eq(parsed.sum, check.fingerprint({ "dev --remote test", "dev --remote lint" }))
+end)
+
+test(
+    "notes --json prints a stored body in place of the split body when a board keeps both",
+    function()
+        -- Give a comment a split body and the text the board stored
+        local backend = fake(sample())
+        backend.listed = {
+            {
+                id = COMMENT_1,
+                who = "worker",
+                actor = "agent",
+                at = "2026-10-27T09:30:12Z",
+                body = "text",
+                stored = "text\n\ndev-agent: dev/runner/aaaaaaaa",
+            },
+        }
+
+        -- Print the stored text
+        local entries = json.decode(board.run("notes", { "cccccccc", "--json" }, backend).output)
+        eq(entries[1].body, "text\n\ndev-agent: dev/runner/aaaaaaaa")
+        eq(entries[1].actor, "agent")
+    end
+)
+
+test("notes --json prints an empty array for no comments and fails with the read", function()
+    -- Print [] and exit 0 for a card with no comments
+    local result = board.run("notes", { "cccccccc", "--json" }, fake(sample()))
+    eq(result.output, "[]")
+    eq(result.code, nil)
+
+    -- Exit 1 with no JSON when the read fails
+    local backend = fake(sample())
+    backend.listed_error = "boom"
+    result = board.run("notes", { "cccccccc", "--json" }, backend)
+    eq(result.code, 1)
+    eq(result.output, nil)
 end)
 
 test("note --board puts the note on the crossboard card's board", function()

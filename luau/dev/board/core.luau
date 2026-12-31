@@ -826,8 +826,10 @@ export type Comment = {
     token_id: string?,
     ---when it was written, as an RFC 3339 stamp
     at: string,
-    ---its text
+    ---its text, without the agent trailer
     body: string,
+    ---its text as the board stores it, nil on a board whose `body` is already that text
+    stored: string?,
     ---its kind tag, when it has one
     kind: string?,
     ---the role label it was written under, when it has one

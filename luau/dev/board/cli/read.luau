@@ -5,6 +5,7 @@ local common = require("@dev/board/cli/common")
 local core = require("@dev/board/core")
 local epics = require("@dev/board/epics")
 local guards = require("@dev/board/guards")
+local json = require("@dev/json")
 local land = require("@dev/board/land")
 local render = require("@dev/board/render")
 local review = require("@dev/board/review")
@@ -533,12 +534,32 @@ local function comment_lines(list: { core.Comment }, opts: CommentOpts?): string
     return table.concat(out, "\n")
 end
 
+---Write the comments as one compact JSON array, with each body as the board stores it.
+---@param list the comments, in the order the board returned them
+---@return the JSON text
+local function comment_json(list: { core.Comment }): string
+    local entries: { { [string]: unknown } } = {}
+    for i, comment in ipairs(list) do
+        entries[i] = {
+            id = comment.id,
+            who = comment.who,
+            actor = comment.actor or json.null,
+            kind = comment.kind or json.null,
+            role = comment.author or json.null,
+            at = comment.at,
+            body = comment.stored or comment.body,
+        }
+    end
+    local order = { "id", "who", "actor", "kind", "role", "at", "body" }
+    return assert(json.encode(entries, { order = order }))
+end
+
 ---Print a card's comments.
 ---@param backend the board
----@param _opts the flags of `notes`, which it has none of
+---@param opts the flags of `notes`, where `json` prints the stored comments as JSON
 ---@param args the named arguments
----@return result the comments as table rows
-function M.notes(backend: core.Backend, _opts: command.Opts, args: command.Args): Result
+---@return result the comments as table rows, or as a JSON array
+function M.notes(backend: core.Backend, opts: command.Opts, args: command.Args): Result
     local card_word = shape.text(args.card)
     if not card_word then
         return usage("Needs a card.")
@@ -554,6 +575,9 @@ function M.notes(backend: core.Backend, _opts: command.Opts, args: command.Args)
     local list, message = home:comments(card.id)
     if not list then
         return failure(message)
+    end
+    if opts.json == true then
+        return { output = comment_json(list) }
     end
     return { output = comment_lines(list, { whole = true, checks = card.checks }) }
 end
