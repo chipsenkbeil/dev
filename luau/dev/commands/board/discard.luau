@@ -8,6 +8,12 @@ return command({
     flags = {
         { name = "board", kind = "string", help = "The board the card is on" },
         { name = "reason", kind = "string", help = "Why the card is dropped" },
+        {
+            name = "source",
+            kind = "string",
+            help = "The owner's words for a lead's discard on the roadmap board, "
+                .. "posted as a decision note",
+        },
     },
     args = {
         { name = "card", help = "The card", complete = "board-card" },

@@ -304,6 +304,7 @@ dev board discard [flags] [card]
 
 - `--board <string>`: The board the card is on
 - `--reason <string>`: Why the card is dropped
+- `--source <string>`: The owner's words for a lead's discard on the roadmap board, posted as a decision note
 
 **Arguments**
 
@@ -612,6 +613,7 @@ dev board move [flags] [card] [column...]
 - `--max-size <string>`: Refuse a card larger than this size
 - `--no-change`: Close the card into Done as no-change, labelling it after the move
 - `--reason <string>`: Close an Icebox card with no change on its size alone, naming why in the done note
+- `--source <string>`: The owner's words for a lead's move on the roadmap board, posted as a decision note
 - `--to-board <string>`: Move the card to a column of this other board
 - `--wait <string>`: Seconds to keep trying while the column is full
 

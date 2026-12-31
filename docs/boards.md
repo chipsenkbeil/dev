@@ -3072,6 +3072,15 @@ every card but a trunk-blocker in tier 3.
 board = "roadmap"
 ```
 
+The same key guards the order. A person at a terminal (`DEV_AGENT` holds no
+role and standard input is a terminal) adds and moves cards on the roadmap
+board with no rule. Under an agent name a lead moves a card into the roadmap
+Backlog, or inside it, or to Done, or discards one, only with `--source TEXT`,
+the owner's words, which dev posts as a decision note. Every other agent adds
+or moves a card there only into its Icebox, and moves or discards no card
+already on it. `add`, `move` and `discard` below hold the details. A repo with
+the key unset has no guarded board.
+
 ### boards
 
 `dev board boards` prints the name of every board the token sees, one per
@@ -3287,6 +3296,11 @@ Where the card goes:
   this repo's column names.
 - A board Pomb does not list is refused (exit 1) before anything is added.
 - A local board refuses `--board`.
+- On the roadmap board, an agent name files only into the Icebox stage, which
+  is the column when `--column` is not given, and any other column is refused
+  (exit 1) in one sentence that names the board. A person at a terminal files
+  where `--column` says. The rule reads the board the command resolves, so a
+  `--board` flag and a card word with a board prefix are held to it alike.
 
 Placement:
 
@@ -6475,10 +6489,10 @@ The options:
 ### move
 
 `dev board move CARD COLUMN [--lane L] [--max-size N] [--to-board NAME]
-[--wait SECONDS] [--no-change [--reason TEXT]] [--landed-with CARD]` moves the
-card to the top of the column and prints `moved <id prefix> to <column>`. CARD
-may be `BOARD:PREFIX` for a card of another board of the same Pomb server, and
-the move acts on that board.
+[--wait SECONDS] [--no-change [--reason TEXT]] [--landed-with CARD]
+[--source TEXT]` moves the card to the top of the column and prints
+`moved <id prefix> to <column>`. CARD may be `BOARD:PREFIX` for a card of
+another board of the same Pomb server, and the move acts on that board.
 
 - The card keeps its swimlane. `--lane L` moves it to that lane too, and puts it
   at the top of the column in that lane. Pomb counts a position within one
@@ -6504,6 +6518,19 @@ same key.
   is already Done moves to a Done column of NAME and stays closed, with its
   outcomes and comments intact.
 - A local board refuses the flag with a message that names Pomb.
+
+The roadmap board:
+
+- A lead moves a card into the roadmap Backlog, or inside it, or into Done,
+  only with `--source TEXT`, the owner's words. dev posts TEXT as a decision
+  note on the card after the move. Without it the move is refused (exit 1) in
+  one sentence that names the board and the flag. Any other move of a lead is
+  refused, as an agent's is.
+- Every other agent moves a card onto the roadmap board only into its Icebox,
+  with `--to-board`, and moves no card that is already on it.
+- A person at a terminal moves with no rule, and `--source` still posts its
+  note. On a board that is not the roadmap board `--source` is a usage error
+  (exit 2).
 
 A full column:
 
@@ -6778,8 +6805,8 @@ An epic with an open child:
 
 ### discard
 
-`dev board discard CARD [--board B] [--reason TEXT]` drops a card and prints
-`discarded <id prefix>`. The card is kept, never deleted.
+`dev board discard CARD [--board B] [--reason TEXT] [--source TEXT]` drops a
+card and prints `discarded <id prefix>`. The card is kept, never deleted.
 discard takes BOARD:PREFIX in place of --board.
 
 The steps, in order:
@@ -6787,9 +6814,14 @@ The steps, in order:
 1. The move to Done (`discard_move`, the move without the outcome check).
 2. The label `discarded` (`label`).
 3. With `--reason`, a decision note with TEXT (`note --kind decision`).
+4. With `--source` on the roadmap board, a decision note with its TEXT.
 
 The rules:
 
+- On the roadmap board a lead discards a card only with `--source TEXT`, the
+  owner's words, and is refused (exit 1) without it. Every other agent discards
+  no card there. A person at a terminal needs neither. `--source` on another
+  board is exit 2.
 - The move comes first, so a card that sits at Pomb's row cap is already in
   Done, where Pomb keeps a reserve for the label and the note. A refused label
   or note after the move prints `Moved, but the label was not written.` or

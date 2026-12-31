@@ -1,10 +1,12 @@
 --!strict
 local core = require("@dev/board/core")
+local epics = require("@dev/board/epics")
 local check = require("@dev/board/check")
 local land = require("@dev/board/land")
 local review = require("@dev/board/review")
 local trigger = require("@dev/board/trigger")
 local command = require("@dev/command")
+local config = require("@dev/config")
 local os = require("@dev/os")
 local text = require("@dev/text")
 local vcs = require("@dev/vcs")
@@ -638,18 +640,26 @@ local function role_of(name: string): string?
     return name:match("^[^/]*/([^/]*)")
 end
 
+---Check whether a name carries no role and stdin is a terminal, as a person's call does.
+---@param name the agent name
+---@param interactive whether stdin is a terminal, nil to read it
+---@return person true when a person runs the command
+local function is_person(name: string, interactive: boolean?): boolean
+    if name:find("/", 1, true) then
+        return false
+    end
+    if interactive == nil then
+        return os.isatty(0)
+    end
+    return interactive
+end
+
 ---Check whether a name is the lead or carries no role at a terminal.
 ---@param name the agent name
 ---@param interactive whether stdin is a terminal, nil to read it
 ---@return lead true when the name may run lead-only commands
 local function is_lead(name: string, interactive: boolean?): boolean
-    if not name:find("/", 1, true) then
-        if interactive == nil then
-            return os.isatty(0)
-        end
-        return interactive
-    end
-    return role_of(name) == "lead"
+    return is_person(name, interactive) or role_of(name) == "lead"
 end
 
 ---Check whether a name has a reviewing role, which is a review kind followed by `-reviewer`.
@@ -749,6 +759,109 @@ local function delete_refusal(): Refusal?
     return nil
 end
 
+---What a command does to the roadmap board, as `roadmap_refusal` judges it.
+export type RoadmapAct = {
+    ---`add` files a card, `move` moves one and `discard` drops one
+    kind: "add" | "move" | "discard",
+    ---the column word the card goes to, nil when the command names none
+    column: string?,
+    ---the board a move across goes to, nil for a move or an add on the board itself
+    to_board: string?,
+    ---the owner's words that `--source` gave, nil when none were given
+    source: string?,
+}
+
+---Find the board named by the roadmap setting when `backend` is it or `other` names it.
+---@param backend the board a command acts on
+---@param other the name of the board a move across goes to, nil to ask about `backend` itself
+---@return name the name the setting gives, nil when the setting is unset or names another board
+local function roadmap_board(backend: core.Backend, other: string?): string?
+    local root = backend.root
+    if not root then
+        return nil
+    end
+    local value: unknown = config.get(root, epics.ROADMAP_KEY)
+    if type(value) ~= "string" or value == "" then
+        return nil
+    end
+    if other then
+        return if other:lower() == value:lower() then value else nil
+    end
+    local board = backend:other_board(value)
+    if board and board:describe():lower() == backend:describe():lower() then
+        return value
+    end
+    return nil
+end
+
+---Refuse a command that ranks a card on the roadmap board when its caller may not.
+---
+---A person at a terminal needs nothing. A lead moves a card into the Backlog or Done of the board,
+---or discards one, only with `--source`. Every other agent adds or moves a card there only in its
+---Icebox, and moves or discards no card already on it. The guarded board is the one the
+---`board.roadmap.board` setting names, found from the board the command resolved.
+---@param backend the board the command acts on, after `--board` and a card prefix
+---@param act what the command does
+---@return refusal the failure, or a usage error for a `--source` on another board, nil when allowed
+---@return guarded whether the command acts on the roadmap board, so a source is worth a note
+local function roadmap_refusal(backend: core.Backend, act: RoadmapAct): (Result?, boolean)
+    local here = roadmap_board(backend, nil)
+    local into = if act.to_board then roadmap_board(backend, act.to_board) else nil
+    local name = here or into
+    if not name then
+        if act.source then
+            return usage(
+                "The --source flag goes only with a move or a discard on the roadmap board."
+            ),
+                false
+        end
+        return nil, false
+    end
+    local who = os.getenv("DEV_AGENT") or ""
+    if is_person(who) then
+        return nil, true
+    end
+    local refusal = failure(
+        `The board {name} is the roadmap board, so a lead moves a card into its Backlog or Done, `
+            .. "or discards one, only with --source TEXT and the words of the owner, "
+            .. "and every other agent only adds or moves a card into its Icebox."
+    )
+    local lead = role_of(who) == "lead"
+    local has_source = act.source ~= nil and act.source:find("%S") ~= nil
+    if act.kind == "discard" then
+        return if lead and has_source then nil else refusal, true
+    end
+    if act.column == nil then
+        return nil, true
+    end
+    if here and act.to_board then
+        return refusal, true
+    end
+    local stages = backend.stages or core.stages()
+    if not here and into and act.to_board then
+        local target = other_home(backend, act.to_board)
+        stages = (target and target.stages) or core.stages()
+    end
+    local column = stages:column(act.column)
+    if column == nil then
+        return nil, true
+    end
+    if act.kind == "move" and here and not act.to_board then
+        local closing = column == stages.backlog or column == stages:done_column()
+        if lead and has_source and closing then
+            return nil, true
+        end
+        return refusal, true
+    end
+    if column == stages.icebox then
+        return nil, true
+    end
+    if act.kind == "move" and lead and has_source and column == stages.backlog then
+        return nil, true
+    end
+    return refusal, true
+end
+
 M.USAGE = USAGE
 M.FAILURE = FAILURE
 M.CLAIMANT_CHARS = CLAIMANT_CHARS
@@ -831,6 +944,8 @@ M.tick_refused = tick_refused
 M.human_tick_refused = human_tick_refused
 M.claimant_refused = claimant_refused
 M.is_lead = is_lead
+M.is_person = is_person
+M.roadmap_refusal = roadmap_refusal
 M.edits_without_building = edits_without_building
 M.role_of = role_of
 M.is_reviewer = is_reviewer

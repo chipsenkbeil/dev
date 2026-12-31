@@ -25,6 +25,12 @@ return command({
             help = "Close an Icebox card with no change on its size alone, naming why in the done note",
         },
         {
+            name = "source",
+            kind = "string",
+            help = "The owner's words for a lead's move on the roadmap board, "
+                .. "posted as a decision note",
+        },
+        {
             name = "to-board",
             kind = "string",
             help = "Move the card to a column of this other board",

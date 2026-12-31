@@ -1122,6 +1122,41 @@ local function move_card(backend: core.Backend, args: { string }, opts: MoveOpts
     return move_parsed(backend, flags, words, opts)
 end
 
+---Post the owner's words of a move on the roadmap board as a decision note on the card.
+---@param home the board the card was on
+---@param word the card word without its board prefix
+---@param source the owner's words
+---@param to_board the board a move across went to, nil for a move on `home`
+---@param result the result of the move
+---@return result the move's result, with a warning when the note was not posted
+local function post_source(
+    home: core.Backend,
+    word: string,
+    source: string,
+    to_board: string?,
+    result: Result
+): Result
+    local target, why = home, nil
+    if to_board then
+        target, why = guards.other_home(home, to_board)
+    end
+    local card = if target then find_card(target, word) else nil
+    local noted: boolean?, reason: string? = false, why
+    if card and target then
+        local held = if to_board then nil else claims.read(card.id)
+        noted, reason =
+            target:note(card.id, source, held and held.fence, { kind = core.NoteKind.DECISION })
+    end
+    if not noted then
+        local warnings = result.warnings or {}
+        warnings[#warnings + 1] = `Moved, but the source note was not posted. {text.sentence(
+            reason or "The card was not found"
+        )}`
+        result.warnings = warnings
+    end
+    return result
+end
+
 ---Move a card, as `dev board move` does.
 ---@param backend the board
 ---@param opts the parsed flags
@@ -1136,7 +1171,23 @@ function M.move(backend: core.Backend, opts: command.Opts, args: command.Args): 
     if not home then
         return refused or failure(nil)
     end
-    return move_parsed(home, opts, { card = word, column = words.column }, nil)
+
+    -- Refuse a move that ranks a roadmap card without the owner's words, or at all
+    local source = shape.text(opts.source)
+    local to_board = shape.text(opts.to_board)
+    local column_word = if words.column then table.concat(words.column, " ") else nil
+    local blocked, ranked = guards.roadmap_refusal(
+        home,
+        { kind = "move", column = column_word, to_board = to_board, source = source }
+    )
+    if blocked then
+        return blocked
+    end
+    local result = move_parsed(home, opts, { card = word, column = words.column }, nil)
+    if source and ranked and result.message == nil and word then
+        return post_source(home, word, source, to_board, result)
+    end
+    return result
 end
 
 ---Move a card, retrying a full column until room frees when `--wait` is given.
@@ -1336,6 +1387,11 @@ function M.discard(
     if reason and reason:find("^%s*$") then
         return usage("The --reason flag needs text.")
     end
+    local source = shape.text(opts.source)
+    local blocked, ranked = guards.roadmap_refusal(home, { kind = "discard", source = source })
+    if blocked then
+        return blocked
+    end
     local card, err = find_card(home, word)
     if not card then
         return err or failure(nil)
@@ -1376,6 +1432,10 @@ function M.discard(
     if reason then
         steps[#steps + 1] =
             { sub = "note", args = { word, KIND_FLAG, core.NoteKind.DECISION, reason } }
+    end
+    if source and ranked then
+        steps[#steps + 1] =
+            { sub = "note", args = { word, KIND_FLAG, core.NoteKind.DECISION, source } }
     end
     local warnings: { string } = {}
     for i, step in ipairs(steps) do

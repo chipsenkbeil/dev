@@ -327,6 +327,7 @@ local function add_card(
     held: AddHeld,
     by_dev: boolean
 ): Result
+    -- Read the name, the board and the description sections of the card
     local name = shape.text(args.name)
     if not name or not name:find("%S") then
         return usage("Needs a card name.")
@@ -430,6 +431,16 @@ local function add_card(
             return err or failure(nil)
         end
         column = named
+    end
+
+    -- Keep every filing on the roadmap board to its Icebox unless a person ranks it
+    local ranked_refusal, ranked =
+        guards.roadmap_refusal(backend, { kind = "add", column = column_word })
+    if ranked_refusal then
+        return ranked_refusal
+    end
+    if ranked and not column_word and not guards.is_person(os.getenv("DEV_AGENT") or "") then
+        column = stages.icebox
     end
     if shape.text(opts.from) and column ~= stages.backlog and column ~= stages.icebox then
         return usage(
