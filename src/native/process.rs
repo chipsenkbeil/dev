@@ -459,15 +459,17 @@ fn read_chunks(mut reader: PipeReader) -> mpsc::Receiver<io::Result<Vec<u8>>> {
 ///
 /// With no `sink`, or once `to` has exited or the `sink` closes, the copy ends without an error and
 /// leaves the bytes it did not write out of the total. It never waits on `chunks` for longer than
-/// [`WAIT_POLL`] before it looks at `to` again.
-fn copy(
+/// [`WAIT_POLL`] before it looks at `to` again. `now` reads the clock once at the start and once per
+/// piece.
+fn copy<W: Write>(
     chunks: &mpsc::Receiver<io::Result<Vec<u8>>>,
-    mut sink: Option<ChildStdin>,
+    mut sink: Option<W>,
     mut to: Option<&mut Child>,
     on_bytes: &mut dyn FnMut(u64) -> Result<()>,
+    now: &mut dyn FnMut() -> Instant,
 ) -> Result<Copied> {
     let mut total = 0_u64;
-    let mut reported = Instant::now();
+    let mut reported = now();
     let ended = loop {
         let Some(stdin) = sink.as_mut() else {
             break Copied::SinkEnded;
@@ -482,8 +484,9 @@ fn copy(
                     Err(error) => return Err(Error::io("write the command's input", error)),
                 }
                 total = total.saturating_add(u64::try_from(piece.len()).unwrap_or(u64::MAX));
-                if reported.elapsed() >= REPORT_INTERVAL {
-                    reported = Instant::now();
+                let at = now();
+                if at.saturating_duration_since(reported) >= REPORT_INTERVAL {
+                    reported = at;
                     on_bytes(total)?;
                 }
             }
@@ -572,7 +575,13 @@ pub fn pipe(from: &Spec, to: &Spec, on_bytes: &mut dyn FnMut(u64) -> Result<()>)
 
     // Carry the bytes across, then close the pipe and stop a writer whose reader is gone
     let chunks = read_chunks(reader);
-    let copied = copy(&chunks, sink, downstream.as_mut().ok(), on_bytes);
+    let copied = copy(
+        &chunks,
+        sink,
+        downstream.as_mut().ok(),
+        on_bytes,
+        &mut Instant::now,
+    );
     drop(chunks);
     let stopped = if matches!(copied, Ok(Copied::Drained)) {
         Ok(())
@@ -1137,6 +1146,7 @@ pub fn stop_spawned() {
 
 #[cfg(all(test, unix))]
 mod tests {
+    use std::cell::Cell;
     use std::ffi::OsString;
     use std::io::{self, Read};
     use std::os::unix::process::CommandExt;
@@ -1146,9 +1156,9 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::{
-        DRAIN_GRACE, Error, Group, NOT_EXECUTABLE_EXIT, NOT_FOUND_EXIT, SIGNAL_EXIT_BASE, Sink,
-        Spec, TIMEOUT_EXIT, WATCHER_SCRIPT, capture, capture_timed, decode, failed_code, reason,
-        signals, watch_output,
+        Copied, DRAIN_GRACE, Error, Group, NOT_EXECUTABLE_EXIT, NOT_FOUND_EXIT, REPORT_INTERVAL,
+        SIGNAL_EXIT_BASE, Sink, Spec, TIMEOUT_EXIT, WATCHER_SCRIPT, capture, capture_timed, copy,
+        decode, failed_code, reason, signals, watch_output,
     };
 
     fn spec(words: &[&str]) -> Spec {
@@ -1364,6 +1374,62 @@ mod tests {
         let (out, code) = capture(&both, None).unwrap();
         assert_eq!(out.len(), 2_000_000);
         assert_eq!(code, 0);
+    }
+
+    #[test]
+    fn copy_should_report_once_per_interval_and_once_at_the_end() {
+        const PER_INTERVAL: u8 = 10;
+        const READS: u8 = 5 * PER_INTERVAL + PER_INTERVAL / 2;
+
+        // Feed one byte per read and move the fake clock a tenth of an interval per read
+        let step = REPORT_INTERVAL / u32::from(PER_INTERVAL);
+        let (sender, chunks) = mpsc::channel();
+        for byte in 0..READS {
+            sender.send(Ok(vec![byte])).unwrap();
+        }
+        drop(sender);
+        let base = Instant::now();
+        let ticks = Cell::new(0_u32);
+        let mut calls = Vec::new();
+        let mut sink = Vec::new();
+
+        // Run the copy loop against the fake clock
+        let ended = copy(
+            &chunks,
+            Some(&mut sink),
+            None,
+            &mut |count| {
+                calls.push((count, step * (ticks.get() - 1)));
+                Ok(())
+            },
+            &mut || {
+                let at = base + step * ticks.get();
+                ticks.set(ticks.get() + 1);
+                at
+            },
+        )
+        .unwrap();
+
+        // The loop reports less often than it reads
+        assert_eq!(ended, Copied::Drained);
+        assert!(usize::from(READS) > calls.len());
+        let (last, earlier) = calls.split_last().unwrap();
+        assert!(
+            earlier
+                .windows(2)
+                .all(|pair| pair[1].1 - pair[0].1 >= REPORT_INTERVAL)
+        );
+
+        // It reports a running count before the end, and the full count at the end
+        assert!(earlier.iter().any(|call| call.0 < u64::from(READS)));
+        let counts: Vec<u64> = earlier.iter().map(|call| call.0).collect();
+        let per_interval = u64::from(PER_INTERVAL);
+        assert_eq!(
+            counts,
+            (1..=5).map(|n| n * per_interval).collect::<Vec<_>>()
+        );
+        assert_eq!(last.0, u64::from(READS));
+        assert_eq!(sink, (0..READS).collect::<Vec<u8>>());
     }
 
     #[test]
