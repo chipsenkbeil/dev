@@ -845,6 +845,16 @@ dev board review [flags] [card]
 
 - `[card]`: The card
 
+## dev board roadmap
+
+Print each ranked epic of the roadmap board with its progress
+
+**Usage**
+
+```
+dev board roadmap
+```
+
 ## dev board session
 
 Keep a session's run on the board as one card

@@ -4076,6 +4076,28 @@ so it keeps `Backend:dwell` and the export.
 - A Done card with no move into Verify is not counted.
 - A local board keeps no history, so the command exits 1 there.
 
+### roadmap
+
+`dev board roadmap` prints the epics the owner ranks on the roadmap board, so a
+stalled epic shows without asking each lead. It takes no flag and no argument,
+and an extra word is a usage error with exit 2. It writes nothing.
+
+- It reads the roadmap board that `board.roadmap.board` names, and lists the
+  epics in its Backlog stage, top first. With the setting unset the command
+  exits 1 and names `board.roadmap.board`. A roadmap board that cannot be
+  opened or read exits 1 the same way, naming the reason.
+- One block per epic: its rank, id prefix, name and `done of total done`, then
+  a line with how many open children are in flight (the progress, review or
+  verify stage of the child's own board), landed (the release stage), ready,
+  held (the waiting or blocked stage) and not planned (the backlog or icebox
+  stage, or no column). A done child is in no count.
+- Each board a child sits on opens once for the whole report. A child whose
+  board cannot be opened counts as `unread N`, a figure the line adds only when
+  it is above 0, and the report goes on with the other epics.
+- An epic whose children cannot be read exits 1 with the reason.
+- The last line is `Icebox epics: N`, the open epics in the Icebox stage of the
+  roadmap board.
+
 ### show
 
 `dev board show CARD [--board B]` prints a whole card, so an agent reads it
