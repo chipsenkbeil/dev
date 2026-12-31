@@ -539,7 +539,10 @@ Run `dev help --check-topics` to check the format, the names and every quoted
 tree with no placeholder, and a `#` after the command words starts a comment
 that the check does not read. It also flags a prose line wider than 80 columns
 that has a space past column 80. Fenced lines and table rows may run longer.
-In the dev repo it checks `docs/` on disk.
+A page of kind guide is held to at most 100 lines and 600 words, at least a
+fifth of its lines inside fences, three to five task sections and a last
+section `## Read next` with a list entry. A reference page and a page with no
+kind line meet none of these limits. In the dev repo it checks `docs/` on disk.
 
 ## Running as root
 

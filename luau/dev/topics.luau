@@ -386,6 +386,74 @@ local function can_wrap(line: string): boolean
     return head ~= nil and line:find(" ", #head + 1, true) ~= nil
 end
 
+local function check_guide(text: string, problem: (line: number, message: string) -> ())
+    -- Name the owner's limits for a guide
+    local GUIDE_MAX_LINES = 100
+    local GUIDE_MAX_WORDS = 600
+    local LINES_PER_FENCED_LINE = 5
+    local GUIDE_MIN_TASKS = 3
+    local GUIDE_MAX_TASKS = 5
+    local READ_NEXT = "Read next"
+
+    -- Count the lines, the lines inside fences and the second-level headings outside them
+    local total = 0
+    local fenced = 0
+    local fence = false
+    local headings: { number } = {}
+    local titles: { [number]: string } = {}
+    local has_entry = false
+    for line in (text .. (text:sub(-1) == "\n" and "" or "\n")):gmatch("([^\n]*)\n") do
+        total += 1
+        if line:sub(1, 3) == "```" then
+            fence = not fence
+        elseif fence then
+            fenced += 1
+        elseif line:sub(1, 3) == "## " then
+            headings[#headings + 1] = total
+            titles[total] = line:sub(4)
+            has_entry = false
+        elseif line:find("^[-*] ") or line:find("^%d+%. ") then
+            has_entry = true
+        end
+    end
+    local words = 0
+    for _ in text:gmatch("%S+") do
+        words += 1
+    end
+
+    -- Report each limit the page is over with the count found
+    if total > GUIDE_MAX_LINES then
+        problem(1, `a guide holds at most {GUIDE_MAX_LINES} lines, this one holds {total}`)
+    end
+    if words > GUIDE_MAX_WORDS then
+        problem(1, `a guide holds at most {GUIDE_MAX_WORDS} words, this one holds {words}`)
+    end
+    if fenced * LINES_PER_FENCED_LINE < total then
+        problem(
+            1,
+            `a guide holds at least a fifth of its lines inside fences, `
+                .. `this one holds {fenced} of {total}`
+        )
+    end
+
+    -- Hold the sections to three to five tasks and a last Read next list
+    local last = headings[#headings]
+    local ends_on_next = last ~= nil and titles[last] == READ_NEXT
+    local tasks = #headings - (if ends_on_next then 1 else 0)
+    if tasks < GUIDE_MIN_TASKS or tasks > GUIDE_MAX_TASKS then
+        problem(
+            1,
+            `a guide holds {GUIDE_MIN_TASKS} to {GUIDE_MAX_TASKS} task sections, `
+                .. `this one holds {tasks}`
+        )
+    end
+    if not ends_on_next then
+        problem(last or 1, `a guide must end on a "## {READ_NEXT}" section`)
+    elseif not has_entry then
+        problem(last, `the "## {READ_NEXT}" section holds no list entry`)
+    end
+end
+
 local function check_file(reg: registry.Registry, tree: Tree, file: File, out: { Problem })
     local shown = file.builtin and file.path or shown_path(reg.root, file.path)
     local function problem(line: number, message: string)
@@ -427,6 +495,9 @@ local function check_file(reg: registry.Registry, tree: Tree, file: File, out: {
     local word = second:match(KIND_WORD)
     if second:sub(1, #KIND_PREFIX) == KIND_PREFIX and not (word and KINDS[word]) then
         problem(2, 'the kind line must be "<!-- kind: guide -->" or "<!-- kind: reference -->"')
+    end
+    if file.kind == KINDS.guide then
+        check_guide(text, problem)
     end
     local fence = false
     local number = 0
@@ -471,7 +542,10 @@ end
 ---starts `<!-- kind:` must name `guide` or `reference`. Each backticked `dev ...` span or fenced
 ---`dev ...` line must name a real command or subcommand and only flags `Registry:flags` or
 ---`Registry:shadowed_flags` lists, and a `dev help` one a command or a page of the tree, with no
----placeholder. A project command whose spec declares `-h` or `--help` is a problem too.
+---placeholder. A page of kind `guide` holds at most 100 lines and 600 words, at least a fifth of
+---its lines inside fences, three to five task sections and a last `## Read next` section with a
+---list entry, and no other page is held to a limit. A project command whose spec declares `-h`
+---or `--help` is a problem too.
 ---@param reg the project's registry, whose warnings are ignored
 ---@return the problems in the order they were found
 function M.check(reg: registry.Registry): { Problem }

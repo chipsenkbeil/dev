@@ -40,6 +40,43 @@ local function page(...)
     return table.concat({ ... }, "\n") .. "\n"
 end
 
+local function count(text, pattern)
+    local n = 0
+    for _ in text:gmatch(pattern) do
+        n += 1
+    end
+    return n
+end
+
+-- Build a guide that meets every limit, then bend one
+local function guide(name, opts)
+    opts = opts or {}
+    local lines = { `# {name}: A guide`, "<!-- kind: guide -->" }
+    for i = 1, opts.tasks or 3 do
+        table.insert(lines, "")
+        table.insert(lines, `## Task {i}`)
+        table.insert(lines, "```")
+        table.insert(lines, "dev help")
+        table.insert(lines, "dev help boards")
+        for _ = 1, if i == 1 then opts.fenced or 0 else 0 do
+            table.insert(lines, "dev help")
+        end
+        table.insert(lines, "```")
+    end
+    if opts.words then
+        table.insert(lines, "")
+        table.insert(lines, "```")
+        for i = 1, opts.words, 10 do
+            table.insert(lines, string.rep("w ", math.min(10, opts.words - i + 1)))
+        end
+        table.insert(lines, "```")
+    end
+    for _, line in ipairs(opts.tail or { "", "## Read next", "", "- `dev help boards`" }) do
+        table.insert(lines, line)
+    end
+    return page(table.unpack(lines))
+end
+
 local function sorted(list)
     local copy = table.clone(list)
     table.sort(copy)
@@ -191,10 +228,7 @@ test("a see also entry may name a family member", function()
         ["a.luau"] = 'return require("@dev/command")({ summary = "A.", '
             .. 'see_also = { "fam one", "fam nope", "fam" }, run = function() return 0 end })\n',
         ["help/fam/README.md"] = "# fam: A family\n",
-        ["help/fam/one.md"] = table.concat(
-            { "# fam one: First guide", "<!-- kind: guide -->", "" },
-            "\n"
-        ),
+        ["help/fam/one.md"] = guide("fam one"),
     })
 
     -- Expect only the missing member to be reported, and the folder page to pass its own check
@@ -208,13 +242,7 @@ test("a folder page lists its members with their kind and keeps the kind line ou
     -- Make a folder page whose members declare each kind, none and an unknown one
     local root = project({
         ["help/fam/README.md"] = "# fam: A family\n",
-        ["help/fam/one.md"] = table.concat({
-            "# fam one: First guide",
-            "<!-- kind: guide -->",
-            "",
-            "Body.",
-            "",
-        }, "\n"),
+        ["help/fam/one.md"] = guide("fam one"),
         ["help/fam/two.md"] = table.concat(
             { "# fam two: A reference", "<!-- kind: reference -->", "" },
             "\n"
@@ -246,7 +274,7 @@ test("a folder page lists its members with their kind and keeps the kind line ou
             texts[file.member] = topics.text(file)
         end
     end
-    eq(texts.one, table.concat({ "# fam one: First guide", "", "Body.", "" }, "\n"))
+    eq(texts.one, (guide("fam one"):gsub("<!%-%- kind: guide %-%->\n", "")))
     eq(texts.bad, table.concat({ "# fam bad: Bad kind", "<!-- kind: essay -->", "" }, "\n"))
     eq(problems(root), { ".dev/help/fam/bad.md:2: " .. KIND_MESSAGE })
     fs.remove(root, { recursive = true })
@@ -425,7 +453,7 @@ test("a kind line that names neither kind is reported", function()
         ["help/a.md"] = page("# a: Unknown kind", "<!-- kind: essay -->"),
         ["help/d.md"] = page("# d: Text after the comment", "<!-- kind: guide --> tail"),
         ["help/e.md"] = page("# e: No kind word", "<!-- kind: -->"),
-        ["help/g.md"] = page("# g: A guide", "<!-- kind: guide -->"),
+        ["help/g.md"] = guide("g"),
         ["help/r.md"] = page("# r: A reference", "<!-- kind: reference -->"),
         ["help/b.md"] = page("# wrong: Another name"),
         ["help/c.md"] = page("# c:"),
@@ -507,6 +535,131 @@ test("a page with no kind line is held to the names and the links only", functio
         ".dev/help/Bad.md:1: " .. NAME_MESSAGE,
         ".dev/help/Bad.md:3: " .. gone,
     })
+    fs.remove(root, { recursive = true })
+end)
+
+test("the page check reports a guide over its line or word limit", function()
+    -- Make guides at and over each limit, the words padded from the base guide's own count
+    local base_words = count(guide("a"), "%S+") + 2
+    local root = project({
+        ["help/a.md"] = guide("a", { fenced = 76 }),
+        ["help/b.md"] = guide("b", { fenced = 77 }),
+        ["help/c.md"] = guide("c", { words = 600 - base_words }),
+        ["help/d.md"] = guide("d", { words = 601 - base_words }),
+    })
+
+    -- Expect only the guides over a limit, each naming the limit and the count
+    eq(sorted(problems(root)), {
+        ".dev/help/b.md:1: a guide holds at most 100 lines, this one holds 101",
+        ".dev/help/d.md:1: a guide holds at most 600 words, this one holds 601",
+    })
+    fs.remove(root, { recursive = true })
+end)
+
+test("the page check reports a guide with the wrong number of task sections", function()
+    -- Make guides with two, three, five and six task sections
+    local root = project({
+        ["help/a.md"] = guide("a", { tasks = 2 }),
+        ["help/b.md"] = guide("b", { tasks = 3 }),
+        ["help/c.md"] = guide("c", { tasks = 5 }),
+        ["help/d.md"] = guide("d", { tasks = 6 }),
+    })
+
+    -- Expect a problem for two and for six only
+    eq(sorted(problems(root)), {
+        ".dev/help/a.md:1: a guide holds 3 to 5 task sections, this one holds 2",
+        ".dev/help/d.md:1: a guide holds 3 to 5 task sections, this one holds 6",
+    })
+    fs.remove(root, { recursive = true })
+end)
+
+test("the page check reports a guide that does not end on read next", function()
+    -- Make guides that end on another section, on an empty Read next and on a Read next not last
+    local root = project({
+        ["help/a.md"] = guide("a", { tail = { "", "## Extra", "", "- x" } }),
+        ["help/b.md"] = guide("b", { tail = { "", "## Read next", "" } }),
+        ["help/c.md"] = guide("c", {
+            tail = { "", "## Read next", "", "- x", "", "## After", "", "- y" },
+        }),
+        ["help/d.md"] = guide("d", { tail = { "", "## Read next", "", "1. `dev help boards`" } }),
+        ["help/e.md"] = guide("e", { tail = { "- early", "", "## Read next", "" } }),
+        ["help/f.md"] = guide("f", { tail = { "", "## Read next", "", "```", "- x", "```" } }),
+        ["help/g.md"] = page("# g: A guide", "<!-- kind: guide -->", "```", "dev help", "```"),
+    })
+
+    -- Expect each report at the last section, and none for the numbered list
+    eq(sorted(problems(root)), {
+        '.dev/help/a.md:22: a guide must end on a "## Read next" section',
+        '.dev/help/b.md:22: the "## Read next" section holds no list entry',
+        '.dev/help/c.md:26: a guide must end on a "## Read next" section',
+        '.dev/help/e.md:23: the "## Read next" section holds no list entry',
+        '.dev/help/f.md:22: the "## Read next" section holds no list entry',
+        ".dev/help/g.md:1: a guide holds 3 to 5 task sections, this one holds 0",
+        '.dev/help/g.md:1: a guide must end on a "## Read next" section',
+    })
+    fs.remove(root, { recursive = true })
+end)
+
+test("the page check reports a guide with under a fifth of its lines in fences", function()
+    -- Make guides of 6 fenced lines with 40, 7 and 6 plain lines added to the 24 of the base
+    local function padded(plain_lines)
+        local tail = { "" }
+        for _ = 1, plain_lines do
+            table.insert(tail, "text")
+        end
+        for _, line in ipairs({ "## Read next", "", "- `dev help boards`" }) do
+            table.insert(tail, line)
+        end
+        return { tail = tail }
+    end
+    local root = project({
+        ["help/a.md"] = guide("a", padded(40)),
+        ["help/b.md"] = guide("b", padded(7)),
+        ["help/c.md"] = guide("c", padded(6)),
+    })
+
+    -- Expect the two under a fifth reported with their counts, and the one at a fifth left alone
+    local message = "a guide holds at least a fifth of its lines inside fences, this one holds "
+    eq(sorted(problems(root)), {
+        ".dev/help/a.md:1: " .. message .. "6 of 64",
+        ".dev/help/b.md:1: " .. message .. "6 of 31",
+    })
+    fs.remove(root, { recursive = true })
+end)
+
+test("a guide fence line that starts with dev must parse", function()
+    -- Make a guide whose fence holds a bad dev line and a line of another tool
+    local root = project({
+        ["help/a.md"] = guide("a", {
+            tail = {
+                "",
+                "```",
+                "dev nosuchcmd",
+                "git config user.name x",
+                "```",
+                "",
+                "## Read next",
+                "",
+                "- `dev help boards`",
+            },
+        }),
+    })
+
+    -- Expect only the dev line reported
+    eq(problems(root), { ".dev/help/a.md:23: no command nosuchcmd" })
+    fs.remove(root, { recursive = true })
+end)
+
+test("a reference page and a page with no kind are held to no guide limit", function()
+    -- Make a long reference page and a long page with no kind line
+    local long = string.rep("text\n", 2000)
+    local root = project({
+        ["help/r.md"] = "# r: A reference\n<!-- kind: reference -->\n" .. long,
+        ["help/n.md"] = "# n: No kind\n" .. long,
+    })
+
+    -- Expect no problem
+    eq(problems(root), {})
     fs.remove(root, { recursive = true })
 end)
 
