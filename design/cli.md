@@ -21,10 +21,12 @@ This folder is no help topic. The pages of `docs/` are what `dev help` shows.
    testing, linting and running the project. A command an agent runs most
    earns no place there by count alone.
 4. A setting resolves in this order, weakest first: the default built into
-   the binary, the machine's config (such as `/etc/tool/config.toml`), the
-   user's config, the project's config, an environment variable, a
-   command-line flag. A key that lets a level override the one below it is
-   kept, never removed.
+   the binary, the machine's config (under `$XDG_CONFIG_DIRS/dev`, with
+   `/etc/xdg/dev` as the fallback when `XDG_CONFIG_DIRS` is unset), the user's
+   config (under `$XDG_CONFIG_HOME/dev`), the project's config, an environment
+   variable, a command-line flag. The same machine and user folders hold every
+   other layer folder of dev, such as the doctor files under `doctor/`. A key
+   that lets a level override the one below it is kept, never removed.
 5. One flag name per concept across commands. `rev` means a revision.
    `--since` means from a time on.
 6. Breaking changes are free before a first release: no shims, no kept old
