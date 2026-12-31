@@ -430,6 +430,25 @@ test("testenv.command with clean_env drops every variable but PATH and env", fun
     ok(names_of(plain).TESTENV_OWN, plain)
 end)
 
+test(
+    "testenv.command with clean_env copes with a function-export name in the environment",
+    function()
+        -- Put a function-export name in dev's own environment and run clean
+        local root = make_project()
+        write_probe(root, VARS_PROBE)
+        os.setenv("BASH_FUNC_x%%", "() { :; }")
+        local passed, out, code, err = pcall(function()
+            return testenv.command(root, { "probe" }, { env = ENV, clean_env = true })
+        end)
+        os.setenv("BASH_FUNC_x%%", nil)
+        assert(passed, out)
+
+        -- Check the probe ran and did not see the name
+        eq(code, 0, err)
+        ok(not out:find("BASH_FUNC_x%%", 1, true), out)
+    end
+)
+
 test("testenv.command with unset removes the named variables", function()
     -- Set a variable in dev's own environment
     local root = make_project()

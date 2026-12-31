@@ -74,8 +74,11 @@ A table of the parsed global flags: `args`, `after`, `dashed`, `remote`,
   `out, code`. `capture_input(argv, input, opts)` and `capture_timed(argv,
   secs, opts)` add standard input and a time limit.
 - The `opts` table of `run`, `capture`, `capture_input`, `capture_timed`, `exec`
-  and `spawn` takes these fields: `env` (variables to set over dev's own),
-  `unset` (variable names to remove), `cwd` (the folder to run in), `stdin`
+  and `spawn` takes these fields: `env` (variables to set over dev's own,
+  each name a letter or underscore followed by letters, digits and
+  underscores), `unset` (variable names to remove, any name `setenv` takes,
+  so one with a `%` or a space works but an empty one or one with `=` or a
+  NUL byte raises), `cwd` (the folder to run in), `stdin`
   (`"null"` for /dev/null, `{ file = path }` to read that file, or `"pipe"`
   for `spawn`), `stdout` and `stderr` (`"null"`, `"inherit"` or a file path,
   and `"pipe"` on `stdout` for `spawn`). A `stdin` file that cannot be opened

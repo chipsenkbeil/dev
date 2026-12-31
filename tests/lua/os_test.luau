@@ -718,6 +718,45 @@ test("a bad env name reports the variable-name error from run, capture and exec"
     end, "variable name")
 end)
 
+test("unset takes a name that only os.setenv could put in the environment", function()
+    -- Put a function-export name in dev's environment
+    dev_os.setenv("BASH_FUNC_x%%", "() { :; }")
+    local probe = { "env" }
+    local passed, plain, unset = pcall(function()
+        return dev_os.capture(probe), dev_os.capture(probe, { unset = { "BASH_FUNC_x%%" } })
+    end)
+    dev_os.setenv("BASH_FUNC_x%%", nil)
+    assert(passed, plain)
+
+    -- Check the child sees it without the unset and not with it
+    ok(plain:find("BASH_FUNC_x%%=", 1, true), plain)
+    ok(not unset:find("BASH_FUNC_x%%", 1, true), unset)
+end)
+
+test("an unset name that is empty or holds = or NUL raises from run, capture and exec", function()
+    for _, call in ipairs({ dev_os.run, dev_os.capture, dev_os.exec }) do
+        for _, case in ipairs({ { "", '""' }, { "A=B", '"A=B"' }, { "A\0B", '"A\\0B"' } }) do
+            local passed, err = pcall(function()
+                call({ "true" }, { unset = { case[1] } })
+            end)
+            ok(not passed and tostring(err):find("variable name", 1, true), tostring(err))
+            ok(tostring(err):find(case[2], 1, true), tostring(err))
+        end
+    end
+end)
+
+test("an env name keeps the identifier rule while unset takes a looser one", function()
+    -- Refuse a dash and a space in env
+    for _, name in ipairs({ "A-B", "A B" }) do
+        raises(function()
+            dev_os.capture({ "true" }, { env = { [name] = "x" } })
+        end, "variable name")
+    end
+
+    -- Take the same names in unset
+    eq(dev_os.run({ "true" }, { unset = { "A-B", "A B" } }), 0)
+end)
+
 test("a relative stdout path resolves against the caller, not cwd", function()
     -- Make a directory with a subdirectory to use as the cwd
     local dir = support.tempdir()

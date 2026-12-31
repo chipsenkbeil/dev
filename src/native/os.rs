@@ -204,7 +204,7 @@ native_fn! {
     ///
     /// Raises when `name` is empty or holds `=` or a NUL byte, or `value` holds a NUL byte.
     pub fn setenv(_lua: &Lua, name: String, value: Option<String>) -> mlua::Result<()> {
-        if name.is_empty() || name.contains(['=', '\0']) {
+        if !settable_name(name.as_bytes()) {
             return Err(mlua::Error::runtime(format!(
                 "bad argument #1 to 'setenv' (invalid variable name {name:?})"
             )));
@@ -625,9 +625,14 @@ fn valid_name(name: &[u8]) -> bool {
         && bytes.all(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
 }
 
-/// Raises the error for an invalid variable name.
+/// Returns whether `name` is one that `os.setenv` takes, which `unset` also takes.
+fn settable_name(name: &[u8]) -> bool {
+    !name.is_empty() && !name.iter().any(|byte| matches!(byte, b'=' | 0))
+}
+
+/// Raises the error for an invalid variable name, quoting the name.
 fn bad_name(name: &str) -> mlua::Error {
-    mlua::Error::runtime(format!("env name {name} is not a valid variable name"))
+    mlua::Error::runtime(format!("env name {name:?} is not a valid variable name"))
 }
 
 /// Reads an environment table into name and value bytes.
@@ -722,8 +727,13 @@ fn spec_of(
         merged.remove(name);
     }
     unset.extend(own_unset);
-    for name in merged.keys().chain(&unset) {
+    for name in merged.keys() {
         if !valid_name(name) {
+            return Err(bad_name(&String::from_utf8_lossy(name)));
+        }
+    }
+    for name in &unset {
+        if !settable_name(name) {
             return Err(bad_name(&String::from_utf8_lossy(name)));
         }
     }
@@ -1651,6 +1661,15 @@ mod tests {
         assert!(!valid_name(b"1A"));
         assert!(!valid_name(b"A-B"));
         assert!(!valid_name(b""));
+    }
+
+    #[test]
+    fn settable_name_should_take_any_name_but_an_empty_one_or_one_with_equals_or_nul() {
+        assert!(settable_name(b"BASH_FUNC_x%%"));
+        assert!(settable_name(b"A B"));
+        assert!(!settable_name(b""));
+        assert!(!settable_name(b"A=B"));
+        assert!(!settable_name(b"A\0B"));
     }
 
     #[test]
