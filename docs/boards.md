@@ -6077,6 +6077,12 @@ The revision:
   lands on the shipped commit.
 - A workspace that holds changes after the rows is left in place, and `ship`
   names it in its output.
+- `ship` also removes the workspace when a row raises and when an interrupt
+  stops the rows. An interrupt that lands during the removal itself makes `ship`
+  finish it once more: it removes the folder when it is still there, and
+  drops the record of a workspace whose folder is already in the trash. It
+  then ends as interrupted. When that second try is refused or raises, `ship`
+  writes `The workspace NAME was left at PATH: REASON.` to standard error.
 - When the workspace cannot be made, `ship` runs nothing and moves no card.
 
 The trigger check:

@@ -868,6 +868,45 @@ local function forgotten(root: string, name: string): boolean
     return true
 end
 
+---Check whether jj or git still lists the workspace `name`, whatever became of its folder.
+---@param root the folder the vcs runs in
+---@param name the workspace's name
+---@return whether the vcs lists it
+function M.listed(root: string, name: string): boolean
+    local backend = vcs.backend(root)
+    if backend == vcs.JJ then
+        local argv = vcs.with(
+            vcs.base(root, vcs.JJ, { quiet = true }),
+            "workspace",
+            "list",
+            "-T",
+            'name ++ "\\n"'
+        )
+        local out, code = dev_os.capture(argv, { stderr = "null" })
+        return code == 0 and ("\n" .. out):find("\n" .. name .. "\n", 1, true) ~= nil
+    elseif backend == vcs.GIT then
+        local base = workspace_root()
+        local repo = repo_name(base, root)
+        local real_base = fs.realpath(base)
+        local out, code = dev_os.capture(
+            vcs.with(vcs.base(root, vcs.GIT), "worktree", "list", "--porcelain"),
+            { stderr = "null" }
+        )
+        if code ~= 0 then
+            return false
+        end
+        for _, record in ipairs(worktree_records(out)) do
+            if
+                record.path == fs.join(base, repo, name)
+                or (real_base ~= nil and record.path == fs.join(real_base, repo, name))
+            then
+                return true
+            end
+        end
+    end
+    return false
+end
+
 type Process = {
     ---the process id
     pid: number,

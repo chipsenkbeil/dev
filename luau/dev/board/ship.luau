@@ -571,6 +571,35 @@ local function trigger_refusal(backend: core.Backend, repo: string, commit: stri
     )
 end
 
+---Try once more to remove a ship workspace after an interrupt hit its removal.
+---
+---The folder is removed when it is still there. A folder already in the trash
+---leaves a record that jj or git still lists, which is dropped. A second
+---attempt that is refused or raises is named on standard error.
+---@param root the project's root
+---@param name the workspace's name
+---@param path the workspace's folder
+local function finish_removal(root: string, name: string, path: string)
+    local ws = require("@dev/cmd/ws")
+    local ok, result = pcall(function(): any
+        if ws.path(root, name) then
+            return ws.remove(root, name, {})
+        elseif ws.listed(root, name) then
+            return ws.remove(root, name, { missing = path })
+        end
+        return nil
+    end)
+    local reason: string? = nil
+    if not ok then
+        reason = tostring(result)
+    elseif result and not result.ok then
+        reason = ws.describe(result)
+    end
+    if reason then
+        command.note(`The workspace {name} was left at {path}: {reason}.`)
+    end
+end
+
 ---Ship the Release cards a tested revision holds.
 ---@param backend the board
 ---@param opts the revision and the release command
@@ -620,7 +649,13 @@ function M.ship(backend: core.Backend, opts: Opts, deps: Deps): guards.Result
         local failing = { files = row.failed or {}, cases = row.cases, rev = rev, commit = commit }
         return Ship.suspects(backend, failing)
     end, pipeline)
-    local removed = ws.remove(root, name, {})
+    local removal, removed = pcall(function(): any
+        return ws.remove(root, name, {})
+    end)
+    if not removal then
+        finish_removal(root, name, path)
+        error(if ran then removed else failed, 0)
+    end
     if not ran then
         error(failed, 0)
     end

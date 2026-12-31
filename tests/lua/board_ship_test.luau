@@ -9,6 +9,8 @@ local ship = require("@dev/board/ship")
 local trunk = require("@dev/board/trunk")
 local revert = require("@dev/board/revert")
 local cmd_board = require("@dev/cmd/board")
+local command = require("@dev/command")
+local ws = require("@dev/cmd/ws")
 local builtin_os: any = os
 local os = require("@dev/os")
 local localboard = require("@dev/board/localboard")
@@ -205,6 +207,46 @@ local function done_notes(comments)
     for _, comment in ipairs(comments) do
         if comment.kind == "done" then
             found[#found + 1] = comment.body
+        end
+    end
+    return found
+end
+
+---Ship in this process with `ws.remove` replaced by `remove(real, seen, root, name, opts)`.
+---@return whether the ship returned, what it raised or returned, the stderr lines and `seen`
+local function ship_removing(root, home, remove)
+    local backend = localboard.new({
+        name = BOARD,
+        path = support.board_file(home, BOARD),
+        private = true,
+    })
+    backend.root = root
+    backend.stages = board.stages(nil, {})
+    local seen: { calls: number, name: string?, path: string?, missing: string? } = { calls = 0 }
+    local lines: { string } = {}
+    local real, note = ws.remove, command.note
+    ws.remove = function(at: string, name: string, opts: any): any
+        seen.calls += 1
+        seen.name = name
+        seen.path = seen.path or ws.path(at, name)
+        return remove(real, seen, at, name, opts)
+    end
+    command.note = function(text: string)
+        lines[#lines + 1] = text
+    end
+    os.setenv("DEV_WS_ROOT", support.tempdir())
+    local passed, result = pcall(cmd_board.run, "ship", { "--", "true" }, backend)
+    os.setenv("DEV_WS_ROOT", nil)
+    ws.remove = real
+    command.note = note
+    return passed, result, lines, seen
+end
+
+local function left_lines(lines)
+    local found = {}
+    for _, line in ipairs(lines) do
+        if line:find("was left at", 1, true) then
+            found[#found + 1] = line
         end
     end
     return found
@@ -2094,6 +2136,167 @@ if os.which("jj") then
         eq((state(home, id)), support.COLUMN_NAME.RELEASE)
     end)
 
+    local function released_project()
+        local root, home = project(PASSING_RELEASE)
+        must(dev(root, home, { "board", "init" }))
+        tick(root, home, release_card(root, home, "First", { "It works" }))
+        return root, home
+    end
+
+    test("ship removes its workspace when an interrupt hits the removal before the move", function()
+        -- Start a project with a ticked card in Release
+        local root, home = released_project()
+
+        -- Interrupt the first removal before it does anything
+        local passed, err, lines, seen = ship_removing(
+            root,
+            home,
+            function(real: any, seen: any, at: string, name: string, opts: any)
+                if seen.calls == 1 then
+                    error("interrupted!", 0)
+                end
+                return real(at, name, opts)
+            end
+        )
+
+        -- Expect the interrupt to end the ship and the retry to leave no folder and no workspace
+        ok(not passed, "the interrupt was swallowed")
+        ok(tostring(err):find("interrupted!", 1, true), tostring(err))
+        eq(seen.calls, 2)
+        ok(not fs.exists(seen.path), "the workspace folder stayed")
+        ok(not jj(root, "workspace", "list"):find(seen.name .. ":", 1, true), "jj still lists it")
+        eq(#left_lines(lines), 0)
+    end)
+
+    test("ship forgets its workspace when an interrupt hits the removal after the move", function()
+        -- Start a project with a ticked card in Release
+        local root, home = released_project()
+
+        -- Move the folder away as the removal does, then interrupt before jj forgets it
+        local passed, err, lines, seen = ship_removing(
+            root,
+            home,
+            function(real: any, seen: any, at: string, name: string, opts: any)
+                if seen.calls == 1 then
+                    assert(fs.move(seen.path, seen.path .. ".moved"), "move failed")
+                    error("interrupted!", 0)
+                end
+                seen.missing = opts and opts.missing
+                return real(at, name, opts)
+            end
+        )
+
+        -- Expect the retry to name the folder as missing and jj to forget the workspace
+        ok(not passed, "the interrupt was swallowed")
+        ok(tostring(err):find("interrupted!", 1, true), tostring(err))
+        eq(seen.calls, 2)
+        eq(seen.missing, seen.path)
+        ok(not jj(root, "workspace", "list"):find(seen.name .. ":", 1, true), "jj still lists it")
+        eq(#left_lines(lines), 0)
+    end)
+
+    test(
+        "ship removes nothing twice when an interrupt hits the removal after the forget",
+        function()
+            -- Start a project with a ticked card in Release
+            local root, home = released_project()
+
+            -- Finish the removal, then interrupt before it returns
+            local passed, err, lines, seen = ship_removing(
+                root,
+                home,
+                function(real: any, _seen: any, at: string, name: string, opts: any)
+                    real(at, name, opts)
+                    error("interrupted!", 0)
+                end
+            )
+
+            -- Expect one removal call, the interrupt and a quiet standard error
+            ok(not passed, "the interrupt was swallowed")
+            ok(tostring(err):find("interrupted!", 1, true), tostring(err))
+            eq(seen.calls, 1)
+            ok(not fs.exists(seen.path), "the workspace folder stayed")
+            eq(#left_lines(lines), 0)
+        end
+    )
+
+    test("ship names the workspace on standard error when the second removal raises", function()
+        -- Start a project with a ticked card in Release
+        local root, home = released_project()
+
+        -- Interrupt the first removal and the second one too
+        local passed, err, lines, seen = ship_removing(
+            root,
+            home,
+            function(_real: any, _seen: any, _at: string, _name: string, _opts: any)
+                error("interrupted!", 0)
+            end
+        )
+
+        -- Expect the interrupt to reach the caller and the line to name the workspace and folder
+        ok(not passed, "the interrupt was swallowed")
+        ok(tostring(err):find("interrupted!", 1, true), tostring(err))
+        eq(seen.calls, 2)
+        eq(#left_lines(lines), 1)
+        local expected = `The workspace {seen.name} was left at {seen.path}: `
+        ok(lines[#lines]:sub(1, #expected) == expected, lines[#lines])
+        ok(lines[#lines]:find("interrupted!", 1, true), lines[#lines])
+    end)
+
+    test("ship names the workspace on standard error when the second removal is refused", function()
+        -- Start a project with a ticked card in Release
+        local root, home = released_project()
+
+        -- Interrupt the first removal and refuse the second one
+        local passed, err, lines, seen = ship_removing(
+            root,
+            home,
+            function(_real: any, seen: any, _at: string, _name: string, _opts: any)
+                if seen.calls == 1 then
+                    error("interrupted!", 0)
+                end
+                return {
+                    ok = false,
+                    reason = ws.Refusal.NOT_WORKSPACE,
+                    path = seen.path,
+                    purged = {},
+                }
+            end
+        )
+
+        -- Expect the interrupt to reach the caller and the line to name the refusal
+        ok(not passed, "the interrupt was swallowed")
+        ok(tostring(err):find("interrupted!", 1, true), tostring(err))
+        eq(seen.calls, 2)
+        eq(#left_lines(lines), 1)
+        local why = ws.describe({ reason = ws.Refusal.NOT_WORKSPACE, path = seen.path })
+        eq(lines[#lines], `The workspace {seen.name} was left at {seen.path}: {why}.`)
+    end)
+
+    test("ship removes its workspace once when the removal is refused", function()
+        -- Start a project with a ticked card in Release
+        local root, home = released_project()
+
+        -- Refuse the only removal
+        local passed, result, lines, seen = ship_removing(
+            root,
+            home,
+            function(_real: any, seen: any)
+                return {
+                    ok = false,
+                    reason = ws.Refusal.NOT_WORKSPACE,
+                    path = seen.path,
+                    purged = {},
+                }
+            end
+        )
+
+        -- Expect one call and no retry line on standard error
+        ok(passed, tostring(result))
+        eq(seen.calls, 1)
+        eq(#left_lines(lines), 0)
+    end)
+
     test("ship tags the rev when the checkout moves between rows", function()
         -- Write a row that moves the checkout onto a new commit and one that tags the rev
         local dir = support.tempdir()
@@ -2902,4 +3105,32 @@ test("ship in a git project runs the rows at the rev when HEAD is elsewhere", fu
     local where = ran:match("\n([^\n]+)\n$")
     ok(where ~= root and not fs.exists(where), ran)
     eq((state(home, id)), support.COLUMN_NAME.DONE)
+end)
+
+test("ship drops the worktree record when an interrupt hits the removal after the move", function()
+    -- Start a git project with a card landed on trunk
+    local root, home = git_project()
+    must(dev(root, home, { "board", "init" }))
+    git_release_card(root, home, "First", git_head(root))
+
+    -- Move the folder away as the removal does, then interrupt before git prunes the record
+    local passed, err, lines, seen = ship_removing(
+        root,
+        home,
+        function(real: any, seen: any, at: string, name: string, opts: any)
+            if seen.calls == 1 then
+                assert(fs.move(seen.path, seen.path .. ".moved"), "move failed")
+                error("interrupted!", 0)
+            end
+            return real(at, name, opts)
+        end
+    )
+
+    -- Expect the interrupt to end the ship and git to list no worktree for the folder
+    ok(not passed, "the interrupt was swallowed")
+    ok(tostring(err):find("interrupted!", 1, true), tostring(err))
+    eq(seen.calls, 2)
+    local listed = os.capture({ "git", "-C", root, "worktree", "list", "--porcelain" })
+    ok(not listed:find(seen.name, 1, true), listed)
+    eq(#left_lines(lines), 0)
 end)

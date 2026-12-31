@@ -957,10 +957,11 @@ workspace starts on that workspace's change, and `stack.write` records it.
 updates a stale workspace and reports conflicts, git rebases onto the other
 branch's new tip or returns the sentence that refuses the command.
 `ws.path(root, name)` finds the folder of a workspace,
-and `ws.work(path)` lists what it holds that has not landed: for jj the
-non-empty commits above trunk (the working copy included), for git the commits
-not on the local or remote trunk branch (a pushed card branch still counts)
-plus a line for uncommitted files. An
+`ws.listed(root, name)` says whether jj or git still lists a workspace whose
+folder is gone, and `ws.work(path)` lists what it holds that has not landed:
+for jj the non-empty commits above trunk (the working copy included), for git
+the commits not on the local or remote trunk branch (a pushed card branch still
+counts) plus a line for uncommitted files. An
 empty list is an empty workspace, and `dev board move` and `discard` use it.
 
 The lookup runs in order: the folder `ROOT/<repo>/NAME` for the checkout's own
