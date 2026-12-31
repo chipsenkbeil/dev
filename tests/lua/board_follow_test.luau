@@ -88,6 +88,79 @@ test("follow posts a status note naming the role, minutes and refusal", function
     })
 end)
 
+local RIVAL_CLOCKS = {
+    { name = "another role and a later start", role = support.ROLE.LEAD, later = true },
+    { name = "the same role and a later start", role = support.ROLE.IMPLEMENTER, later = true },
+    { name = "another role and the same start", role = support.ROLE.LEAD, later = false },
+}
+
+for _, rival in ipairs(RIVAL_CLOCKS) do
+    test(
+        `follow keeps a clock with {rival.name} that a start wrote while the refused stop logged`,
+        function()
+            -- Point the state at a fresh directory
+            local previous = os.getenv("XDG_STATE_HOME") or ""
+            os.setenv("XDG_STATE_HOME", support.tempdir())
+
+            -- Hold a card in progress with a 42 minute implementer clock
+            local card = colored("green")
+            card.outcomes = outcomes(2)
+            card.column = PROGRESS_NAME
+            local backend = fake({ card })
+            backend.stages = board.stages()
+            local restore, started = support.start_aged(card, support.ROLE.IMPLEMENTER, 42 * 60)
+            local aged = clock.now
+
+            -- Start the rival clock from inside the log, then refuse the entry with no final period
+            backend.time_refusal = "Limit reached (at most 500 time entries started per day)"
+            local fake_log = backend.log_time
+            local wrote: { code: number?, message: string? }
+            function backend:log_time(...)
+                local logged, refusal = fake_log(self, ...)
+                if not rival.later then
+                    clock.now = function()
+                        return support.CLOCK_START
+                    end
+                end
+                wrote = clock.start(card, rival.role)
+                clock.now = aged
+                return logged, refusal
+            end
+
+            -- Follow the card to Review
+            local reason, detail, lost =
+                clock.follow(backend, card, support.COLUMN_NAME.REVIEW, LEAD)
+            local left = clock.read(ID_C)
+            restore()
+            os.setenv("XDG_STATE_HOME", previous)
+
+            -- Expect the rival clock to keep its role and start and the loss reported in full
+            local refusal = backend.time_refusal
+                .. ". The clock could not be put back: Another clock was started for the card meanwhile."
+            eq(started.code, nil, started.message)
+            eq(wrote.code, nil, wrote.message)
+            eq(left, {
+                card = ID_C,
+                role = rival.role,
+                start = support.CLOCK_START + (if rival.later then 42 * 60 else 0),
+            })
+            eq(reason, clock.Reason.DROPPED)
+            eq(detail, refusal)
+            eq(lost, 42)
+            eq(#backend.calls, 2)
+            eq(backend.calls[2], {
+                "note",
+                card.id,
+                `The implementer clock dropped 42 minutes. The board refused the log: {refusal:sub(
+                    1,
+                    -2
+                )}.`,
+                { kind = board.NoteKind.STATUS },
+            })
+        end
+    )
+end
+
 test("follow words one dropped minute in the singular", function()
     -- Point the state at a fresh directory
     local previous = os.getenv("XDG_STATE_HOME") or ""

@@ -232,7 +232,10 @@ function M.stop(backend: core.Backend, card: core.Card, note: string?, at: numbe
             local cause = if reason == fs.Reason.EXISTS
                 then "Another clock was started for the card meanwhile."
                 else why or ""
-            return refuse(guards.failure(refusal .. " The clock could not be put back: " .. cause))
+            return refuse(
+                guards.failure(`{text.sentence(refusal)} The clock could not be put back: {cause}`),
+                minutes > 0
+            )
         end
         return refuse(guards.failure(refusal), minutes > 0)
     end
@@ -351,7 +354,14 @@ function M.follow(
         local stopped = M.stop(backend, card)
         if stopped.code then
             local lost = M.minutes(M.now() - running.start)
-            fs.remove(M.path(card.id))
+            local now_running = M.read(card.id)
+            if
+                now_running
+                and now_running.role == running.role
+                and now_running.start == running.start
+            then
+                fs.remove(M.path(card.id))
+            end
             reason, detail = M.Reason.DROPPED, stopped.message
             if stopped.refused and lost > 0 then
                 refused_minutes = lost
