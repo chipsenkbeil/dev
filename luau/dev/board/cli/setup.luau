@@ -331,7 +331,54 @@ local function facts_of(
     stalled: { [string]: boolean },
     whole: boolean
 ): lint.Facts
+    local held: core.Family?
+    local function family(): (core.Family?, string?)
+        if not held then
+            local read, why = backend:family(card.id)
+            if not read then
+                return nil, `Could not read the family of {card.id}. {why}`
+            end
+            held = read
+        end
+        return held, nil
+    end
     return {
+        siblings = function()
+            local own, why = family()
+            if not own then
+                return nil, why
+            end
+            local parent = own.parent
+            if not parent then
+                return {}, nil
+            end
+            local list, links_why = backend:links(card.id)
+            if not list then
+                return nil, `Could not read the links of {card.id}. {links_why}`
+            end
+            local found: { lint.Sibling } = {}
+            for _, link in ipairs(list) do
+                if link.kind ~= core.LinkKind.BLOCKED_BY or link.board then
+                    continue
+                end
+                local other = known[link.id]
+                if other == nil and not whole then
+                    local read = backend:card(link.id)
+                    if read and read.column ~= common.UNKNOWN_COLUMN then
+                        other = read
+                        known[link.id] = read
+                    end
+                end
+                if other == nil or other.done then
+                    continue
+                end
+                local kin = backend:family(link.id)
+                if kin and kin.parent and kin.parent.id == parent.id then
+                    found[#found + 1] = { id = other.id, files = other.files or {} }
+                end
+            end
+            return found, nil
+        end,
         blockers = function()
             local list, why = backend:links(card.id)
             if not list then
@@ -378,12 +425,12 @@ local function facts_of(
             return list, nil
         end,
         children = function()
-            local family, why = backend:family(card.id)
-            if not family then
-                return nil, `Could not read the family of {card.id}. {why}`
+            local read, why = family()
+            if not read then
+                return nil, why
             end
-            local counts = family.children or { done = 0, total = 0 }
-            return { done = counts.done, total = counts.total, epic = family.epic }, nil
+            local counts = read.children or { done = 0, total = 0 }
+            return { done = counts.done, total = counts.total, epic = read.epic }, nil
         end,
     }
 end

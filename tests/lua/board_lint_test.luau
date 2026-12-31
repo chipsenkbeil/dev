@@ -119,7 +119,11 @@ local function backend(cards, held)
     function fake:family(id)
         calls[#calls + 1] = "family"
         local total = held.children and held.children[id]
-        return { children = total and { done = 0, total = total } or nil }
+        local parent = held.parents and held.parents[id]
+        return {
+            parent = parent and { id = parent, name = "Epic" } or nil,
+            children = total and { done = 0, total = total } or nil,
+        }
     end
 
     -- Hand back the fake
@@ -1804,6 +1808,206 @@ test("lint marks a Waiting finding on a needs:human card as a warning only", fun
     local result = cmd_board.run("lint", args, waiting_board(cards, {}))
     eq(result.code, nil)
     eq(findings(result.output), { "00000001 Waiting in Waiting with no blocked_by link (warning)" })
+end)
+
+local function siblings_held(cards, links, parent)
+    local held = { links = {}, parents = {} }
+    for _, member in ipairs(cards) do
+        held.parents[member.id] = parent
+    end
+    for _, pair in ipairs(links) do
+        held.links[pair[1].id] = blocked_by(pair[2])
+    end
+    return held
+end
+
+test("lint flags a sibling link with no shared path", function()
+    -- Build two children of one epic with different source files, the first blocked by the second
+    local cards = {
+        card(1, NAME.READY, { files = { "luau/dev/a.luau", "tests/lua/a_test.luau" } }),
+        card(2, NAME.READY, { files = { "luau/dev/b.luau" } }),
+    }
+    local held = siblings_held(cards, { { cards[1], cards[2] } }, "epic")
+
+    -- Expect one warning on the blocked card that names the sibling
+    local result = cmd_board.run("lint", {}, backend(cards, held))
+    eq(rule_names(result.output), { R.SIBLING_LINK })
+    eq(findings(result.output), {
+        "00000001 Ready blocked_by 00000002 shares no source or test path (warning)",
+    })
+end)
+
+test("lint ignores generated and doc paths and takes a folder as its files", function()
+    -- Build pairs that share only an uncounted path, a path, and a folder with a file inside it
+    local shared = { "luau/dev/a.luau", "docs/boards.md", "generated/p.md" }
+    local cards = {
+        card(1, NAME.READY, { files = { "docs/boards.md", "generated/p.md", "README.md" } }),
+        card(2, NAME.READY, { files = { "docs/boards.md", "generated/p.md", "README.md" } }),
+        card(3, NAME.READY, { files = { "tests/dev/fixtures/help-snapshots/x.txt", "luau/x" } }),
+        card(4, NAME.READY, { files = { "tests/dev/fixtures/help-snapshots/x.txt", "luau/y" } }),
+        card(5, NAME.READY, { files = shared }),
+        card(6, NAME.READY, { files = { "luau/dev/a.luau" } }),
+        card(7, NAME.READY, { files = { "luau/dev/" } }),
+        card(8, NAME.READY, { files = { "luau/dev/board/lint.luau" } }),
+        card(9, NAME.READY, { files = { "CLAUDE.md", "AGENTS.md" } }),
+        card(10, NAME.READY, { files = { "docs/snapshots/x.md" } }),
+    }
+    local links = {
+        { cards[1], cards[2] },
+        { cards[3], cards[4] },
+        { cards[5], cards[6] },
+        { cards[7], cards[8] },
+        { cards[9], cards[10] },
+    }
+
+    -- Expect a warning for each pair that shares nothing countable and none for the other two
+    local result = cmd_board.run("lint", {}, backend(cards, siblings_held(cards, links, "epic")))
+    eq(findings(result.output), {
+        "00000001 Ready blocked_by 00000002 shares no source or test path (warning)",
+        "00000003 Ready blocked_by 00000004 shares no source or test path (warning)",
+        "00000009 Ready blocked_by 00000010 shares no source or test path (warning)",
+    })
+end)
+
+test("lint flags sibling links whose only shared paths are generated files", function()
+    -- Build siblings that overlap only on a generated page and a help snapshot
+    local cards = {
+        card(1, NAME.READY, {
+            files = {
+                "luau/dev/a.luau",
+                "generated/commands/board.md",
+                "tests/dev/fixtures/help-snapshots/board.txt",
+            },
+        }),
+        card(2, NAME.READY, {
+            files = {
+                "luau/dev/b.luau",
+                "generated/commands/board.md",
+                "tests/dev/fixtures/help-snapshots/board.txt",
+            },
+        }),
+    }
+    local held = siblings_held(cards, { { cards[1], cards[2] } }, "epic")
+
+    -- Expect the link flagged, since generated output is no reason to serialize
+    local result = cmd_board.run("lint", {}, backend(cards, held))
+    eq(findings(result.output), {
+        "00000001 Ready blocked_by 00000002 shares no source or test path (warning)",
+    })
+end)
+
+test("lint warns on a sibling link and skips the links it does not judge", function()
+    -- Build a flagged link, then links with an empty field, a Done sibling, a cousin and a board
+    local cards = {
+        card(1, NAME.READY, { files = { "a" } }),
+        card(2, NAME.READY, { files = { "b" } }),
+        card(3, NAME.READY, { files = {} }),
+        card(4, NAME.READY, { files = { "c" } }),
+        card(5, NAME.DONE, { files = { "d" } }),
+        card(6, NAME.READY, { files = { "e" } }),
+        card(7, NAME.READY, { files = { "f" } }),
+        card(8, NAME.READY, { files = { "g" } }),
+        card(9, NAME.READY, { files = { "h" } }),
+    }
+    local held = siblings_held(cards, {
+        { cards[1], cards[2] },
+        { cards[3], cards[4] },
+        { cards[9], cards[3] },
+        { cards[4], cards[5] },
+        { cards[6], cards[7] },
+    }, "epic")
+    held.parents[cards[7].id] = "other-epic"
+    held.links[cards[8].id] = { { kind = BLOCKED_BY, id = "x", board = "pomb" } }
+
+    -- Expect the one warning, the exit left clean, and no other rule broken
+    local result = cmd_board.run("lint", {}, backend(cards, held))
+    eq(result.code, nil)
+    eq(findings(result.output), {
+        "00000001 Ready blocked_by 00000002 shares no source or test path (warning)",
+    })
+end)
+
+test("lint takes the sibling-link rule as a warning and through the --rule filter", function()
+    -- Build one flagged link
+    local cards = {
+        card(1, NAME.READY, { files = { "a" } }),
+        card(2, NAME.READY, { files = { "b" } }),
+    }
+    local held = siblings_held(cards, { { cards[1], cards[2] } }, "epic")
+
+    -- Expect the rule among the warnings and the filter to keep its finding
+    ok(lint.WARNING[R.SIBLING_LINK])
+    local named = cmd_board.run("lint", { "--rule", R.SIBLING_LINK }, backend(cards, held))
+    eq(rule_names(named.output), { R.SIBLING_LINK })
+    eq(named.code, nil)
+end)
+
+test("lint drops a nested README and a snapshot folder but counts a lookalike folder", function()
+    -- Build pairs that share one path each
+    local pairs_of = {
+        { "luau/README.md", "luau/README.md" },
+        { "src/snapshots/x.txt", "src/snapshots/x.txt" },
+        { "docs-extra/x", "docs-extra/x" },
+        { "generated2/x", "generated2/x" },
+    }
+    local cards = {}
+    local links = {}
+    for i, files in ipairs(pairs_of) do
+        local first = card(2 * i - 1, NAME.READY, { files = { files[1] } })
+        local second = card(2 * i, NAME.READY, { files = { files[2] } })
+        cards[#cards + 1] = first
+        cards[#cards + 1] = second
+        links[#links + 1] = { first, second }
+    end
+
+    -- Expect a warning for the README and snapshot pairs and none for the lookalike folders
+    local result = cmd_board.run("lint", {}, backend(cards, siblings_held(cards, links, "epic")))
+    eq(findings(result.output), {
+        "00000001 Ready blocked_by 00000002 shares no source or test path (warning)",
+        "00000003 Ready blocked_by 00000004 shares no source or test path (warning)",
+    })
+end)
+
+test("lint leaves a parentless card, an Icebox card and a related link alone", function()
+    -- Build a link with no epic, an Icebox card, and a related link between siblings
+    local cards = {
+        card(1, NAME.READY, { files = { "a" } }),
+        card(2, NAME.READY, { files = { "b" } }),
+        card(3, NAME.ICEBOX, { files = { "c" }, description = false, color = false }),
+        card(4, NAME.READY, { files = { "d" } }),
+        card(5, NAME.READY, { files = { "e" } }),
+    }
+    local held = siblings_held(cards, { { cards[3], cards[4] } }, "epic")
+    held.parents[cards[1].id] = nil
+    held.links[cards[1].id] = blocked_by(cards[2])
+    held.links[cards[5].id] = { { kind = core.LinkKind.RELATED, id = cards[4].id } }
+
+    -- Expect no finding
+    eq(cmd_board.run("lint", {}, backend(cards, held)).output, "No findings.")
+end)
+
+test("lint reads the sibling of one named card and fails when its links cannot be read", function()
+    -- Build a flagged link and lint the first card alone
+    local cards = {
+        card(1, NAME.READY, { files = { "a" } }),
+        card(2, NAME.READY, { files = { "b" } }),
+    }
+    local held = siblings_held(cards, { { cards[1], cards[2] } }, "epic")
+
+    -- Expect the sibling to be read by id and flagged
+    local result = cmd_board.run("lint", { "00000001" }, backend(cards, held))
+    eq(findings(result.output), {
+        "00000001 Ready blocked_by 00000002 shares no source or test path (warning)",
+    })
+
+    -- Make the links read fail and expect a failure naming the card
+    local fake = backend(cards, held)
+    function fake:links()
+        return nil, "Pomb is down."
+    end
+    result = cmd_board.run("lint", {}, fake)
+    eq(result.code, 1)
+    ok(result.message:find("Could not read the links of 00000001-", 1, true), result.message)
 end)
 
 test("lint reports a Ready card whose action only a human can take", function()

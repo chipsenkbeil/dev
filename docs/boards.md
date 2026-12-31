@@ -2031,20 +2031,22 @@ The rule names are `size`, `plan`, `outcomes-unreadable`, `checks-row`,
 `human-no-question`, `blocked-no-reason`, `no-claimant`, `children-open`,
 `outcomes-unticked`, `built-and-reviewed`, `built-and-verified`,
 `blocked-unclassified`, `owner-question-unlabelled`, `ready-link-blocked`,
-`waiting-promotable`, `waiting-misplaced`, `human-action-ready` and
-`judged-outcomes`. The `plan` rule covers the v4 sections, their shapes and the
-outcome count, and the others each name one finding in the list below.
+`waiting-promotable`, `waiting-misplaced`, `human-action-ready`,
+`judged-outcomes` and `sibling-link`. The `plan` rule covers the v4 sections,
+their shapes and the outcome count, and the others each name one finding in the
+list below.
 
 An owner question is an open question, as `board.open_question` finds it,
 whose structured question has no addressee, the shape `dev board ask` posts
 without `--to`. A blocked note, a question to a role or member, a plain
 `question` note and a comment ending in `?` are not one.
 
-A finding of `ready-link-blocked`, `waiting-promotable` or `waiting-misplaced`
-is a warning. It ends in `(warning)` and never changes the exit code. The three
-find the Waiting column by its `waiting` stage, never by name, so they stay
-silent on a board with no such column and on a local board. A `blocked_by` link
-to another board is unreadable and keeps all five new rules silent.
+A finding of `ready-link-blocked`, `waiting-promotable`, `waiting-misplaced` or
+`sibling-link` is a warning. It ends in `(warning)` and never changes the exit
+code. The first three find the Waiting column by its `waiting` stage, never by
+name, so they stay silent on a board with no such column and on a local board.
+A `blocked_by` link to another board is unreadable and keeps all five new rules
+silent.
 
 A finding only the owner can fix ends in `(owner)`. That is any finding on a
 `needs:human` card, except a missing size and a `needs:human` label outside
@@ -2096,6 +2098,14 @@ The rules:
   verifier: `built and verified by the same name: NAME`. The verifiers are the
   names in the card's dev-tick records, which a tick writes (see the dev-tick
   record under `outcome`).
+- An open card outside Icebox that is `blocked_by` an open sibling, a card
+  under the same epic, shares a source or test path with it (`sibling-link`):
+  `blocked_by SIBLING shares no source or test path`. A path counts when it is
+  equal to one of the sibling's or a parent folder of it. A path under
+  `generated/`, `tests/dev/fixtures` or `docs/`, in a snapshot folder, or named
+  `README.md`, `CLAUDE.md` or `AGENTS.md` never counts. Lint skips a link when
+  either card has an empty files field, when the sibling is Done, and when the
+  link points to another board.
 
 A card whose outcomes Pomb sent in a shape dev cannot read is reported as
 `outcomes unreadable`, never as having no outcomes.

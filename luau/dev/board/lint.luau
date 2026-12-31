@@ -37,6 +37,7 @@ M.RULE = {
     WAITING_MISPLACED = "waiting-misplaced",
     HUMAN_ACTION_READY = "human-action-ready",
     JUDGED_OUTCOMES = "judged-outcomes",
+    SIBLING_LINK = "sibling-link",
 }
 
 ---The rules whose findings print as warnings and leave the exit code alone.
@@ -44,6 +45,7 @@ M.WARNING = {
     [M.RULE.READY_LINK_BLOCKED] = true,
     [M.RULE.WAITING_PROMOTABLE] = true,
     [M.RULE.WAITING_MISPLACED] = true,
+    [M.RULE.SIBLING_LINK] = true,
 }
 
 ---List every rule name, sorted.
@@ -81,6 +83,15 @@ export type Facts = {
     children: () -> (Kids?, string?),
     ---the state of the cards the card is blocked by, read only when a rule needs it
     blockers: () -> (Blockers?, string?),
+    ---the open siblings the card is `blocked_by`, read only when a rule needs them
+    siblings: () -> ({ Sibling }?, string?),
+}
+
+export type Sibling = {
+    ---the sibling's full id
+    id: string,
+    ---the paths of the sibling's files field
+    files: { string },
 }
 
 export type Blockers = {
@@ -237,6 +248,47 @@ local function verified_overlap(comments: { core.Comment }): string?
         return "built and verified by the same name: " .. table.concat(names, ", ")
     end
     return nil
+end
+
+---The folders whose files never count as shared between two cards.
+local UNCOUNTED_FOLDERS = { "generated", "tests/dev/fixtures", "docs" }
+
+---The pattern of a folder name, anywhere in a path, that holds snapshots and never counts.
+local UNCOUNTED_SNAPSHOT = "snapshots?$"
+
+---The files that never count as shared between two cards, wherever they sit.
+local UNCOUNTED_FILES = { ["README.md"] = true, ["CLAUDE.md"] = true, ["AGENTS.md"] = true }
+
+---Tell whether a path of a files field counts as a shared source or test path.
+---@param path a path of a files field
+local function counts(path: string): boolean
+    local trimmed = path:gsub("/+$", "")
+    if UNCOUNTED_FILES[trimmed:match("[^/]+$") or ""] then
+        return false
+    end
+    for _, folder in ipairs(UNCOUNTED_FOLDERS) do
+        if trimmed == folder or trimmed:sub(1, #folder + 1) == folder .. "/" then
+            return false
+        end
+    end
+    for segment in trimmed:gmatch("[^/]+") do
+        if segment:match(UNCOUNTED_SNAPSHOT) then
+            return false
+        end
+    end
+    return true
+end
+
+---Keep the paths of a files field that count as shared source or test paths.
+---@param paths a files field
+local function counted(paths: { string }): { string }
+    local kept: { string } = {}
+    for _, path in ipairs(paths) do
+        if counts(path) then
+            kept[#kept + 1] = path
+        end
+    end
+    return kept
 end
 
 ---Tell whether a card carries any `needs:` label.
@@ -400,6 +452,23 @@ function M.card(card: core.Card, opts: Opts): ({ Finding }?, string?, { [number]
         local words = word_count(card.description)
         if words > M.MAX_WORDS then
             add(RULE.WORDS, "over " .. M.MAX_WORDS .. " words (" .. words .. ")")
+        end
+        local files = card.files or {}
+        if #files > 0 then
+            local siblings, why = facts.siblings()
+            if not siblings then
+                return nil, why, nil
+            end
+            local mine = counted(files)
+            for _, sibling in ipairs(siblings) do
+                if
+                    #sibling.files > 0
+                    and #core.file_overlaps(mine, counted(sibling.files)) == 0
+                then
+                    local name = sibling.id:sub(1, core.MIN_PREFIX)
+                    add(RULE.SIBLING_LINK, `blocked_by {name} shares no source or test path`)
+                end
+            end
         end
     end
     if human and column ~= stages.blocked and column ~= stages.icebox then
