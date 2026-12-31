@@ -653,9 +653,11 @@ end
 
 ---Run one board subcommand for the command line: open the board, run it and print the result.
 ---@param sub the subcommand, `ls` or `token mint`
----@param ctx the command context, whose `argv` holds the words after the subcommand
+---@param spec_ctx the command context, whose `argv` holds the words after the subcommand
 ---@return code the exit code
-function M.invoke(sub: string, ctx: command.Ctx): number
+function M.invoke(sub: string, spec_ctx: command.Ctx): number
+    local ctx = table.clone(spec_ctx)
+    ctx.usage = nil
     local argv = ctx.argv
     if sub == "ship" and ctx.dashed and #(ctx.passthrough or {}) == 0 then
         return command.usage_error(ctx, "Needs a command after --.")

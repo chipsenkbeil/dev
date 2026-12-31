@@ -3,6 +3,7 @@
 local testing = require("@dev/testing")
 local test, eq, ok, raises = testing.test, testing.eq, testing.ok, testing.raises
 local board = require("@dev/cmd/board")
+local check = require("@dev/board/check")
 local os = require("@dev/os")
 local fs = require("@dev/fs")
 local support = require("./support")
@@ -35,6 +36,111 @@ test("flow exits 1 on a local board", function()
     out, code = dev(root, home, { "board", "flow" })
     eq(code, 1, out)
     ok(out:find("keeps no history", 1, true), out)
+end)
+
+local function add_card(root, home)
+    local out, code = dev(root, home, {
+        "board",
+        "add",
+        "Fresh",
+        "--problem",
+        "x",
+        "--change",
+        "x",
+        "--out-of-scope",
+        "y",
+        "--size",
+        "1",
+        "--done-when",
+        "a",
+    })
+    eq(code, 0, out)
+    return assert(out:match("added (%x+)"), out)
+end
+
+test(
+    "a checks row refusal prints its reason alone and a spec refusal keeps the usage line",
+    function()
+        -- Set up a local board with one card
+        local root, home = board_sandbox_support.local_sandbox()
+        local id = add_card(root, home)
+        local row = 'echo "x"'
+
+        -- Refuse a row that only a shell reads and see the reason as the only line
+        local out, code, errors = dev(root, home, { "board", "checks", id, row }, { split = true })
+        eq(code, 2, out)
+        eq(errors, "dev board checks: " .. assert(check.refusal(row)) .. "\n")
+
+        -- Pass a flag the spec does not know and see the reason and then the usage line
+        out, code, errors = dev(root, home, { "board", "checks", id, "--bogus" }, { split = true })
+        eq(code, 2, out)
+        eq(
+            errors,
+            "dev board checks: Unknown flag --bogus.\nusage: dev board checks [card] [rows...]\n"
+        )
+    end
+)
+
+test("add and note refusals print their reason alone", function()
+    -- Set up a local board with one card
+    local root, home = board_sandbox_support.local_sandbox()
+    local id = add_card(root, home)
+    local row = 'echo "x"'
+
+    -- Refuse a checks row that only a shell reads
+    local out, code, errors = dev(root, home, {
+        "board",
+        "add",
+        "Other",
+        "--problem",
+        "x",
+        "--change",
+        "x",
+        "--out-of-scope",
+        "y",
+        "--size",
+        "1",
+        "--done-when",
+        "a",
+        "--checks",
+        row,
+    }, { split = true })
+    eq(code, 2, out)
+    eq(errors, "dev board add: " .. assert(check.refusal(row)) .. "\n")
+
+    -- Refuse a note that is mostly ids
+    out, code, errors = dev(root, home, {
+        "board",
+        "note",
+        id,
+        "see",
+        "a/b.lua",
+        "2af0e003",
+        "0ef0e008",
+        "and",
+        "c/d.md",
+    }, { split = true })
+    eq(code, 2, out)
+    eq(
+        errors,
+        "dev board note: That note is mostly ids, hashes and paths. "
+            .. "Write two or three sentences for a person.\n"
+    )
+end)
+
+test("a refusal raised by invoke or an own handler prints its reason alone", function()
+    -- Set up a local board
+    local root, home = board_sandbox_support.local_sandbox()
+
+    -- Ship with a dash and no command
+    local out, code, errors = dev(root, home, { "board", "ship", "--" }, { split = true })
+    eq(code, 2, out)
+    eq(errors, "dev board ship: Needs a command after --.\n")
+
+    -- Mint a token with no role
+    out, code, errors = dev(root, home, { "board", "token", "mint" }, { split = true })
+    eq(code, 2, out)
+    eq(errors, "dev board token mint: needs --role ROLE and --as NAME\n")
 end)
 
 test("a 403 on a comment says it is not yours and exits 1", function()

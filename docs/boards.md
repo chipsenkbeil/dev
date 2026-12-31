@@ -60,6 +60,13 @@ with exit 2 and no note posted. Quote text that holds a flag-shaped word, or put
 it after a literal `--`. Give `--reason` one quoted argument, as in
 `outcome --rename 1 "New" --reason "why"`.
 
+A board refusal that dev raises after it has read the words prints its reason
+alone on standard error, after the words `dev board` and the subcommand, and
+exits 2. A caller that reads only the last line sees the reason, and the usage
+line adds nothing to a reason that names the words. A spec refusal, an unknown
+flag, a flag with no value or a single flag given twice, keeps the reason and
+then the usage line.
+
 `dev board outcome` takes the outcome text, and the text after `--rename`, as
 one quoted argument. It refuses a second text argument and says to run
 `outcome` once per outcome.
