@@ -88,18 +88,11 @@ end
 
 ---Hold until GitHub holds the tag, which Gerrit replicates a few minutes after the push.
 local function await_tag(tag, dir)
-    local seconds = tonumber(os.getenv("DEV_RELEASE_TAG_SECONDS")) or tagwait.SECONDS
-    local found, problem = tagwait.wait(function()
+    local sentence = tagwait.await(tag, dir, function()
         return look(tag)
-    end, { seconds = seconds })
-    if problem then
-        command.die("The gh client could not look for the tag " .. tag .. ": " .. problem)
-    end
-    if not found then
-        command.die(
-            `The tag {tag} did not reach GitHub in {seconds} seconds, so rerun `
-                .. `\`dev release publish {tag} --dir {dir}\` once it has.`
-        )
+    end)
+    if sentence then
+        command.die(sentence)
     end
 end
 
@@ -189,8 +182,7 @@ return command({
         "creates a tag.",
         "- Before it creates a release, it waits up to 300 seconds for GitHub to ",
         "hold the tag, which Gerrit replicates a few minutes after a push, and ",
-        "looks every few seconds. `DEV_RELEASE_TAG_SECONDS` changes the bound. ",
-        "An upload to a release that exists skips the wait.",
+        "looks every few seconds. An upload to a release that exists skips the wait.",
         "- It needs `gh`, logged in or with `GH_TOKEN` set. `GITHUB_REPOSITORY` ",
         "names the repository, else chipsenkbeil/dev.",
         "",

@@ -42,4 +42,27 @@ function M.wait(probe, opts)
     end
 end
 
+---Wait for the tag and word the reason to stop when it never comes.
+---@param tag the tag to look for
+---@param dir the artifacts folder the rerun line names
+---@param probe looks once, as for `wait`
+---@param opts the same options as `wait`
+---@return the sentence to die with, nil once the tag is found
+function M.await(tag, dir, probe, opts)
+    local seconds = opts and opts.seconds or M.SECONDS
+    local found, problem = M.wait(probe, {
+        seconds = seconds,
+        nap = opts and opts.nap,
+        clock = opts and opts.clock,
+    })
+    if problem then
+        return `The gh client could not look for the tag {tag}: {problem}`
+    end
+    if not found then
+        return `The tag {tag} did not reach GitHub in {seconds} seconds, so rerun `
+            .. `\`dev release publish {tag} --dir {dir}\` once it has.`
+    end
+    return nil
+end
+
 return M

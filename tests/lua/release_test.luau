@@ -263,11 +263,7 @@ test("publish waits for the tag before it creates the release", function()
     local root = project()
     local dir = artifacts(root)
     assert(fs.write(root .. "/lacks", "1"))
-    local out, code = release(
-        root,
-        { "publish", TAG, "--dir", dir },
-        { DEV_RELEASE_TAG_SECONDS = "1" }
-    )
+    local out, code = release(root, { "publish", TAG, "--dir", dir })
     eq(code, 0, out)
 
     -- Expect two looks, both before the create
@@ -277,26 +273,6 @@ test("publish waits for the tag before it creates the release", function()
     eq(calls[2], ref)
     eq(calls[3], ref)
     ok(calls[4]:find(`release create {TAG} `, 1, true) == 1, calls[4])
-end)
-
-test("publish gives up when the tag never reaches GitHub", function()
-    -- Publish against a GitHub that never holds the tag
-    local root = project()
-    local dir = artifacts(root)
-    assert(fs.write(root .. "/lacks", "999"))
-    local out, code = release(
-        root,
-        { "publish", TAG, "--dir", dir },
-        { DEV_RELEASE_TAG_SECONDS = "1" }
-    )
-
-    -- Expect the tag, the seconds and the rerun line, and no release
-    eq(code, 1, out)
-    ok(out:find(`The tag {TAG} did not reach GitHub in 1 seconds`, 1, true), out)
-    ok(out:find(`\`dev release publish {TAG} --dir {dir}\``, 1, true), out)
-    for _, call in ipairs(testenv.calls(root, "gh")) do
-        ok(not call:find("release create", 1, true), call)
-    end
 end)
 
 test("publish stops at once on a gh error that is not Not Found", function()
@@ -370,6 +346,63 @@ test("the tag wait runs out at its bound without sleeping through it", function(
     eq(problem, nil)
     eq(naps, { 5, 5, 2 })
     eq(now, 12)
+end)
+
+test("the tag wait words the give-up sentence after 300 seconds", function()
+    -- Miss every look on a clock that only the naps advance
+    local now = 0
+    local sentence = tagwait.await(TAG, "artifacts", function()
+        return tagwait.Look.MISSING
+    end, {
+        nap = function(seconds: number)
+            now += seconds
+        end,
+        clock = function()
+            return now
+        end,
+    })
+
+    -- Expect the tag, the 300 seconds and the rerun line
+    eq(now, 300)
+    ok(sentence:find(`The tag {TAG} did not reach GitHub in 300 seconds`, 1, true), sentence)
+    ok(sentence:find(`\`dev release publish {TAG} --dir artifacts\``, 1, true), sentence)
+end)
+
+test("the tag wait names the bound it was given in the give-up sentence", function()
+    -- Miss every look against a bound of 12 seconds
+    local now = 0
+    local sentence = tagwait.await(TAG, "artifacts", function()
+        return tagwait.Look.MISSING
+    end, {
+        seconds = 12,
+        nap = function(seconds: number)
+            now += seconds
+        end,
+        clock = function()
+            return now
+        end,
+    })
+
+    -- Expect the sentence to say 12 seconds
+    ok(sentence:find(`The tag {TAG} did not reach GitHub in 12 seconds`, 1, true), sentence)
+end)
+
+test("the tag wait words gh's text when a look fails", function()
+    -- Fail the first look with gh's text
+    local sentence = tagwait.await(TAG, "artifacts", function()
+        return nil, "HTTP 401"
+    end)
+
+    -- Expect the tag and gh's text
+    eq(sentence, `The gh client could not look for the tag {TAG}: HTTP 401`)
+end)
+
+test("the tag wait returns no sentence once the tag is found", function()
+    -- Find the tag on the first look
+    local sentence = tagwait.await(TAG, "artifacts", function()
+        return tagwait.Look.FOUND
+    end)
+    eq(sentence, nil)
 end)
 
 test("publish refuses a folder with no artifact of the tag", function()
