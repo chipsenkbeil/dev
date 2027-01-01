@@ -834,6 +834,188 @@ local function run_split(split: SplitRun): number
     return job_code
 end
 
+---What a run of the hook check reads and leaves behind.
+type HookState = {
+    ---the options the run parsed
+    opts: command.Opts,
+    ---the arguments the run parsed
+    args: command.Args,
+    ---the context of the run
+    ctx: command.Ctx,
+    ---the exit code of the project lint, 0 until it runs
+    code: number,
+}
+
+type HookRun = (opts: command.Opts, args: command.Args, ctx: command.Ctx) -> number?
+
+---Make the flags dev reads in a lint with no table, which a lint that declares one keeps.
+local function owned_flags(): { command.Flag }
+    return {
+        { name = "only", kind = "string", list = true, help = "run only this check" },
+        { name = "skip", kind = "string", list = true, help = "leave this check out" },
+        {
+            name = "list",
+            kind = "boolean",
+            remote = false,
+            help = "print the selected checks and run none",
+        },
+        {
+            name = "explain",
+            kind = "string",
+            remote = false,
+            help = "print what one check is and run none",
+        },
+        { name = "rev", kind = "string", help = "lint this revision" },
+    }
+end
+
+---Tell a lint that has no check table and declares none of the flags dev owns.
+local function is_unconverted(words: { string }, base: command.Spec): boolean
+    if #words ~= 1 or words[1] ~= "lint" or base.checks ~= nil then
+        return false
+    end
+    for _, owned in ipairs(owned_flags()) do
+        for _, flag in ipairs(base.flags or {}) do
+            if flag.name == owned.name then
+                return false
+            end
+        end
+    end
+    return true
+end
+
+---Run the words a lint takes when its table is the one hook check.
+---
+---Every word after `--` reaches the project lint, and a selection without the hook check, and a
+---path or revision, run it never.
+---@param checks the table of the lint
+---@param inner the run function of the project lint
+---@return the exit code of the lint, 2 for words that select nothing
+local function run_hook(
+    checks: { lintset.Check<HookState> },
+    inner: HookRun,
+    opts: command.Opts,
+    args: command.Args,
+    ctx: command.Ctx
+): number
+    -- Describe the check or category that `--explain` names and run nothing
+    local explain = shape.text(opts.explain)
+    if explain then
+        local lines, reason = lintset.explain_lines(checks, explain)
+        if not lines then
+            return command.usage_error(ctx, reason or "The word names nothing.")
+        end
+        for _, line in ipairs(lines) do
+            command.say(line)
+        end
+        return 0
+    end
+
+    -- Pick the checks the words select, or refuse the words
+    local only = shape.words(opts.only)
+    local selected, why = lintset.select_checks(checks, only, shape.words(opts.skip))
+    if not selected then
+        return command.usage_error(ctx, why or "The selection is empty.")
+    end
+    local picked: { lintset.Check<HookState> } = selected
+
+    -- Leave the tree and change checks out of a run that names a path or a revision
+    local paths = shape.words(shape.field(args, "paths"))
+    local rev = shape.text(opts.rev)
+    if #paths > 0 or rev then
+        local resolved, missing = lintset.resolve_paths(ctx.root, paths)
+        if not resolved then
+            return command.usage_error(ctx, missing or "A path is no file or folder.")
+        end
+        local narrowed, refusal = lintset.narrow(picked, only)
+        if not narrowed then
+            local left: { lintset.Check<HookState> } = {}
+            local named = false
+            for _, check in ipairs(picked) do
+                if lintset.judges_of(check) ~= lintset.Judges.FILES then
+                    left[#left + 1] = check
+                    named = named or table.find(only, check.word) ~= nil
+                end
+            end
+            local text = refusal or "The selection leaves no check to run."
+            if not named then
+                local cause = if rev then "A revision" else "A path"
+                local words = lintset.words_of(left)
+                text = `{cause} leaves out the tree and change checks: {words}. {text}`
+            end
+            return command.usage_error(ctx, text)
+        end
+        picked = narrowed.kept
+        if #narrowed.left > 0 then
+            command.note(
+                `A path leaves out the tree and change checks: {lintset.words_of(narrowed.left)}.`
+            )
+        end
+    end
+
+    -- Print the picked checks in place of a run
+    if opts.list == true then
+        for _, line in ipairs(lintset.list_lines(picked)) do
+            command.say(line)
+        end
+        return 0
+    end
+
+    -- Run each picked check in order
+    local state: HookState = { opts = opts, args = args, ctx = ctx, code = 0 }
+    for _, check in ipairs(picked) do
+        check.run(state)
+        if state.code ~= 0 then
+            break
+        end
+    end
+    return state.code
+end
+
+---Give a lint that declares no checks a table of one heavy check, the lint itself.
+---
+---The spec keeps its own flags and words. A lint that takes no arguments of its own also gets the
+---`paths` argument and a `--` that passes its words on.
+---@param base the spec of the project lint
+---@return the spec that holds the table and the flags dev owns
+local function hooked(base: command.Spec): command.Spec
+    -- Make the one check, which runs the project lint on the words dev does not own
+    local description = "The project lint, run as one check until it declares its checks."
+    local inner = base.run :: HookRun
+    local checks = lintset.join_checks({
+        {
+            word = "hook",
+            category = "project",
+            judges = lintset.Judges.TREE,
+            description = description,
+            needs = {},
+            heavy = true,
+            run = function(state: HookState)
+                state.code = inner(state.opts, state.args, state.ctx) or 0
+            end,
+        },
+    }, {})
+
+    -- Add the flags dev owns after the flags of the project
+    local flags = table.clone(base.flags or {})
+    for _, flag in ipairs(owned_flags()) do
+        table.insert(flags, flag)
+    end
+
+    -- Take paths and the words after `--` only for a lint with no arguments of its own
+    local wrapped = table.clone(base)
+    if #(base.args or {}) == 0 then
+        wrapped.args = { { name = "paths", list = true, help = "lint the files at these paths" } }
+        wrapped.passthrough = true
+    end
+    wrapped.checks = checks :: { unknown }
+    wrapped.flags = flags
+    wrapped.run = function(opts: command.Opts, args: command.Args, ctx: command.Ctx): number
+        return run_hook(checks, inner, opts, args, ctx)
+    end
+    return wrapped
+end
+
 local function run_as_root(parsed: Globals): number
     local args = parsed.args
     local is_driver = args[1] == root.DRIVER
@@ -1028,6 +1210,12 @@ function M.main(parsed: Globals): number?
     local broken: string?
     if row and row.script then
         row_spec, broken = reg:spec(row)
+
+        -- Give a project lint that declares no checks a table of the one hook check
+        local owned = row.lang == registry.Lang.LUAU and row.source ~= registry.Source.GLOBAL
+        if row_spec and owned and is_unconverted(words, row_spec) then
+            row_spec = hooked(row_spec)
+        end
     end
     local fetch_job = row_spec and row_spec.fetch
     local patch_job = row_spec and row_spec.patch

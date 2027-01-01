@@ -247,6 +247,19 @@ for that project, as the three layers above describe, and the built-in no
 longer runs there. dev's own repo does this, so its checks differ from the
 sequence above. `CONTRIBUTING.md` describes them.
 
+A `lint` script that declares no `checks` table still gets one. The table holds
+the script itself as one heavy check named `hook`, in the category `project`,
+which judges the tree. `dev lint --list` prints it, `--explain hook` says what
+it is, and a bare run starts the script as before. dev owns `--only`, `--skip`,
+`--list`, `--explain` and `--rev` in such a script. Every word after `--`
+reaches it unchanged, so a script with a `--skip` of its own takes that flag
+after `--`. A selection without `hook` starts nothing and exits 2 when it
+leaves no check, and a path or `--rev` leaves out `hook` like any tree check,
+names it and exits 2. A script that takes arguments of its own keeps them, and
+dev reads no path from them. A script that declares `checks`, or a flag named
+`only`, `skip`, `list`, `explain` or `rev`, is not wrapped. Only `.luau`
+scripts get the table.
+
 ## dev project embed
 
 `dev project embed DIR` gives a repo its own way to run a pinned dev where dev

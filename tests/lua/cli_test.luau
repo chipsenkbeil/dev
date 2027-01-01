@@ -1721,3 +1721,205 @@ test("dev upgrade is a short form of dev self upgrade", function()
     ok(out:find("^dev upgrade %(short for dev self upgrade%)\n"), out)
     fs.remove(root, { recursive = true })
 end)
+
+local function unconverted_project(file, source)
+    -- Write a lint that declares no checks, by default one that prints the words after --
+    local lint = source
+        or luau(
+            table.concat({ '    summary = "Lint it.",', "    passthrough = true," }, "\n"),
+            table.concat({
+                '        require("@dev/fs").write(require("@dev/os").getenv("MARKER"), "")',
+                '        print("ran", table.concat(ctx.passthrough or {}, ","))',
+            }, "\n")
+        )
+    local root = project({ [file or "lint.luau"] = lint })
+    return root, { MARKER = root .. "/marker" }
+end
+
+test("an unconverted lint lists as one heavy check named hook", function()
+    -- List the table of a lint that declares no checks
+    local root, env = unconverted_project()
+    local out, code = dev(root, { "lint", "--list" }, env)
+    eq(code, 0, out)
+    eq(out, "hook  project  heavy  tree\n")
+
+    -- Explain the check, which starts no lint
+    out, code = dev(root, { "lint", "--explain", "hook" }, env)
+    eq(code, 0, out)
+    ok(
+        out:find(
+            "description: The project lint, run as one check until it declares its checks.",
+            1,
+            true
+        ),
+        out
+    )
+    ok(not marked(root), "lint ran")
+end)
+
+test("an unconverted lint still gets its own words", function()
+    -- Run it bare
+    local root, env = unconverted_project()
+    local out, code = dev(root, { "lint" }, env)
+    eq(code, 0, out)
+    eq(out, "ran\t\n")
+    ok(marked(root), "lint did not run")
+
+    -- Pass a --skip of its own after --, which reaches it unchanged beside other words
+    out, code = dev(root, { "lint", "--", "--skip", "x", "-q", "--anything" }, env)
+    eq(code, 0, out)
+    eq(out, "ran\t--skip,x,-q,--anything\n")
+
+    -- Select the hook check by word, which runs it the same way
+    out, code = dev(root, { "lint", "--only", "hook", "--", "--skip", "x" }, env)
+    eq(code, 0, out)
+    eq(out, "ran\t--skip,x\n")
+end)
+
+test("a selection without the hook check never starts it", function()
+    -- Skip the check by its word and by its category
+    local root, env = unconverted_project()
+    for _, word in ipairs({ "hook", "project" }) do
+        local out, code = dev(root, { "lint", "--skip", word }, env)
+        eq(code, 2, out)
+        ok(out:find("The selection leaves no check to run.", 1, true), out)
+    end
+
+    -- Refuse a word that names nothing
+    local out, code = dev(root, { "lint", "--only", "nope" }, env)
+    eq(code, 2, out)
+    ok(out:find("The word nope names no check and no category.", 1, true), out)
+    out, code = dev(root, { "lint", "--explain", "nope" }, env)
+    eq(code, 2, out)
+
+    -- Expect no run to have started the lint
+    ok(not marked(root), "lint ran")
+end)
+
+test("a path leaves the hook check out and names it", function()
+    -- Name a file beside the hook check
+    local root, env = unconverted_project()
+    assert(fs.write(root .. "/a.txt", "x\n"))
+    local out, code = dev(root, { "lint", "a.txt" }, env)
+    eq(code, 2, out)
+    ok(out:find("A path leaves out the tree and change checks: hook.", 1, true), out)
+
+    -- Name a revision beside it
+    out, code = dev(root, { "lint", "--rev", "@" }, env)
+    eq(code, 2, out)
+    ok(out:find("A revision leaves out the tree and change checks: hook.", 1, true), out)
+
+    -- Name the hook check beside a path, which the table refuses by name
+    out, code = dev(root, { "lint", "--only", "hook", "a.txt" }, env)
+    eq(code, 2, out)
+    ok(out:find("The check hook judges the tree and cannot run beside a path.", 1, true), out)
+    ok(not marked(root), "lint ran")
+end)
+
+test("an unconverted lint that fails fails the hook check with its code", function()
+    -- Make a lint that leaves a marker and exits 3
+    local root, env = unconverted_project(
+        "lint.luau",
+        luau(
+            '    summary = "Lint it.",',
+            table.concat({
+                '        require("@dev/fs").write(require("@dev/os").getenv("MARKER"), "")',
+                "        return 3",
+            }, "\n")
+        )
+    )
+
+    -- Expect its code to end the run
+    local out, code = dev(root, { "lint" }, env)
+    eq(code, 3, out)
+    ok(marked(root), "lint did not run")
+end)
+
+test("an unconverted lint with arguments of its own keeps them and still lists hook", function()
+    -- Make a lint that takes words of its own
+    local root, env = unconverted_project(
+        "lint.luau",
+        luau(
+            table.concat({
+                '    summary = "Lint it.",',
+                '    args = { { name = "words", list = true } },',
+            }, "\n"),
+            '        print("ran", table.concat(args.words or {}, ","))'
+        )
+    )
+
+    -- Expect the words to reach it and no path to be read from them
+    local out, code = dev(root, { "lint", "a", "b" }, env)
+    eq(code, 0, out)
+    eq(out, "ran\ta,b\n")
+
+    -- Expect the table to list the hook check all the same
+    out, code = dev(root, { "lint", "--list" }, env)
+    eq(code, 0, out)
+    eq(out, "hook  project  heavy  tree\n")
+end)
+
+test("a shell lint is not wrapped", function()
+    -- Make a shell lint that declares no checks
+    local root, env = unconverted_project("lint.sh", "#!/usr/bin/env bash\n# Lint it.\necho sh\n")
+
+    -- Expect it to run as before and to refuse the flags of the table
+    eq(dev(root, { "lint" }, env), "sh\n")
+    local out, code = dev(root, { "lint", "--list" }, env)
+    eq(code, 2, out)
+    ok(out:find("Unknown flag --list", 1, true), out)
+end)
+
+test("a lint with a flag of dev's own name and another command are not wrapped", function()
+    -- Make a lint with a skip flag of its own and no table
+    local root = project({
+        ["lint.luau"] = luau(
+            '    summary = "Lint it.",\n    flags = { { name = "skip", list = true } },',
+            '        print("own", table.concat(opts.skip or {}, ","))'
+        ),
+        ["fmt.luau"] = luau('    summary = "Format it.",', '        print("fmt")'),
+    })
+
+    -- Expect the skip flag to stay the lint's own and dev to add no other flag
+    local out, code = dev(root, { "lint", "--skip", "x" })
+    eq(code, 0, out)
+    eq(out, "own\tx\n")
+    out, code = dev(root, { "lint", "--list" })
+    eq(code, 2, out)
+    ok(out:find("Unknown flag --list", 1, true), out)
+
+    -- Expect a command that is not lint to get no table either
+    out, code = dev(root, { "fmt", "--list" })
+    eq(code, 2, out)
+    ok(out:find("Unknown flag --list", 1, true), out)
+end)
+
+test("a lint built on the table is not wrapped", function()
+    -- Make a lint that declares a table and the words `only` and `skip` itself
+    local root = project({
+        ["lint.luau"] = luau(
+            table.concat({
+                '    summary = "Lint it.",',
+                "    checks = {",
+                '        { word = "fmt", category = "tools", judges = "tree",',
+                '          description = "Fmt.", run = function() end },',
+                "    },",
+                '    flags = { { name = "only", list = true }, { name = "skip", list = true } },',
+            }, "\n"),
+            '        print("own", table.concat(opts.only or {}, ","))'
+        ),
+    })
+
+    -- Expect its own table to run, with no hook check in the words it takes
+    local out, code = dev(root, { "lint", "--only", "fmt" })
+    eq(code, 0, out)
+    eq(out, "own\tfmt\nRan here: fmt. Ran on ci: none. Left out: none.\n")
+    out, code = dev(root, { "lint", "--only", "hook" })
+    eq(code, 0, out)
+    eq(out, "own\thook\n")
+
+    -- Expect no flag of dev's to have been added to it
+    out, code = dev(root, { "lint", "--list" })
+    eq(code, 2, out)
+    ok(out:find("Unknown flag --list", 1, true), out)
+end)
