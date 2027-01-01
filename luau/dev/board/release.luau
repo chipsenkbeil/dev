@@ -202,7 +202,16 @@ function M.publish(opts: PublishOpts): (Released?, string?)
         { merge = true }
     )
     if code ~= 0 then
-        return nil, `The release {tag} was not published from ci run {id}. No card moved.\n{out}`
+        local by_hand: { string } = {
+            `The tag {tag} is pushed, so never rerun ship for it. Finish by hand in a folder DIR:`,
+        }
+        for _, path in ipairs(paths) do
+            by_hand[#by_hand + 1] = `ci cp {id}:{path} DIR`
+        end
+        by_hand[#by_hand + 1] = `dev release publish {tag} --dir DIR`
+        return nil,
+            `The release {tag} was not published from ci run {id}. No card moved.\n{out}\n`
+                .. table.concat(by_hand, "\n")
     end
     return { tag = tag, run = id, text = `Published {tag} from ci run {id}.\n{out}` }, nil
 end

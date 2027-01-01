@@ -7,6 +7,7 @@ local testenv = require("@dev/testenv")
 local testing = require("@dev/testing")
 local test, eq, ok = testing.test, testing.eq, testing.ok
 local support = require("./support")
+local tagwait = require("@lib/devrepo/tagwait")
 
 local REPO = os.capture({ "pwd" }):gsub("\n$", "")
 local TAG = "v0.1.0-pre.1"
@@ -35,13 +36,28 @@ local function fake_gh(root)
             '    create|upload) echo "https://github.com/chipsenkbeil/dev/releases/tag/'
                 .. TAG
                 .. '" ;;',
+            "    repos/*)",
+            "        if [ -f " .. root .. "/api_error ]; then",
+            "            cat " .. root .. "/api_error; exit 1",
+            "        fi",
+            "        looks=$(cat " .. root .. "/looks 2>/dev/null || echo 0)",
+            "        echo $((looks + 1)) > " .. root .. "/looks",
+            '        if [ "$looks" -lt "$(cat ' .. root .. '/lacks 2>/dev/null || echo 0)" ]; then',
+            '            echo "gh: Not Found (HTTP 404)"; exit 1',
+            "        fi",
+            '        echo \'{"ref":"refs/tags/x"}\' ;;',
             "esac",
         }, "\n")
     )
 end
 
 local function project()
-    local files = {}
+    local files = {
+        [".luaurc"] = assert(fs.read(REPO .. "/.luaurc")),
+        [".dev/lib/devrepo/tagwait.luau"] = assert(
+            fs.read(REPO .. "/.dev/lib/devrepo/tagwait.luau")
+        ),
+    }
     for _, name in ipairs({ "DESCRIPTION", "build.luau", "test.luau", "publish.luau" }) do
         local path = ".dev/commands/release/" .. name
         files[path] = assert(fs.read(REPO .. "/" .. path))
@@ -189,7 +205,7 @@ test("publish creates a pre-release with SHA256SUMS over the tag's assets", func
     eq(code, 0, out)
 
     -- Check the release create call names the staged assets
-    local create = testenv.calls(root, "gh")[2]
+    local create = testenv.calls(root, "gh")[3]
     local stage = create:match("^release create %S+ (%S+)/" .. MACOS:gsub("%p", "%%%0") .. " ")
     ok(stage, create)
     eq(
@@ -223,7 +239,7 @@ test("publish marks no pre-release for a plain tag", function()
     assert(fs.write(dir .. "/dev-v1.0.0-x/dev", "bin"))
     local out, code = release(root, { "publish", "v1.0.0", "--dir", dir })
     eq(code, 0, out)
-    ok(not testenv.calls(root, "gh")[2]:find("--prerelease", 1, true))
+    ok(not testenv.calls(root, "gh")[3]:find("--prerelease", 1, true))
 end)
 
 test("publish uploads to a release that exists and refuses a held asset", function()
@@ -239,6 +255,121 @@ test("publish uploads to a release that exists and refuses a held asset", functi
     eq(code, 1)
     ok(out:find("already holds the asset " .. MACOS, 1, true), out)
     eq(#testenv.calls(root, "gh"), 3)
+    ok(not fs.exists(root .. "/looks"), "an upload looked for the tag")
+end)
+
+test("publish waits for the tag before it creates the release", function()
+    -- Publish with a GitHub that lacks the tag on the first look
+    local root = project()
+    local dir = artifacts(root)
+    assert(fs.write(root .. "/lacks", "1"))
+    local out, code = release(
+        root,
+        { "publish", TAG, "--dir", dir },
+        { DEV_RELEASE_TAG_SECONDS = "1" }
+    )
+    eq(code, 0, out)
+
+    -- Expect two looks, both before the create
+    local calls = testenv.calls(root, "gh")
+    eq(#calls, 4)
+    local ref = `api repos/chipsenkbeil/dev/git/ref/tags/{TAG}`
+    eq(calls[2], ref)
+    eq(calls[3], ref)
+    ok(calls[4]:find(`release create {TAG} `, 1, true) == 1, calls[4])
+end)
+
+test("publish gives up when the tag never reaches GitHub", function()
+    -- Publish against a GitHub that never holds the tag
+    local root = project()
+    local dir = artifacts(root)
+    assert(fs.write(root .. "/lacks", "999"))
+    local out, code = release(
+        root,
+        { "publish", TAG, "--dir", dir },
+        { DEV_RELEASE_TAG_SECONDS = "1" }
+    )
+
+    -- Expect the tag, the seconds and the rerun line, and no release
+    eq(code, 1, out)
+    ok(out:find(`The tag {TAG} did not reach GitHub in 1 seconds`, 1, true), out)
+    ok(out:find(`\`dev release publish {TAG} --dir {dir}\``, 1, true), out)
+    for _, call in ipairs(testenv.calls(root, "gh")) do
+        ok(not call:find("release create", 1, true), call)
+    end
+end)
+
+test("publish stops at once on a gh error that is not Not Found", function()
+    local root = project()
+    local dir = artifacts(root)
+    assert(fs.write(root .. "/api_error", "gh: Bad credentials (HTTP 401)\n"))
+    local out, code = release(root, { "publish", TAG, "--dir", dir })
+    eq(code, 1, out)
+    ok(out:find("Bad credentials (HTTP 401)", 1, true), out)
+    eq(#testenv.calls(root, "gh"), 2)
+end)
+
+test("the tag wait finds the tag on the first look without a nap", function()
+    local naps = {}
+    local found, problem = tagwait.wait(function()
+        return tagwait.Look.FOUND
+    end, {
+        nap = function(seconds: number)
+            naps[#naps + 1] = seconds
+        end,
+        clock = function()
+            return 0
+        end,
+    })
+    eq(found, true)
+    eq(problem, nil)
+    eq(naps, {})
+end)
+
+test("the tag wait looks again after a pause and stops at a failed look", function()
+    -- Miss twice, then answer with gh's text
+    local answers = { tagwait.Look.MISSING, tagwait.Look.MISSING }
+    local looks, naps = 0, {}
+    local found, problem = tagwait.wait(function()
+        looks += 1
+        return answers[looks], "HTTP 401"
+    end, {
+        nap = function(seconds: number)
+            naps[#naps + 1] = seconds
+        end,
+        clock = function()
+            return 0
+        end,
+    })
+
+    -- Expect gh's text after three looks and two full pauses
+    eq(found, false)
+    eq(problem, "HTTP 401")
+    eq(looks, 3)
+    eq(naps, { tagwait.PAUSE_SECONDS, tagwait.PAUSE_SECONDS })
+end)
+
+test("the tag wait runs out at its bound without sleeping through it", function()
+    -- Miss every look on a clock that only the naps advance
+    local now, naps = 0, {}
+    local found, problem = tagwait.wait(function()
+        return tagwait.Look.MISSING
+    end, {
+        seconds = 12,
+        nap = function(seconds: number)
+            naps[#naps + 1] = seconds
+            now += seconds
+        end,
+        clock = function()
+            return now
+        end,
+    })
+
+    -- Expect two full pauses and a last one cut to the time left
+    eq(found, false)
+    eq(problem, nil)
+    eq(naps, { 5, 5, 2 })
+    eq(now, 12)
 end)
 
 test("publish refuses a folder with no artifact of the tag", function()

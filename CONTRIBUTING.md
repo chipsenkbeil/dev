@@ -422,9 +422,11 @@ key under `[board.release]` in `.dev/config.toml` names the pipeline,
 `platforms`. After the rows name the tag, ship runs it on its workspace's tree,
 which needs no pushed tag, and pulls the tested `dev-vX.Y.Z-TRIPLE` artifacts.
 Then it pushes the tag on the shipped commit with `dev release tag --expect`
-and publishes the artifacts with `dev release publish` where ship runs. When a
-job fails, ship publishes nothing and pushes no tag, so the next ship reuses
-it. `dev help boards` holds the flow under ship, The release pipeline.
+and publishes the artifacts with `dev release publish` where ship runs, which
+waits up to 300 seconds for the tag to reach GitHub. When a job fails, ship
+publishes nothing and pushes no tag, so the next ship reuses it. When only the
+publish fails, the refusal names the by-hand finish, and ship is never rerun
+for that tag. `dev help boards` holds the flow under ship, The release pipeline.
 
 Before the release is announced, check the binary on every fleet platform with
 the command below. Its matrix in `.ci/verify.lua` holds Linux x86_64, FreeBSD

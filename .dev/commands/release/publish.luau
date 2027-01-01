@@ -5,6 +5,7 @@ local os = require("@dev/os")
 local fs = require("@dev/fs")
 local hash = require("@dev/hash")
 local json = require("@dev/json")
+local tagwait = require("@lib/devrepo/tagwait")
 
 local REPO = "chipsenkbeil/dev"
 local PRERELEASE_MARK = "-pre."
@@ -70,6 +71,38 @@ local function existing(tag)
     command.die("The gh client could not read the release " .. tag .. ": " .. out)
 end
 
+---Ask GitHub once whether it holds the tag.
+local function look(tag)
+    local out, code = os.capture(
+        { "gh", "api", "repos/" .. repo() .. "/git/ref/tags/" .. tag },
+        { stderr = "stdout" }
+    )
+    if code == 0 then
+        return tagwait.Look.FOUND, nil
+    end
+    if out:find("Not Found", 1, true) then
+        return tagwait.Look.MISSING, nil
+    end
+    return nil, out
+end
+
+---Hold until GitHub holds the tag, which Gerrit replicates a few minutes after the push.
+local function await_tag(tag, dir)
+    local seconds = tonumber(os.getenv("DEV_RELEASE_TAG_SECONDS")) or tagwait.SECONDS
+    local found, problem = tagwait.wait(function()
+        return look(tag)
+    end, { seconds = seconds })
+    if problem then
+        command.die("The gh client could not look for the tag " .. tag .. ": " .. problem)
+    end
+    if not found then
+        command.die(
+            `The tag {tag} did not reach GitHub in {seconds} seconds, so rerun `
+                .. `\`dev release publish {tag} --dir {dir}\` once it has.`
+        )
+    end
+end
+
 local function execute(opts, args, ctx)
     -- Fail early so nothing is staged without the artifacts and a client
     local tag = args.tag
@@ -108,6 +141,7 @@ local function execute(opts, args, ctx)
         argv[#argv + 1] = "--repo"
         argv[#argv + 1] = repo()
     else
+        await_tag(tag, opts.dir)
         argv = { "gh", "release", "create", tag }
         for _, path in ipairs(files) do
             argv[#argv + 1] = path
@@ -153,6 +187,10 @@ return command({
         "- It refuses to overwrite an asset the release already holds.",
         "- TAG must already be on the GitHub remote. The command never pushes or ",
         "creates a tag.",
+        "- Before it creates a release, it waits up to 300 seconds for GitHub to ",
+        "hold the tag, which Gerrit replicates a few minutes after a push, and ",
+        "looks every few seconds. `DEV_RELEASE_TAG_SECONDS` changes the bound. ",
+        "An upload to a release that exists skips the wait.",
         "- It needs `gh`, logged in or with `GH_TOKEN` set. `GITHUB_REPOSITORY` ",
         "names the repository, else chipsenkbeil/dev.",
         "",

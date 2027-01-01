@@ -6221,6 +6221,14 @@ The release pipeline:
   machine `ship` runs on. So the tag names the commit the pipeline built, the
   published binaries are the ones it tested, and no ci job publishes or holds
   a secret.
+- `dev release publish` waits for GitHub to hold the tag before it creates the
+  release. Gerrit replicates the tag a few minutes after the push. It
+  looks every few seconds for up to 300 seconds, under the 600 seconds `ship`
+  allows the publish. When the time runs out it exits 1 and names the tag and
+  the rerun command. When the publish fails, `ship` names the ci run and
+  prints `ci cp RUN:PATH DIR` for each artifact and
+  `dev release publish TAG --dir DIR`, which finish the release by hand. Never
+  rerun `ship` for that tag, which is already pushed.
 - `--expect TAG` pushes only while TAG is still the next patch tag. When it is
   not, or the push is refused, `ship` exits 1, publishes nothing and moves no
   card.

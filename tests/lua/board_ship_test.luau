@@ -2707,6 +2707,15 @@ if os.which("jj") then
         ok(out:find("The release v1.2.3 was not published from ci run abc123.", 1, true), out)
         ok(fs.exists(`{logs}/tag`), "the tag was not pushed before the publish")
         eq((state(home, id)), support.COLUMN_NAME.RELEASE)
+
+        -- Expect the by-hand finish: a ci cp line per artifact, the publish line and the warning
+        local linux = "linux.1.linux-rust/dev-v1.2.3-x86_64-unknown-linux-musl"
+        local windows = "windows.1.windows-rust/dev-v1.2.3-x86_64-pc-windows-msvc"
+        ok(out:find(`ci cp abc123:{linux} DIR`, 1, true), out)
+        ok(out:find(`ci cp abc123:{windows} DIR`, 1, true), out)
+        ok(not out:find("notes.txt", 1, true), out)
+        ok(out:find("dev release publish v1.2.3 --dir DIR", 1, true), out)
+        ok(out:find("never rerun ship for it", 1, true), out)
     end)
 
     test("ship runs the pipeline at the newest tag a row printed", function()
