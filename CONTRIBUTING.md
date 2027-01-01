@@ -125,33 +125,45 @@ category share, keeps `dev lint` from loading, and the error names the word.
 The `lint` job of ci passes the words of the run to `dev lint`, each quoted, so
 `dev --remote lint --skip WORD` reaches it.
 
-`.dev/project/lint.luau` adds:
+`.dev/project/lint.luau` returns a list, and each of its checks has a word, a
+category and the tools it needs. Every check but the first judges files, so a
+path narrows it. The shell checks read the bash scripts under the roots `bin`,
+`board`, `scripts`, `tests` and `.dev`. The checks are:
 
-- shellcheck, shfmt and the comment-spacing check over the bash roots
-- the bare-assertion check over the bats files
-- the line-width check over `docs` and `.dev/help`, which calls
-  `long_lines` of `luau/dev/lintset/markdown.luau`, the function that
-  `dev fmt` reflows by
-- stylua and luau-analyze over the Luau files outside `.dev` and `.ci`, with
-  the repo's `stylua.toml`, which sets the syntax to Luau
-- the floor types check: the `.dev` files that run under a dev not built from
-  the tree, which are the commands that set `remote = false`, the helpers and
-  the `.dev/lib` modules they reach, are type-checked with luau-analyze's old
-  solver against the declarations that the `dev` on `PATH` writes on a run. On
-  ci that dev is the release the hub pins, and the log prints its
-  version. Each `@dev` require of a command, helper or reached module must
-  name a module that dev holds
-- the comment checks over the Luau files: no run of three or more consecutive
-  prose comment lines, and no comment wider than the limit
-- selene and ast-grep over the `.ci` Lua files, with `.ci/selene.toml` (std
-  `lua51+ci`, the dialect ci loads them in) and the repo's `sgconfig.yml`
-- the strict modules check: every `luau/dev` module opens with `--!strict`
-- the module size check: no `luau/dev` module holds more than 4000 lines, 15%
-  under the 4716 lines at which luau-analyze stopped typechecking one, and the
-  line it prints names the file, its count and the fix, which is to move a
+- `default-features` (rust, judges the tree, needs cargo): the default build's
+  dependency tree holds no crate that only a feature may pull in, which today
+  means `syntect`
+- `floor-types` (lua, needs luau-analyze and dev): the `.dev` files that run
+  under a dev not built from the tree, which are the commands that set
+  `remote = false`, the helpers and the `.dev/lib` modules they reach, are
+  type-checked with luau-analyze's old solver against the declarations that the
+  `dev` on `PATH` writes on a run. On ci that dev is the release the hub pins,
+  and the log prints its version. Each `@dev` require of a command, helper or
+  reached module must name a module that dev holds. A path names the commands
+  and helpers to check, and a report run leaves the check out
+- `shellcheck` (shell, needs shellcheck) and `shfmt` (shell, needs shfmt) over
+  the bash scripts, which skip a script that opens with zsh
+- `shell-comment-spacing` (shell, no tool): the blank line above a comment that
+  follows code, in a script that has no `.sh` name
+- `bats-assertions` (shell, no tool): no bare `[[ ]]` assertion in a bats file
+- `doc-width` (docs, no tool): the line-width check over `docs` and
+  `.dev/help`, which calls `long_lines` of `luau/dev/lintset/markdown.luau`,
+  the function that `dev fmt` reflows by
+- `stylua-extra` (lua, needs stylua) and `luau-analyze-extra` (lua, needs
+  luau-analyze) over the Luau files outside `.dev` and `.ci`, with the repo's
+  `stylua.toml`, which sets the syntax to Luau
+- `selene-ci` (lua, needs selene) and `ast-grep-ci` (lua, needs ast-grep) over
+  the `.ci` Lua files, with `.ci/selene.toml` (std `lua51+ci`, the dialect ci
+  loads them in) and the repo's `sgconfig.yml`
+- `luau-comment-runs` (lua, no tool): no run of three or more consecutive prose
+  comment lines in the Luau files
+- `luau-comment-width` (lua, no tool): no comment wider than the limit
+- `strict-modules` (lua, no tool): every `luau/dev` module opens with
+  `--!strict`
+- `module-size` (lua, no tool): no `luau/dev` module holds more than 4000 lines,
+  15% under the 4716 lines at which luau-analyze stopped typechecking one, and
+  the line it prints names the file, its count and the fix, which is to move a
   cohesive part to a sibling module
-- the default features check: the default build's dependency tree holds no
-  crate that only a feature may pull in, which today means `syntect`
 
 The Luau roots are `luau/dev`, `tests/lua` and `.dev`. `dev fmt` runs here, on
 the box or the laptop, with no ci run, and `dev --remote fmt` exits 2. It

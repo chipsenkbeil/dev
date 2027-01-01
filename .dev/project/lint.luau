@@ -15,6 +15,35 @@ local DOC_COLUMNS = checks.DOC_COLUMNS
 local MODULE_LINES = 4000
 local FLOOR = "floor types"
 
+local Judges = lintset.Judges
+
+---The cargo tool, which the default features check starts.
+local NEED_CARGO: lintset.Need = { binary = "cargo", hint = "Install Rust with rustup." }
+
+---The dev tool, which the floor types check reads the declarations of.
+local NEED_DEV: lintset.Need = { binary = "dev", hint = "Install dev and put it on PATH." }
+
+---The luau-analyze tool, which the floor types and luau-analyze checks start.
+local NEED_ANALYZE: lintset.Need =
+    { binary = "luau-analyze", hint = "Install luau and put it on PATH." }
+
+---The shellcheck tool, which the shellcheck check starts.
+local NEED_SHELLCHECK: lintset.Need =
+    { binary = "shellcheck", hint = "Install shellcheck and put it on PATH." }
+
+---The shfmt tool, which the shfmt check starts.
+local NEED_SHFMT: lintset.Need = { binary = "shfmt", hint = "Install shfmt and put it on PATH." }
+
+---The stylua tool, which the stylua check starts.
+local NEED_STYLUA: lintset.Need = { binary = "stylua", hint = "Install stylua and put it on PATH." }
+
+---The selene tool, which the selene check starts.
+local NEED_SELENE: lintset.Need = { binary = "selene", hint = "Install selene and put it on PATH." }
+
+---The ast-grep tool, which the ast-grep check starts.
+local NEED_AST_GREP: lintset.Need =
+    { binary = "ast-grep", hint = "Install ast-grep and put it on PATH." }
+
 local function trim(text: string): string
     return (text:gsub("%s+$", ""))
 end
@@ -33,38 +62,77 @@ local function read(root: string, file: string): string
     return fs.read(fs.join(root, file)) or ""
 end
 
-local function check_shell(lint: Lint, root: string)
-    local shfmt = lint:have("shfmt", "Install shfmt and put it on PATH.", "shfmt")
-    local shellcheck =
-        lint:have("shellcheck", "Install shellcheck and put it on PATH.", "shellcheck")
-    for _, file in ipairs(checks.shell_files(root)) do
-        local head = checks.first_line(root, file)
-        if head:find("zsh", 1, true) then
-            command.say(`  skip {file} (zsh)`)
+---Keep the files that lie at or under a path of the run.
+---@param lint the lint run
+---@param files the files to narrow, relative to the root
+---@return the files the run covers, all of them when it names no path
+local function narrowed(lint: Lint, files: { string }): { string }
+    local kept = {}
+    for _, file in ipairs(files) do
+        if lint:covers(file) then
+            kept[#kept + 1] = file
+        end
+    end
+    return kept
+end
+
+---List the shell scripts the run covers, apart from the ones that open with zsh.
+---@param lint the lint run
+---@param root the project root
+---@return the scripts the shell checks read
+---@return the zsh scripts, which no shell check reads
+local function shell_scripts(lint: Lint, root: string): ({ string }, { string })
+    local scripts, zsh = {}, {}
+    for _, file in ipairs(narrowed(lint, checks.shell_files(root))) do
+        if checks.first_line(root, file):find("zsh", 1, true) then
+            zsh[#zsh + 1] = file
         else
-            if shellcheck then
-                local argv = { "shellcheck", "-x", "-P", "SCRIPTDIR" }
-                if not head:find("bash", 1, true) then
-                    argv[#argv + 1] = "-s"
-                    argv[#argv + 1] = "sh"
-                end
-                argv[#argv + 1] = file
-                lint:check("shellcheck", argv)
-            end
-            if shfmt then
-                lint:check("shfmt", { "shfmt", "-i", "4", "-d", file })
-            end
-            if not file:find("%.sh$") then
-                lint:comment_spacing(file, "#")
-            end
+            scripts[#scripts + 1] = file
+        end
+    end
+    return scripts, zsh
+end
+
+local function check_shellcheck(lint: Lint, ctx: Ctx)
+    local scripts, zsh = shell_scripts(lint, ctx.root)
+    for _, file in ipairs(zsh) do
+        command.say(`  skip {file} (zsh)`)
+    end
+    if not lint:have("shellcheck", NEED_SHELLCHECK.hint, "shellcheck") then
+        return
+    end
+    for _, file in ipairs(scripts) do
+        local argv = { "shellcheck", "-x", "-P", "SCRIPTDIR" }
+        if not checks.first_line(ctx.root, file):find("bash", 1, true) then
+            argv[#argv + 1] = "-s"
+            argv[#argv + 1] = "sh"
+        end
+        argv[#argv + 1] = file
+        lint:check("shellcheck", argv)
+    end
+end
+
+local function check_shfmt(lint: Lint, ctx: Ctx)
+    if not lint:have("shfmt", NEED_SHFMT.hint, "shfmt") then
+        return
+    end
+    for _, file in ipairs((shell_scripts(lint, ctx.root))) do
+        lint:check("shfmt", { "shfmt", "-i", "4", "-d", file })
+    end
+end
+
+local function check_shell_comment_spacing(lint: Lint, ctx: Ctx)
+    for _, file in ipairs((shell_scripts(lint, ctx.root))) do
+        if not file:find("%.sh$") then
+            lint:comment_spacing(file, "#")
         end
     end
 end
 
-local function check_bats(lint: Lint, root: string)
+local function check_bats(lint: Lint, ctx: Ctx)
     lint:step("bats assertions")
-    for _, file in ipairs(checks.bats_files(root)) do
-        for _, number in ipairs(checks.bare_assertions(read(root, file))) do
+    for _, file in ipairs(narrowed(lint, checks.bats_files(ctx.root))) do
+        for _, number in ipairs(checks.bare_assertions(read(ctx.root, file))) do
             lint:fail(
                 "bats assertions",
                 `{file}:{number}: a bare [[ ]] assertion never fails a test under bash 3.2, append || false`
@@ -73,17 +141,17 @@ local function check_bats(lint: Lint, root: string)
     end
 end
 
-local function check_docs(lint: Lint, root: string)
+local function check_docs(lint: Lint, ctx: Ctx)
     lint:step("doc width")
     if not loaded then
         command.say("  Skipped the doc width check. This dev has no `@dev/lintset/markdown`.")
         return
     end
-    for _, file in ipairs(checks.doc_files(root)) do
-        if markdown.skipped(root, file) then
+    for _, file in ipairs(narrowed(lint, checks.doc_files(ctx.root))) do
+        if markdown.skipped(ctx.root, file) then
             continue
         end
-        for _, number in ipairs(markdown.long_lines(read(root, file), DOC_COLUMNS)) do
+        for _, number in ipairs(markdown.long_lines(read(ctx.root, file), DOC_COLUMNS)) do
             lint:fail(
                 "doc width",
                 `{file}:{number}: line wider than {DOC_COLUMNS} columns, wrap it`
@@ -92,42 +160,53 @@ local function check_docs(lint: Lint, root: string)
     end
 end
 
-local function check_lua(lint: Lint, root: string)
-    -- Check the Luau outside .dev and .ci, which the template never reads
-    local files = checks.lua_files(root)
-    local extra = outside_dev(files)
-    if #extra > 0 and lint:have("stylua", "Install stylua and put it on PATH.") then
+local function check_stylua_extra(lint: Lint, ctx: Ctx)
+    local extra = outside_dev(narrowed(lint, checks.lua_files(ctx.root)))
+    if #extra > 0 and lint:have("stylua", NEED_STYLUA.hint) then
         lint:check(
             "stylua",
             lintset.with_files({ "stylua", "--check", "--config-path", "stylua.toml" }, extra)
         )
     end
-    lint:luau_analyze(extra)
+end
 
-    -- Lint the ci pipelines, which are Lua that selene and ast-grep read and the template skips
-    local ci_files = checks.ci_files(root)
-    if #ci_files > 0 then
-        if lint:have("selene", "Install selene and put it on PATH.") then
-            local prefix = { "selene", "--no-exclude", "--config", ".ci/selene.toml" }
-            lint:check("selene", lintset.with_files(prefix, ci_files))
-        end
-        if lint:have("ast-grep", "Install ast-grep and put it on PATH.", "ast-grep lua") then
-            lint:check(
-                "ast-grep lua",
-                lintset.with_files({ "ast-grep", "scan", "--config", "sgconfig.yml" }, ci_files)
-            )
-        end
+local function check_luau_analyze_extra(lint: Lint, ctx: Ctx)
+    lint:luau_analyze(outside_dev(narrowed(lint, checks.lua_files(ctx.root))))
+end
+
+local function check_selene_ci(lint: Lint, ctx: Ctx)
+    local ci_files = narrowed(lint, checks.ci_files(ctx.root))
+    if #ci_files > 0 and lint:have("selene", NEED_SELENE.hint) then
+        local prefix = { "selene", "--no-exclude", "--config", ".ci/selene.toml" }
+        lint:check("selene", lintset.with_files(prefix, ci_files))
     end
+end
 
-    -- Fail a run of three comment lines, where the template fails at seven, and cap their width
-    lint:step("luau comments")
-    for _, file in ipairs(files) do
-        for _, run in ipairs(lintset.runs(read(root, file), "--")) do
+local function check_ast_grep_ci(lint: Lint, ctx: Ctx)
+    local ci_files = narrowed(lint, checks.ci_files(ctx.root))
+    if #ci_files > 0 and lint:have("ast-grep", NEED_AST_GREP.hint, "ast-grep lua") then
+        lint:check(
+            "ast-grep lua",
+            lintset.with_files({ "ast-grep", "scan", "--config", "sgconfig.yml" }, ci_files)
+        )
+    end
+end
+
+local function check_comment_runs(lint: Lint, ctx: Ctx)
+    lint:step("luau comment runs")
+    for _, file in ipairs(narrowed(lint, checks.lua_files(ctx.root))) do
+        for _, run in ipairs(lintset.runs(read(ctx.root, file), "--")) do
             lint:fail(
-                "luau comments",
+                "luau comment runs",
                 `{file}:{run.line}: {run.count} consecutive comment lines, restructure the code or shrink the comment`
             )
         end
+    end
+end
+
+local function check_comment_width(lint: Lint, ctx: Ctx)
+    lint:step("luau comment width")
+    for _, file in ipairs(narrowed(lint, checks.lua_files(ctx.root))) do
         lint:comment_width(file)
     end
 end
@@ -242,14 +321,14 @@ end
 ---Check the `.dev` files that run under a dev installed elsewhere against the declarations of the
 ---dev on PATH, which on ci is the release the hub pins.
 ---@param lint the lint run
----@param root the project root
-local function check_floor_types(lint: Lint, root: string)
+---@param ctx the project ctx
+local function check_floor_types(lint: Lint, ctx: Ctx)
     -- Leave a report run alone
     if lint.report then
         return
     end
     lint:step(FLOOR)
-    if not lint:have("luau-analyze", "Install luau and put it on PATH.", FLOOR) then
+    if not lint:have("luau-analyze", NEED_ANALYZE.hint, FLOOR) then
         return
     end
     if not os.which("dev") then
@@ -257,13 +336,19 @@ local function check_floor_types(lint: Lint, root: string)
         return
     end
 
-    -- Collect the files the floor step reads and read the version of the floor
-    local commands = checks.find(root, { ".dev/commands" }, { "*.luau" })
-    local helpers = checks.find(root, { ".dev/helpers" }, { "*.luau" })
+    -- Collect the files the floor step reads, the commands and helpers a path names
+    local root = ctx.root
+    local commands = narrowed(lint, checks.find(root, { ".dev/commands" }, { "*.luau" }))
+    local helpers = narrowed(lint, checks.find(root, { ".dev/helpers" }, { "*.luau" }))
     local libs = checks.find(root, { ".dev/lib" }, { "*.luau" })
     local plan = floor.plan(commands, helpers, libs, function(path: string): string?
         return fs.read(fs.join(root, path))
     end)
+    if #plan.analyzed == 0 then
+        return
+    end
+
+    -- Read the version of the floor
     local version = trim((os.capture({ "dev", "--version" }, { stderr = "null" })))
     command.say(`  checking {#plan.analyzed} files against {version}`)
 
@@ -279,11 +364,11 @@ end
 
 ---Fail a dev module whose first line is not the strict mode line.
 ---@param lint the lint run
----@param root the project root
-local function check_strict_modules(lint: Lint, root: string)
+---@param ctx the project ctx
+local function check_strict_modules(lint: Lint, ctx: Ctx)
     lint:step("strict modules")
-    for _, file in ipairs(checks.find(root, { "luau/dev" }, { "*.luau" })) do
-        if checks.first_line(root, file) ~= "--!strict" then
+    for _, file in ipairs(narrowed(lint, checks.find(ctx.root, { "luau/dev" }, { "*.luau" }))) do
+        if checks.first_line(ctx.root, file) ~= "--!strict" then
             lint:fail(
                 "strict modules",
                 `{file}:1: a dev module opens with --!strict, add it as the first line`
@@ -294,11 +379,11 @@ end
 
 ---Fail a dev module past the line count that keeps luau-analyze clear of its type budget.
 ---@param lint the lint run
----@param root the project root
-local function check_module_size(lint: Lint, root: string)
+---@param ctx the project ctx
+local function check_module_size(lint: Lint, ctx: Ctx)
     lint:step("module size")
-    for _, file in ipairs(checks.find(root, { "luau/dev" }, { "*.luau" })) do
-        local _, count = read(root, file):gsub("\n", "")
+    for _, file in ipairs(narrowed(lint, checks.find(ctx.root, { "luau/dev" }, { "*.luau" }))) do
+        local _, count = read(ctx.root, file):gsub("\n", "")
         if count > MODULE_LINES then
             lint:fail(
                 "module size",
@@ -311,8 +396,9 @@ end
 
 ---Fail when the default build's dependency tree holds a crate only a feature may pull in.
 ---@param lint the lint run
----@param root the project root
-local function check_default_features(lint: Lint, root: string)
+---@param ctx the project ctx
+local function check_default_features(lint: Lint, ctx: Ctx)
+    local root = ctx.root
     if not fs.is_file(fs.join(root, "Cargo.toml")) then
         return
     end
@@ -333,14 +419,134 @@ local function check_default_features(lint: Lint, root: string)
     end
 end
 
-return function(lint: Lint, ctx: Ctx)
-    local root = ctx.root
-    check_default_features(lint, root)
-    check_floor_types(lint, root)
-    check_shell(lint, root)
-    check_bats(lint, root)
-    check_docs(lint, root)
-    check_lua(lint, root)
-    check_strict_modules(lint, root)
-    check_module_size(lint, root)
-end
+return {
+    {
+        word = "default-features",
+        category = "rust",
+        judges = Judges.TREE,
+        description = "Refuse a crate in the default build that only a feature may pull in",
+        run = check_default_features,
+        needs = { NEED_CARGO },
+    },
+    {
+        word = "floor-types",
+        category = "lua",
+        judges = Judges.FILES,
+        globs = { "*.luau" },
+        description = "Type check the .dev files that run under the pinned dev "
+            .. "against the declarations of that dev",
+        run = check_floor_types,
+        needs = { NEED_ANALYZE, NEED_DEV },
+    },
+    {
+        word = "shellcheck",
+        category = "shell",
+        judges = Judges.FILES,
+        globs = { "*" },
+        description = "Run shellcheck over the bash scripts",
+        run = check_shellcheck,
+        needs = { NEED_SHELLCHECK },
+    },
+    {
+        word = "shfmt",
+        category = "shell",
+        judges = Judges.FILES,
+        globs = { "*" },
+        description = "Check the bash scripts against shfmt with four spaces",
+        run = check_shfmt,
+        needs = { NEED_SHFMT },
+    },
+    {
+        word = "shell-comment-spacing",
+        category = "shell",
+        judges = Judges.FILES,
+        globs = { "*" },
+        description = "Require a blank line above a full-line comment that follows code "
+            .. "in a script with no .sh name",
+        run = check_shell_comment_spacing,
+    },
+    {
+        word = "bats-assertions",
+        category = "shell",
+        judges = Judges.FILES,
+        globs = { "*.bats" },
+        description = "Refuse a bare [[ ]] assertion in a bats file, which never fails a test",
+        run = check_bats,
+    },
+    {
+        word = "doc-width",
+        category = "docs",
+        judges = Judges.FILES,
+        globs = { "*.md" },
+        description = "Refuse a doc line wider than the width that dev fmt reflows to",
+        run = check_docs,
+    },
+    {
+        word = "stylua-extra",
+        category = "lua",
+        judges = Judges.FILES,
+        globs = { "*.luau" },
+        description = "Check the Luau outside .dev and .ci against stylua",
+        run = check_stylua_extra,
+        needs = { NEED_STYLUA },
+    },
+    {
+        word = "luau-analyze-extra",
+        category = "lua",
+        judges = Judges.FILES,
+        globs = { "*.luau" },
+        description = "Type check the Luau outside .dev and .ci with luau-analyze",
+        run = check_luau_analyze_extra,
+        needs = { NEED_ANALYZE },
+    },
+    {
+        word = "selene-ci",
+        category = "lua",
+        judges = Judges.FILES,
+        globs = { "*.lua" },
+        description = "Lint the ci pipelines with selene",
+        run = check_selene_ci,
+        needs = { NEED_SELENE },
+    },
+    {
+        word = "ast-grep-ci",
+        category = "lua",
+        judges = Judges.FILES,
+        globs = { "*.lua" },
+        description = "Scan the ci pipelines with the ast-grep rules",
+        run = check_ast_grep_ci,
+        needs = { NEED_AST_GREP },
+    },
+    {
+        word = "luau-comment-runs",
+        category = "lua",
+        judges = Judges.FILES,
+        globs = { "*.luau" },
+        description = "Refuse a run of three comment lines in the Luau files",
+        run = check_comment_runs,
+    },
+    {
+        word = "luau-comment-width",
+        category = "lua",
+        judges = Judges.FILES,
+        globs = { "*.luau" },
+        description = "Refuse a comment wider than the limit in the Luau files",
+        run = check_comment_width,
+    },
+    {
+        word = "strict-modules",
+        category = "lua",
+        judges = Judges.FILES,
+        globs = { "*.luau" },
+        description = "Require --!strict as the first line of each dev module",
+        run = check_strict_modules,
+    },
+    {
+        word = "module-size",
+        category = "lua",
+        judges = Judges.FILES,
+        globs = { "*.luau" },
+        description = "Refuse a dev module past the line count that keeps luau-analyze in budget",
+        run = check_module_size,
+    },
+}
