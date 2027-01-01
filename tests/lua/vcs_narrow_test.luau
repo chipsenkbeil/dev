@@ -112,6 +112,134 @@ test("vcs.change gives a reason for a folder with no checkout and for jj missing
     fs.remove(jj_only, { recursive = true })
 end)
 
+local function history(): string
+    -- Commit a base, then a second commit that changes one file, adds one and deletes one
+    local root = git_repo()
+    assert(fs.write(root .. "/a.txt", "one\n"))
+    assert(fs.write(root .. "/gone.txt", "gone\n"))
+    support.git(root, "add", "-A")
+    support.git(root, "commit", "-q", "-m", "base")
+    assert(fs.write(root .. "/a.txt", "two\n"))
+    assert(fs.write(root .. "/new.txt", "new\n"))
+    assert(fs.remove(root .. "/gone.txt"))
+    support.git(root, "add", "-A")
+    support.git(root, "commit", "-q", "-m", "second")
+    return root
+end
+
+test("vcs.change_at reads a git commit and names its deleted files and its commit", function()
+    local root = history()
+    local read, why = vcs.change_at(root, "HEAD")
+    eq(why, nil)
+    local change = assert(read)
+    eq(change.files, { "a.txt", "gone.txt", "new.txt" })
+    eq(change.deleted, { "gone.txt" })
+    eq(vcs.present(change), { "a.txt", "new.txt" })
+    ok(change.diff:find("+two", 1, true), change.diff)
+    eq(#(change.at or ""), 40)
+    fs.remove(root, { recursive = true })
+end)
+
+test("vcs.change_at reads a git range up to its tip", function()
+    local root = history()
+    support.git(root, "checkout", "-q", "-b", "tip")
+    assert(fs.write(root .. "/a.txt", "three\n"))
+    support.git(root, "commit", "-q", "-a", "-m", "third")
+    local change = assert(vcs.change_at(root, "HEAD~2..HEAD"))
+    eq(change.files, { "a.txt", "gone.txt", "new.txt" })
+    eq(vcs.file_at(root, assert(change.at), "a.txt"), "three\n")
+    fs.remove(root, { recursive = true })
+end)
+
+test("vcs.change_at gives a reason for a revision git cannot read", function()
+    local root = history()
+    for _, rev in ipairs({ "nosuchrev", "nosuchrev..HEAD", "HEAD..nosuchrev" }) do
+        local read, why = vcs.change_at(root, rev)
+        eq(read, nil)
+        ok(type(why) == "string" and why:find("revision", 1, true), `{rev}: {why}`)
+    end
+    fs.remove(root, { recursive = true })
+end)
+
+test("vcs.change_at reads a git range from the merge base of its two sides", function()
+    -- Diverge a side branch from the base, leaving master one commit ahead
+    local root = history()
+    support.git(root, "checkout", "-q", "-b", "side", "HEAD~1")
+    assert(fs.write(root .. "/side.txt", "side\n"))
+    support.git(root, "add", "side.txt")
+    support.git(root, "commit", "-q", "-m", "side")
+
+    -- Expect the side commit alone, not the difference of the two trees
+    local change = assert(vcs.change_at(root, "master..side"))
+    eq(change.files, { "side.txt" })
+    local triple = assert(vcs.change_at(root, "master...side"))
+    eq(triple.files, { "side.txt" })
+    fs.remove(root, { recursive = true })
+end)
+
+test("vcs.file_at reads a file as a commit holds it and nil for one it lacks", function()
+    local root = history()
+    local change = assert(vcs.change_at(root, "HEAD~1"))
+    eq(vcs.file_at(root, assert(change.at), "a.txt"), "one\n")
+    eq(vcs.file_at(root, assert(change.at), "new.txt"), nil)
+    fs.remove(root, { recursive = true })
+end)
+
+test("vcs.drift lists the files the tree holds other than the commit does", function()
+    -- Expect no drift while the tree matches the commit
+    local root = history()
+    local change = assert(vcs.change_at(root, "HEAD"))
+    eq(vcs.drift(root, change), {})
+
+    -- Edit one file, delete another and bring back a deleted one
+    assert(fs.write(root .. "/a.txt", "edited\n"))
+    assert(fs.remove(root .. "/new.txt"))
+    assert(fs.write(root .. "/gone.txt", "back\n"))
+    eq(vcs.drift(root, change), { "a.txt", "gone.txt", "new.txt" })
+    fs.remove(root, { recursive = true })
+end)
+
+test("vcs.change_at reads a jj revset and refuses one with two heads", function()
+    -- Leave the case out where jj is missing
+    if not support.has_tool("jj") then
+        print("skip - jj is not installed")
+        return
+    end
+
+    -- Make two commits on top of a base, leaving the working copy with a third edit
+    local root = assert(fs.realpath(support.tempdir()))
+    support.quietly({ "jj", "git", "init", root }, support.JJ_IDENT)
+    assert(fs.write(root .. "/a.txt", "one\n"))
+    support.quietly({ "jj", "-R", root, "commit", "-m", "base" }, support.JJ_IDENT)
+    assert(fs.write(root .. "/a.txt", "two\n"))
+    assert(fs.write(root .. "/b.txt", "bee\n"))
+    support.quietly({ "jj", "-R", root, "commit", "-m", "second" }, support.JJ_IDENT)
+    assert(fs.write(root .. "/a.txt", "three\n"))
+
+    -- Expect the second commit alone, read as the commit holds it, not as the tree does
+    local change, why = vcs.change_at(root, "@-")
+    eq(why, nil)
+    eq(assert(change).files, { "a.txt", "b.txt" })
+    eq(vcs.file_at(root, assert(change.at), "a.txt"), "two\n")
+    eq(vcs.drift(root, change), { "a.txt" })
+
+    -- Expect a range of both commits, and a refusal for a set with two heads and for a bad revset
+    local range = assert(vcs.change_at(root, "@--::@-"))
+    eq(range.files, { "a.txt", "b.txt" })
+    support.quietly(
+        { "jj", "-R", root, "bookmark", "create", "second", "-r", "@-" },
+        support.JJ_IDENT
+    )
+    support.quietly({ "jj", "-R", root, "new", "root()" }, support.JJ_IDENT)
+    local two, two_why = vcs.change_at(root, "second | @")
+    eq(two, nil)
+    ok(two_why and two_why:find("more than one head", 1, true), tostring(two_why))
+    local bad, bad_why = vcs.change_at(root, "nosuchbookmark")
+    eq(bad, nil)
+    ok(bad_why and bad_why:find("nosuchbookmark", 1, true), tostring(bad_why))
+    fs.remove(root, { recursive = true })
+end)
+
 test("vcs.change reads the files and the patch of the working copy in a jj project", function()
     -- Leave the case out where jj is missing
     if not support.has_tool("jj") then

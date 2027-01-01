@@ -13,6 +13,7 @@ local here = os.capture({ "pwd" }):gsub("\n$", "")
 local lintset = require("@dev/lintset")
 local baseline = require("@dev/lintset/baseline")
 local cmd_baseline = require("@dev/cmd/baseline")
+local vcs = require("@dev/vcs")
 
 local FIX = `; write the alias in .luaurc with a leading ./, as "./.dev/lib"`
 local WIDE = `-- {("a"):rep(98)}\n`
@@ -2586,6 +2587,75 @@ test("place puts a light check here, a heavy one on ci and a bound one here", fu
     eq(words_in(remote.ci), { "light", "heavy" })
 end)
 
+test("place keeps a change check here under rev even when it is heavy", function()
+    -- Place a heavy change check and a heavy files check under a revision and under none
+    local change = tooled({ word = "change", judges = "change", heavy = true })
+    local files = tooled({ word = "files", judges = "files", heavy = true })
+    local placement = lintset.place(
+        { change, files },
+        { change, files },
+        { remote = true, rev = true }
+    )
+    eq(words_in(placement.here), { "change" })
+    eq(words_in(placement.ci), { "files" })
+    local plain = lintset.place({ change, files }, { change, files }, { remote = true })
+    eq(words_in(plain.ci), { "change", "files" })
+end)
+
+test("narrow_rev keeps the files and change checks and refuses a named tree check", function()
+    -- Leave a tree check out of a run that names a category
+    local files = tooled({ word = "files", judges = "files" })
+    local change = tooled({ word = "change", judges = "change" })
+    local tree = tooled({ word = "tree", judges = "tree" })
+    local narrowed = assert(lintset.narrow_rev({ files, change, tree }, {}))
+    eq(words_in(narrowed.kept), { "files", "change" })
+    eq(words_in(narrowed.left), { "tree" })
+
+    -- Refuse a tree check that `only` names, and a selection of tree checks alone
+    local named, why = lintset.narrow_rev({ files, tree }, { "tree" })
+    eq(named, nil)
+    eq(why, "The check tree judges the tree and cannot run beside --rev. Run it with no --rev.")
+    local alone, alone_why = lintset.narrow_rev({ tree }, {})
+    eq(alone, nil)
+    ok(alone_why:find("The revision leaves no check to run", 1, true), alone_why)
+end)
+
+test("a lint run over a revision lists its files and reads them from the commit", function()
+    -- Hold a file in a commit that the tree has since changed, and a file the tree lacks
+    local root = assert(fs.realpath(support.tempdir()))
+    support.quietly({ "git", "init", "-q", "-b", "master", root })
+    assert(fs.mkdir(`{root}/src`, { parents = true }))
+    assert(fs.mkdir(`{root}/vendor`, { parents = true }))
+    assert(fs.write(`{root}/src/a.rs`, "held\n"))
+    assert(fs.write(`{root}/src/b.txt`, "text\n"))
+    assert(fs.write(`{root}/vendor/c.rs`, "vendored\n"))
+    assert(fs.mkdir(`{root}/.dev`, { parents = true }))
+    assert(fs.mkdir(`{root}/gen`, { parents = true }))
+    assert(fs.mkdir(`{root}/src/gen`, { parents = true }))
+    assert(fs.write(`{root}/gen/d.rs`, "generated\n"))
+    assert(fs.write(`{root}/src/gen/e.rs`, "generated\n"))
+    assert(fs.write(`{root}/.dev/lint-ignore`, "vendor/**\n**/gen/**\n"))
+    support.git(root, "add", "-A")
+    support.git(root, "commit", "-q", "-m", "base")
+    assert(fs.write(`{root}/src/a.rs`, "tree\n"))
+    local change = assert(vcs.change_at(root, "HEAD"))
+
+    -- Expect the listing to hold the matching files the commit touches, and not an ignored one
+    local lint = lintset.new({ root = root, verbose = 0 })
+    lint.at, lint.rev_files = change.at, vcs.present(change)
+    local listed = lint:files({ "*.rs" })
+    eq(listed, { "src/a.rs" })
+
+    -- Expect a read to give the commit's text, and nil with a reason for a file it lacks
+    eq(lint:read("src/a.rs"), "held\n")
+    local text, why = lint:read("src/missing.rs")
+    eq(text, nil)
+    ok(why:find("holds no such file", 1, true), why)
+    lint.at = nil
+    eq(lint:read("src/a.rs"), "tree\n")
+    fs.remove(root, { recursive = true })
+end)
+
 test("place sends a light check with a missing tool to ci and skips a bound one", function()
     -- Move the light check to ci and leave the bound one out, each with its line
     local light = tooled({ word = "light", needs = { MISSING_TOOL } })
@@ -2602,6 +2672,17 @@ test("place sends a light check with a missing tool to ci and skips a bound one"
     local remote = lintset.place({ light, bound }, { light, bound }, { remote = true })
     eq(words_in(remote.ci), { "light" })
     eq(words_in(remote.left), { "bound" })
+end)
+
+test("place skips a change check with a missing tool under rev and never sends it to ci", function()
+    -- Place a heavy change check whose tool is missing under a revision
+    local change =
+        tooled({ word = "change", judges = "change", heavy = true, needs = { MISSING_TOOL } })
+    local placement = lintset.place({ change }, { change }, { remote = true, rev = true })
+    eq(words_in(placement.here), {})
+    eq(words_in(placement.ci), {})
+    eq(words_in(placement.left), { "change" })
+    ok(placement.notes[1]:find("The change check is skipped.", 1, true), placement.notes[1])
 end)
 
 test("lint_module keeps the needs, heavy and here a check declares", function()

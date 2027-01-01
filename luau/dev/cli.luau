@@ -650,23 +650,33 @@ end
 
 type Checks = { lintset.Check<any> }
 
+type RevRun = {
+    ---the revision the words name
+    rev: string,
+    ---the change the revision makes
+    change: vcs.Change,
+}
+
 ---Pick the checks that the words typed after the command select.
 ---
----A run with paths keeps the files checks alone, and the paths it names go back with them.
+---A run with paths keeps the files checks alone, and the paths it names go back with them. A run
+---with a revision keeps the files and change checks, and the files the revision leaves go back in
+---place of paths.
 ---@param table_spec the spec that holds the check table and the `only` and `skip` flags
 ---@param all the check table
 ---@param rest the words after the command words
 ---@param after how many of them follow `--`
 ---@param root the project root, which the paths start from
 ---@return the picked checks, nil when the words do not parse, name no check or refuse the paths
----@return the paths the words name, as typed
+---@return the paths the words name, as typed, or the files the revision leaves
+---@return the revision the words name with the change it makes, nil for a run with none
 local function pick_checks(
     table_spec: command.Spec,
     all: Checks,
     rest: { string },
     after: number,
     root: string
-): (Checks?, { string })
+): (Checks?, { string }, RevRun?)
     -- Drop the KEY=value words as the command does before it parses its words
     local words = with_dashes(rest, after)
     if not table_spec.positional then
@@ -674,30 +684,47 @@ local function pick_checks(
     end
     local opts, args = spec.parse(table_spec, words)
     if not opts then
-        return nil, {}
+        return nil, {}, nil
     end
     local only = shape.words(opts.only)
     local picked = lintset.select_checks(all, only, shape.words(opts.skip))
     local paths = shape.words(shape.field(args, "paths"))
+    local rev = shape.text(opts.rev)
+    if rev and picked then
+        -- Keep the files and change checks of a revision, and leave a refusal to the command
+        local change = if #paths == 0 then vcs.change_at(root, rev) else nil
+        local narrowed = if change then lintset.narrow_rev(picked, only) else nil
+        if not (change and narrowed) then
+            return nil, paths, nil
+        end
+        return narrowed.kept, vcs.present(change), { rev = rev, change = change }
+    end
     if not picked or #paths == 0 then
-        return picked, paths
+        return picked, paths, nil
     end
 
     -- Keep the files checks of a run that names paths, and leave a refusal to the command
     local resolved = lintset.resolve_paths(root, paths)
     local narrowed = if resolved then lintset.narrow(picked, only) else nil
     if not narrowed then
-        return nil, paths
+        return nil, paths, nil
     end
-    return narrowed.kept, paths
+    return narrowed.kept, paths, nil
 end
 
 ---Build the `--only` words that pick exactly the checks of a list, then the paths of the run.
-local function only_argv(list: Checks, paths: { string }): { string }
+---
+---A run with a revision names it in place of the paths, for the checks that stay with the caller.
+local function only_argv(list: Checks, paths: { string }, rev: string?): { string }
     local argv: { string } = {}
     for _, check in ipairs(list) do
         argv[#argv + 1] = "--only"
         argv[#argv + 1] = check.word
+    end
+    if rev then
+        argv[#argv + 1] = "--rev"
+        argv[#argv + 1] = rev
+        return argv
     end
     for _, path in ipairs(paths) do
         argv[#argv + 1] = path
@@ -765,9 +792,10 @@ local function run_checks_here(
     script: string,
     table_spec: command.Spec,
     list: Checks,
-    paths: { string }
+    paths: { string },
+    rev: string?
 ): number
-    local argv = only_argv(list, paths)
+    local argv = only_argv(list, paths, rev)
     local here_ctx = table.clone(ctx)
     here_ctx.argv = argv
     here_ctx.args = argv
@@ -788,8 +816,10 @@ type SplitRun = {
     table_spec: command.Spec,
     ---where each check of the run goes
     plan: lintset.Placement<any>,
-    ---the paths the run names, as typed
+    ---the paths the run names, as typed, or the files its revision leaves
     paths: { string },
+    ---the revision the run names and the change it makes, nil for a run with none
+    rev: RevRun?,
     ---the arguments for the job when every check goes to it
     args: { string },
     ---how to start the job
@@ -804,14 +834,34 @@ type SplitRun = {
 local function run_split(split: SplitRun): number
     -- Say why a check went to ci or was left out
     local plan = split.plan
+    local at = split.rev
     for _, line in ipairs(plan.notes) do
         command.note(line)
+    end
+
+    -- Refuse a job for a revision whose files differ from the tree ci would read
+    if at and #plan.ci > 0 then
+        local drift = vcs.drift(split.ctx.root, at.change)
+        if #drift > 0 then
+            return command.usage_error(
+                split.ctx,
+                `The file {drift[1]} differs between {at.rev} and the working tree, and ci reads `
+                    .. `the tree. Run from a workspace at {at.rev}.`
+            )
+        end
     end
 
     -- Run the checks that stay with the caller first
     local code = 0
     if #plan.here > 0 then
-        code = run_checks_here(split.ctx, split.script, split.table_spec, plan.here, split.paths)
+        code = run_checks_here(
+            split.ctx,
+            split.script,
+            split.table_spec,
+            plan.here,
+            split.paths,
+            at and at.rev
+        )
     end
     if code ~= 0 or #plan.ci == 0 then
         local state = if #plan.ci > 0 then Job.BLOCKED else Job.NONE
@@ -819,10 +869,17 @@ local function run_split(split: SplitRun): number
         return code
     end
 
+    -- Start no job for a revision that leaves no file, which a job would take for the whole tree
+    if at and #split.paths == 0 then
+        command.note("The revision leaves no file for ci.")
+        command.note(summary_line(plan, { state = Job.NONE }))
+        return 0
+    end
+
     -- Start the job with only the checks that did not run here
     local job_ctx = split.ctx
     local args = split.args
-    if #plan.here > 0 or #plan.notes > 0 then
+    if #plan.here > 0 or #plan.notes > 0 or at then
         args = only_argv(plan.ci, split.paths)
         job_ctx = table.clone(split.ctx)
         job_ctx.args = args
@@ -1252,13 +1309,14 @@ function M.main(parsed: Globals): number?
     -- Place the checks the typed words select, for a command that holds a check table
     local plan: lintset.Placement<any>?
     local paths: { string } = {}
+    local at: RevRun?
     local unpicked = false
     if row_spec and row_spec.checks and not (on_remote_host or source or is_global) then
         local all = row_spec.checks :: Checks
         local picked: Checks?
-        picked, paths = pick_checks(row_spec, all, rest, parsed.after, project_root)
+        picked, paths, at = pick_checks(row_spec, all, rest, parsed.after, project_root)
         if picked then
-            plan = lintset.place(all, picked, { remote = parsed.remote })
+            plan = lintset.place(all, picked, { remote = parsed.remote, rev = at ~= nil })
         else
             unpicked = true
         end
@@ -1283,6 +1341,7 @@ function M.main(parsed: Globals): number?
                 table_spec = row_spec,
                 plan = plan,
                 paths = paths,
+                rev = at,
                 args = job_args,
                 flags = flags,
             })
@@ -1308,6 +1367,7 @@ function M.main(parsed: Globals): number?
                 table_spec = row_spec,
                 plan = plan,
                 paths = paths,
+                rev = at,
                 args = rest,
                 flags = flags,
             })

@@ -24,9 +24,15 @@ type LintFields = {
     report: string?,
     ---the paths a run narrows `files` to, relative to the root, nil for the whole tree
     paths: { string }?,
+    ---the commit whose content the run judges, nil for the working tree
+    at: string?,
+    ---the files that commit holds among those a `--rev` run touches, nil for the working tree
+    rev_files: { string }?,
 }
 
 type LintMethods = {
+    ---read a project file from the working tree, or from the run's commit when it has one
+    read: (self: Lint, file: string) -> (string?, string?),
     ---print the name of the check that starts
     step: (self: Lint, name: string) -> (),
     ---record a failure found by an inline check
@@ -1529,6 +1535,36 @@ function M.narrow<S>(picked: { Check<S> }, only: { string }): (Narrowed<S>?, str
     return narrowed, nil
 end
 
+---Narrow the selected checks to the files and change checks, for a run that names a revision.
+---
+---A tree check that `only` names by its own word is a refusal, and so is a selection with no files
+---or change check left. A category word leaves its tree checks out without one.
+---@param picked the checks the words selected, from `select_checks`
+---@param only the words `--only` gave
+---@return the kept and the left out checks, nil with the reason when the revision refuses the words
+function M.narrow_rev<S>(picked: { Check<S> }, only: { string }): (Narrowed<S>?, string?)
+    local named: { [string]: boolean } = {}
+    for _, word in ipairs(only) do
+        named[word] = true
+    end
+    local narrowed: Narrowed<S> = { kept = {}, left = {} }
+    for _, check in ipairs(picked) do
+        if M.judges_of(check) ~= Judges.TREE then
+            table.insert(narrowed.kept, check)
+        elseif named[check.word] then
+            return nil,
+                `The check {check.word} judges the tree and cannot run beside --rev. `
+                    .. "Run it with no --rev."
+        else
+            table.insert(narrowed.left, check)
+        end
+    end
+    if #narrowed.kept == 0 then
+        return nil, "The revision leaves no check to run: the selection judges no files or change."
+    end
+    return narrowed, nil
+end
+
 ---Join the words of some checks, for the line that names the ones a run leaves out.
 ---@param left the checks to name
 ---@return the words, in table order, separated by commas
@@ -1559,12 +1595,12 @@ export type Placement<S> = {
 ---when its tools are, and goes to ci when one is missing.
 ---@param checks the whole table, which tells the checks the selection left out
 ---@param picked the checks the words selected, from `select_checks`
----@param opts `remote` is true when the run asked for ci with `--remote`
+---@param opts `remote` is true for `--remote`, and `rev` when a revision keeps change checks here
 ---@return the checks of each place, in table order
 function M.place<S>(
     checks: { Check<S> },
     picked: { Check<S> },
-    opts: { remote: boolean }
+    opts: { remote: boolean, rev: boolean? }
 ): Placement<S>
     local placement: Placement<S> = { here = {}, ci = {}, left = {}, notes = {} }
     local chosen: { [string]: boolean } = {}
@@ -1576,12 +1612,18 @@ function M.place<S>(
             table.insert(placement.left, check)
             continue
         end
-        if not M.is_here(check) and (M.is_heavy(check) or opts.remote) then
+        local bound = M.is_here(check) or (opts.rev == true and M.judges_of(check) == Judges.CHANGE)
+        if not bound and (M.is_heavy(check) or opts.remote) then
             table.insert(placement.ci, check)
             continue
         end
+        local subject = check
+        if bound and not M.is_here(check) then
+            subject = table.clone(check)
+            subject.here = true
+        end
         local ci = false
-        local gap, line = M.tool_gap(check, ci)
+        local gap, line = M.tool_gap(subject, ci)
         if gap == M.Gap.RUN then
             table.insert(placement.here, check)
         else
@@ -1843,6 +1885,78 @@ local function files_rg(lint: LintFields, query: Query): { string }
     return files
 end
 
+local function glob_part(part: string): string
+    local escaped = part:gsub("[%^%$%(%)%%%.%[%]%+%-]", "%%%0")
+    escaped = escaped:gsub("%*%*", "\2"):gsub("%*", "[^/]*"):gsub("%?", "[^/]")
+    escaped = escaped:gsub("\2", ".*")
+    return escaped
+end
+
+local function glob_patterns(glob: string, whole: boolean): { string }
+    -- Match a name glob as it stands
+    if not whole then
+        return { `^{glob_part(glob)}$` }
+    end
+
+    -- Split a path glob at each `**/`, which stands for no folder or for one or more
+    local parts: { string } = {}
+    local from = 1
+    while true do
+        local at = glob:find("**/", from, true)
+        if not at then
+            parts[#parts + 1] = glob:sub(from)
+            break
+        end
+        parts[#parts + 1] = glob:sub(from, at - 1)
+        from = at + 3
+    end
+    local variants: { string } = { glob_part(parts[1]) }
+    for index = 2, #parts do
+        local grown: { string } = {}
+        for _, prefix in ipairs(variants) do
+            grown[#grown + 1] = prefix .. glob_part(parts[index])
+            grown[#grown + 1] = `{prefix}.-/{glob_part(parts[index])}`
+        end
+        variants = grown
+    end
+    local patterns: { string } = {}
+    for _, variant in ipairs(variants) do
+        patterns[#patterns + 1] = `^{variant}$`
+    end
+    return patterns
+end
+
+local function rev_listed(lint: LintFields, query: Query): { string }
+    -- Match each file of the revision by name against the globs and by path against the ignores
+    local patterns: { string } = {}
+    for _, glob in ipairs(query.globs) do
+        table.insert(patterns, glob_patterns(glob, false)[1])
+    end
+    local ignores: { string } = {}
+    for _, glob in ipairs(query.ignored) do
+        for _, pattern in ipairs(glob_patterns(glob, true)) do
+            table.insert(ignores, pattern)
+        end
+    end
+    local kept: { string } = {}
+    for _, file in ipairs(lint.rev_files or {}) do
+        local name: string = file:match("[^/]*$") or ""
+        local wanted = false
+        for _, pattern in ipairs(patterns) do
+            wanted = wanted or name:find(pattern) ~= nil
+        end
+        for _, pattern in ipairs(ignores) do
+            wanted = wanted and not file:find(pattern)
+        end
+        if wanted and not file:find("^target/") and not file:find("/target/", 1, true) then
+            if visible(lint, file, query) then
+                kept[#kept + 1] = file
+            end
+        end
+    end
+    return kept
+end
+
 local function covered(paths: { string }?, file: string): boolean
     if paths == nil then
         return true
@@ -1853,6 +1967,22 @@ local function covered(paths: { string }?, file: string): boolean
         end
     end
     return false
+end
+
+---Read a project file as the run judges it.
+---
+---A run over a revision reads the file from that commit, and any other run reads the working tree.
+---@param file the path relative to the root
+---@return the text, nil with the reason when the file cannot be read
+function LintImpl.read(self: Lint, file: string): (string?, string?)
+    if self.at == nil then
+        return fs.read(fs.join(self.root, file))
+    end
+    local text = vcs.file_at(self.root, self.at, file)
+    if text == nil then
+        return nil, `the commit {self.at} holds no such file`
+    end
+    return text, nil
 end
 
 ---Say whether a file lies at or under one of the run's paths.
@@ -1877,6 +2007,9 @@ function LintImpl.files(self: Lint, globs: { string }, opts: { hidden: boolean? 
         ignored = ignore_globs(self.root),
         hidden = opts and opts.hidden,
     }
+    if self.rev_files then
+        return rev_listed(self, query)
+    end
     local listed = files_jj(self, query) or files_git(self, query) or files_rg(self, query)
     if self.paths == nil then
         return listed
@@ -2273,7 +2406,7 @@ end
 ---@param file the path relative to the root
 ---@return nil after the failure
 local function read_or_fail(lint: Lint, name: string, file: string): string?
-    local text, err = fs.read(fs.join(lint.root, file))
+    local text, err = lint:read(file)
     if not text then
         lint:fail(name, `{file}: cannot read the file: {err}`)
     end

@@ -42,6 +42,17 @@ and change checks out with one line that names them. A path is relative to the p
 or change check that `--only` names by its word beside a path, a path that is no file or folder of
 the project, and a selection with no files check left exit 2.
 
+`dev lint --rev REV` judges the change that REV makes, a revset in a jj project and a commit or a
+range in a git one, to lint a change already committed. A git range `A..B` reads as `A...B`, the
+commits of B that A lacks. The files checks run over the files REV touches and read each one as REV
+holds it, from the version control and never from the working tree. The change checks judge the
+diff of REV and always run where the caller is (ci holds no history). The tree checks are left
+out with one line that names them. A tree check that `--only` names by its word beside `--rev`, a
+path beside `--rev` and a REV that cannot be read exit 2. A files check that runs a tool reads the
+working tree, so it exits 2 when a touched file differs from REV there. A selection that goes to ci
+sends the paths of the touched files and no revision, and it exits 2 as well when a touched file
+differs from REV in the working tree, which ci reads as uploaded. Run from a workspace at REV then.
+
 `--list` prints one row per selected check with its word, its category, its weight, light or heavy,
 and what it judges, in run order. `--explain WORD` prints the description, the tools and the fix
 command of one check, or the checks of one category. Neither flag runs a check, and both run on this
@@ -85,7 +96,7 @@ local EDITION = "2024"
 local ANNOTATION = [[^\s*---\s*@(class|field|alias|enum|type)\b]]
 
 local function read(state: State, file: string): string
-    return fs.read(fs.join(state.root, file)) or ""
+    return state.lint:read(file) or ""
 end
 
 local function language_mode(state: State, file: string): string?
@@ -1688,6 +1699,8 @@ type LintOpts = {
     list: boolean?,
     ---the word of a check or category to describe in place of a run
     explain: string?,
+    ---the revision whose change the run judges, nil for the working tree
+    rev: string?,
 }
 
 local function run_lint(
@@ -1715,9 +1728,34 @@ local function run_lint(
     end
     local picked: { lintset.Check<State> } = selected
 
-    -- Keep the files checks of a run that names paths, and name the checks it leaves out
+    -- Read the revision, keep the files and change checks, and name the checks it leaves out
     local relative: { string }? = nil
-    if #paths > 0 then
+    local rev_change: vcs.Change? = nil
+    local rev_files: { string }? = nil
+    if opts.rev then
+        if #paths > 0 then
+            return command.usage_error(
+                ctx,
+                "A path cannot run beside --rev. Name one or the other."
+            )
+        end
+        local read, why = vcs.change_at(ctx.root, opts.rev)
+        if not read then
+            return command.usage_error(ctx, `The revision {opts.rev} cannot be read: {why}.`)
+        end
+        local narrowed, refusal = lintset.narrow_rev(picked, opts.only or {})
+        if not narrowed then
+            return command.usage_error(ctx, refusal or "The revision leaves no check to run.")
+        end
+        rev_change, picked = read, narrowed.kept
+        rev_files = vcs.present(read)
+        relative = rev_files
+        if #narrowed.left > 0 then
+            command.note(
+                `The revision leaves out the tree checks: {lintset.words_of(narrowed.left)}.`
+            )
+        end
+    elseif #paths > 0 then
         local resolved, missing = lintset.resolve_paths(ctx.root, paths)
         if not resolved then
             return command.usage_error(ctx, missing or "A path is no file or folder.")
@@ -1745,11 +1783,35 @@ local function run_lint(
         command.note(`Lint runs {#picked} of {#checks} checks on request.`)
     end
 
+    -- Refuse a check that runs a tool over the working tree when a file differs from the revision
+    if rev_change then
+        local readers: { lintset.Check<State> } = {}
+        for _, check in ipairs(picked) do
+            local tooled = check.needs ~= nil and #check.needs > 0
+            if
+                tooled
+                and lintset.judges_of(check) == lintset.Judges.FILES
+                and lintset.tool_gap(check, lintset.on_ci()) == "run"
+            then
+                table.insert(readers, check)
+            end
+        end
+        local drift = if #readers > 0 then vcs.drift(ctx.root, rev_change) else {}
+        if #drift > 0 then
+            return command.usage_error(
+                ctx,
+                `The file {drift[1]} differs between {opts.rev} and the working tree, and the checks `
+                    .. `{lintset.words_of(readers)} read the working tree. Run from a workspace at `
+                    .. `{opts.rev}.`
+            )
+        end
+    end
+
     -- Read the working-copy change once, or leave the change checks out when none can be read
-    local change: vcs.Change? = nil
+    local change: vcs.Change? = rev_change
     local judging: { lintset.Check<State> } = {}
     for _, check in ipairs(picked) do
-        if lintset.judges_of(check) == lintset.Judges.CHANGE then
+        if rev_change == nil and lintset.judges_of(check) == lintset.Judges.CHANGE then
             table.insert(judging, check)
         end
     end
@@ -1775,6 +1837,9 @@ local function run_lint(
     -- Gather the Rust files, then run each picked check in order
     local lint = lintset.new(ctx)
     lint.paths = relative
+    if rev_change then
+        lint.at, lint.rev_files = rev_change.at, rev_files
+    end
     local state: State = {
         lint = lint,
         root = ctx.root,
@@ -2263,6 +2328,11 @@ function M.lint(overrides: Overrides?): command.Spec
                 choices = words,
                 remote = false,
                 help = "print what one check or category is, needs and fixes with, and run none",
+            },
+            {
+                name = "rev",
+                kind = "string",
+                help = "judge the change of this revision: jj revset, git commit or range",
             },
         },
         args = {

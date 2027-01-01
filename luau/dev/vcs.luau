@@ -261,7 +261,35 @@ export type Change = {
     files: { string },
     ---the change as a git-format patch, empty for a change that touches nothing
     diff: string,
+    ---the paths the change deletes, which hold nothing at its revision
+    deleted: { string },
+    ---the commit whose content the files hold, nil for the working-copy change
+    at: string?,
 }
+
+local function no_backend(reason: Reason?): string
+    return if reason == Reason.NO_JJ then "jj is not installed" else "the project has no history"
+end
+
+local function read_patch(argv: { string }, backend: Backend, at: string?): (Change?, string?)
+    local diff, code, err = M.read(argv)
+    if code ~= 0 then
+        return nil, M.first_line(err, diff) or `{backend} exited with {code or "no status"}`
+    end
+
+    -- Take each touched path from the headers of the patch, and each deleted one from its mode line
+    local files: { string } = {}
+    local deleted: { string } = {}
+    for line in diff:gmatch("[^\n]+") do
+        local path = line:match("^diff %-%-git a/.- b/(.+)$")
+        if path then
+            files[#files + 1] = path
+        elseif line:find("^deleted file mode ") and #files > 0 then
+            deleted[#deleted + 1] = files[#files]
+        end
+    end
+    return { files = files, diff = diff, deleted = deleted, at = at }, nil
+end
 
 ---Read the working-copy change: `@` in jj and `HEAD` in git.
 ---
@@ -274,8 +302,7 @@ function M.change(root: string): (Change?, string?)
     -- Pick the backend, which a project with no checkout or no jj cannot give
     local backend, reason = M.require(root)
     if backend == nil then
-        return nil,
-            if reason == Reason.NO_JJ then "jj is not installed" else "the project has no history"
+        return nil, no_backend(reason)
     end
 
     -- Read the patch of the working-copy change in one call
@@ -296,20 +323,172 @@ function M.change(root: string): (Change?, string?)
             "HEAD"
         )
     end
-    local diff, code, err = M.read(argv)
-    if code ~= 0 then
-        return nil, M.first_line(err, diff) or `{backend} exited with {code or "no status"}`
-    end
+    return read_patch(argv, backend, nil)
+end
 
-    -- Take each touched path from the headers of the patch
-    local files: { string } = {}
-    for line in diff:gmatch("[^\n]+") do
-        local path = line:match("^diff %-%-git a/.- b/(.+)$")
-        if path then
-            files[#files + 1] = path
+local function resolve_jj(base: { string }, rev: string): (string?, string?)
+    local out, code, err =
+        M.read(M.with(base, "log", "-r", `heads({rev})`, "--no-graph", "-T", 'commit_id ++ "\\n"'))
+    if code ~= 0 then
+        return nil, M.first_line(err, out) or "jj cannot read the revision"
+    end
+    local heads = lines_of(out)
+    if #heads == 0 then
+        return nil, `the revision {rev} names no commit`
+    elseif #heads > 1 then
+        return nil, `the revision {rev} has more than one head`
+    end
+    return heads[1], nil
+end
+
+local function resolve_git(base: { string }, rev: string): (string?, string?, string?)
+    -- Split a range at its last dots, which leave the tip to read and the words of the diff
+    local tip = rev:match("%.%.%.?(.*)$") or rev
+    if tip == "" then
+        tip = "HEAD"
+    end
+    local out, code, err =
+        M.read(M.with(base, "rev-parse", "--verify", "--end-of-options", tip .. "^{commit}"))
+    if code ~= 0 then
+        return nil, nil, M.first_line(err, out) or "git cannot read the revision"
+    end
+    local range = rev:find("..", 1, true) ~= nil
+    if range then
+        local _, rcode, rerr =
+            M.read(M.with(base, "rev-list", "--max-count=1", "--end-of-options", rev))
+        if rcode ~= 0 then
+            return nil, nil, M.first_line(rerr) or "git cannot read the range"
         end
     end
-    return { files = files, diff = diff }, nil
+    return (out:gsub("%s+$", "")), if range then "range" else "commit", nil
+end
+
+---Read the change a revision or a range makes: a revset in jj, a commit or a range in git.
+---
+---The files come from the patch as in `change`, and `at` names the commit whose content they hold,
+---which is the only head of a jj revset and the tip of a git range. A revset with no head or more
+---than one, and a revision the tool cannot read, give a reason. A git range `A..B` reads as
+---`A...B`, the commits of B that A lacks.
+---@param root absolute path of the project root
+---@param rev the revset or the commit or range
+---@return the change, nil when the revision cannot be read
+---@return why nothing was read
+function M.change_at(root: string, rev: string): (Change?, string?)
+    -- Pick the backend, which a project with no checkout or no jj cannot give
+    local backend, reason = M.require(root)
+    if backend == nil then
+        return nil, no_backend(reason)
+    end
+
+    -- Resolve the revision to the commit that holds the content, or refuse one it cannot read
+    local base = M.base(root, backend, { quiet = true })
+    if backend == M.JJ then
+        local at, why = resolve_jj(base, rev)
+        if not at then
+            return nil, why
+        end
+        return read_patch(M.with(base, "diff", "-r", rev, "--git"), backend, at)
+    end
+    local at, kind, why = resolve_git(base, rev)
+    if not at then
+        return nil, why
+    end
+    local from_base = if rev:find("...", 1, true) then rev else (rev:gsub("%.%.", "...", 1))
+    local argv = M.with(
+        base,
+        "-c",
+        "core.quotepath=false",
+        "diff",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-renames",
+        "--end-of-options",
+        from_base
+    )
+    if kind == "commit" then
+        argv = M.with(
+            base,
+            "-c",
+            "core.quotepath=false",
+            "show",
+            "--format=",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-renames",
+            "-m",
+            "--first-parent",
+            "--end-of-options",
+            rev
+        )
+    end
+    return read_patch(argv, backend, at)
+end
+
+---Read a file as a commit holds it.
+---@param root absolute path of the project root
+---@param at the commit id, from a change's `at`
+---@param file the path relative to the root
+---@return the text, nil when the commit has no such file or the read fails
+function M.file_at(root: string, at: string, file: string): string?
+    local backend = M.require(root)
+    if backend == nil then
+        return nil
+    end
+    local base = M.base(root, backend, { quiet = true })
+    local argv = M.with(base, "show", `{at}:{file}`)
+    if backend == M.JJ then
+        local quoted = file:gsub('[\\"]', "\\%0")
+        argv = M.with(base, "file", "show", "-r", at, `root-file:"{quoted}"`)
+    end
+    local out, code = M.read(argv)
+    if code ~= 0 then
+        return nil
+    end
+    return out
+end
+
+---List the files a change touches and its commit still holds.
+---@param change the change, from `change_at`
+---@return the paths, in the order the change lists them, without the deleted ones
+function M.present(change: Change): { string }
+    local gone: { [string]: boolean } = {}
+    for _, file in ipairs(change.deleted) do
+        gone[file] = true
+    end
+    local kept: { string } = {}
+    for _, file in ipairs(change.files) do
+        if not gone[file] then
+            kept[#kept + 1] = file
+        end
+    end
+    return kept
+end
+
+---List the files a change touches that differ between its commit and the working tree.
+---
+---A file the change deletes differs when the tree still holds it, and a file the tree lacks differs
+---too. A change that is the working copy has no commit to compare and differs nowhere.
+---@param root absolute path of the project root
+---@param change the change, from `change_at`
+---@return the paths, in the order the change lists them
+function M.drift(root: string, change: Change): { string }
+    local at = change.at
+    local differ: { string } = {}
+    if at == nil then
+        return differ
+    end
+    local gone: { [string]: boolean } = {}
+    for _, file in ipairs(change.deleted) do
+        gone[file] = true
+    end
+    for _, file in ipairs(change.files) do
+        local tree = fs.read(fs.join(root, file))
+        local held = if gone[file] then nil else M.file_at(root, at, file)
+        if tree ~= held then
+            differ[#differ + 1] = file
+        end
+    end
+    return differ
 end
 
 ---Pick `master` or `main`, whichever the list holds.

@@ -104,6 +104,18 @@ the project and a selection with no files check left. A category word leaves
 its tree and change checks out with no error. A selection made of light files
 checks starts no ci call.
 
+`dev lint --rev REV` judges the change that REV makes, a revset in jj and a
+commit or a range in git, where `A..B` reads as `A...B`. The files checks run
+over the files REV touches and read each one as REV holds it from the version
+control, never from the working tree. The change checks get the diff of REV and
+always run where the caller is (ci holds no history). The tree checks are
+left out with one line. A tree check that `--only` names beside `--rev`, a path
+beside `--rev` and a REV that cannot be read exit 2. A files check that runs a
+tool reads the working tree, so it exits 2 when a touched file differs from REV
+there. A selection that goes to ci sends the paths of the touched files and no
+revision, and exits 2 when a touched file differs from REV in the working tree,
+which ci reads as uploaded. Run from a workspace at REV then.
+
 A check may also declare three more fields. `heavy = true` marks a check too
 costly to run where the caller is, and every other check is light: the mark is
 set by hand and no tool list derives it. Only clippy sets it in the Rust set. A

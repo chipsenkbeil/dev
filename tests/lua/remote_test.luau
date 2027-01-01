@@ -2300,3 +2300,66 @@ test("--local still refuses a heavy selection under an agent name", function()
     ok(not out:find("ran:", 1, true), out)
     eq(log, "")
 end)
+
+local function rev_setup(): (string, string)
+    -- Make the build check a heavy files check and declare the revision flag
+    local source = CHECKED:gsub(
+        '{ word = "build", category = "clippy", judges = "tree", heavy',
+        function()
+            return '{ word = "build", category = "clippy", judges = "files", '
+                .. 'globs = { "*.rs" }, heavy'
+        end
+    )
+    source = source:gsub('{ name = "skip", kind = "string", repeatable = true },', function()
+        return '{ name = "skip", kind = "string", repeatable = true },\n'
+            .. '        { name = "rev", kind = "string" },'
+    end)
+    local root, base = setup({ ["test.luau"] = source })
+
+    -- Commit one file to leave the revision touching that file alone
+    assert(fs.write(root .. "/a.rs", "x\n"))
+    support.git(root, "init", "-q", "-b", "master")
+    support.git(root, "add", "a.rs")
+    support.git(root, "commit", "-q", "-m", "base")
+    return root, base
+end
+
+test("a heavy selection under rev sends the touched paths to ci", function()
+    -- Run the whole table over the committed file under an agent name
+    local root, base = rev_setup()
+    local out, code, log = dev(root, base, { "test", "--rev", "HEAD" }, { DEV_AGENT = AGENT })
+    eq(code, 0, out)
+
+    -- Keep the change check and the light checks here, with the revision
+    ok(out:find("ran:fmt,style,audit\n", 1, true), out)
+
+    -- Hand the job the heavy check and the touched path, with no revision
+    ok(log:find("[--] [--only] [build] [a.rs]\n", 1, true), log)
+    ok(not log:find("--rev", 1, true), log)
+end)
+
+test("a heavy selection under rev exits 2 when a touched file differs from the revision", function()
+    -- Change the committed file in the working tree, which ci would read in place of the revision
+    local root, base = rev_setup()
+    assert(fs.write(root .. "/a.rs", "y\n"))
+    local out, code, log = dev(root, base, { "test", "--rev", "HEAD" }, { DEV_AGENT = AGENT })
+
+    -- Refuse before anything runs here or on ci, and name the file
+    eq(code, 2, out)
+    ok(out:find("The file a.rs differs between HEAD and the working tree", 1, true), out)
+    ok(not out:find("ran:", 1, true), out)
+    eq(log, "")
+end)
+
+test("a heavy selection under rev starts no ci job for a revision that only deletes", function()
+    -- Commit the removal of the only file
+    local root, base = rev_setup()
+    support.git(root, "rm", "-q", "a.rs")
+    support.git(root, "commit", "-q", "-m", "remove")
+    local out, code, log = dev(root, base, { "test", "--rev", "HEAD" }, { DEV_AGENT = AGENT })
+
+    -- Expect the note, a clean exit and no job
+    eq(code, 0, out)
+    ok(out:find("The revision leaves no file for ci.", 1, true), out)
+    eq(log, "")
+end)

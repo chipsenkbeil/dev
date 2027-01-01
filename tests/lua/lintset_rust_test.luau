@@ -601,6 +601,207 @@ test("a change check judges the working copy change by default", function()
     ok(not narrowed:find("files ", 1, true), narrowed)
 end)
 
+local function rev_project(): string
+    -- Make a project whose change check prints the files and whether the diff adds a struct
+    return change_project(
+        lines(
+            '        local found = ctx.change and table.concat(ctx.change.files, ",") or "none"',
+            '        lint:fail("mine-change", "files " .. found)',
+            '        local diff = ctx.change and ctx.change.diff or ""',
+            '        lint:fail("mine-change", "diff " .. (diff:match("%+pub struct (B);") or "none"))'
+        )
+    )
+end
+
+local REV_WORDS = { "lint", "--only", "mine-change", "--only", "luau-summaries" }
+
+local function with_rev(rev: string): { string }
+    local args = table.clone(REV_WORDS)
+    args[#args + 1] = "--rev"
+    args[#args + 1] = rev
+    return args
+end
+
+local FIXED_DOC = lines("---Add a thing.", "local function add() end", "")
+
+test("rev reads the files and the diff of a git commit", function()
+    -- Commit the sources, then add a struct in a second commit, and fix the doc in the tree only
+    local root = rev_project()
+    support.git(root, "init", "-q", "-b", "master")
+    support.git(root, "add", "-A")
+    support.git(root, "commit", "-q", "-m", "base")
+    assert(
+        fs.write(
+            root .. "/src/lib.rs",
+            lines("#[derive(Clone, Debug)]", "pub struct A;", "pub struct B;", "")
+        )
+    )
+    support.git(root, "commit", "-q", "-a", "-m", "second")
+    assert(fs.write(root .. "/src/doc.luau", FIXED_DOC))
+
+    -- Expect the change checks to get the diff of the first commit, which holds no struct B
+    local out, code = support.dev(root, with_rev("HEAD~1"))
+    eq(code, 1)
+    contains(
+        out,
+        "files .dev/commands/lint.luau,.dev/project/lint.luau,Cargo.toml,src/doc.luau,src/lib.rs"
+    )
+    contains(out, "diff none")
+
+    -- Expect the files checks to read the bare summary the commit holds, not the fixed tree
+    contains(out, "src/doc.luau:1: a doc summary must end in a period, add one")
+    local tree_out, tree_code = support.dev(root, { "lint", "--only", "luau-summaries" })
+    eq(tree_code, 0)
+    ok(not tree_out:find("a doc summary must end", 1, true), tree_out)
+
+    -- Expect the second commit to hold the struct in its diff and only the file it touches
+    local second, second_code = support.dev(root, with_rev("HEAD"))
+    fs.remove(root, { recursive = true })
+    eq(second_code, 1)
+    contains(second, "files src/lib.rs\n")
+    contains(second, "diff B\n")
+    ok(not second:find("a doc summary must end", 1, true), second)
+end)
+
+test("rev reads the files and the diff of a git range", function()
+    -- Commit three times, leaving the manifest to the first commit and the doc to the last
+    local root = rev_project()
+    support.git(root, "init", "-q", "-b", "master")
+    support.git(root, "add", "-A")
+    support.git(root, "commit", "-q", "-m", "base")
+    assert(
+        fs.write(
+            root .. "/src/lib.rs",
+            lines("#[derive(Clone, Debug)]", "pub struct A;", "pub struct B;", "")
+        )
+    )
+    support.git(root, "commit", "-q", "-a", "-m", "second")
+    assert(fs.write(root .. "/src/doc.luau", lines("---Add more", "local function add() end", "")))
+    support.git(root, "commit", "-q", "-a", "-m", "third")
+    assert(fs.write(root .. "/src/doc.luau", FIXED_DOC))
+
+    -- Expect the range to hold the files and the patch of the last two commits and not the first
+    local out, code = support.dev(root, with_rev("HEAD~2..HEAD"))
+    fs.remove(root, { recursive = true })
+    eq(code, 1)
+    contains(out, "files src/doc.luau,src/lib.rs\n")
+    ok(not out:find("Cargo.toml", 1, true), out)
+    contains(out, "diff B\n")
+    contains(out, "src/doc.luau:1: a doc summary must end in a period, add one")
+end)
+
+test("rev reads the files and the diff of a jj revset", function()
+    -- Leave the case out where jj is missing
+    if not support.has_tool("jj") then
+        print("skip - jj is not installed")
+        return
+    end
+
+    -- Commit the sources with jj and then fix the doc in the working copy only
+    local root = rev_project()
+    support.quietly({ "jj", "git", "init", root }, support.JJ_IDENT)
+    support.quietly({ "jj", "-R", root, "commit", "-m", "base" }, support.JJ_IDENT)
+    assert(fs.write(root .. "/src/doc.luau", FIXED_DOC))
+
+    -- Expect the change checks to get the files of the revset and the files checks its content
+    local out, code = support.dev(root, with_rev("@-"), { env = support.JJ_IDENT })
+    fs.remove(root, { recursive = true })
+    eq(code, 1)
+    contains(out, "Cargo.toml,src/doc.luau,src/lib.rs")
+    contains(out, "diff none")
+    contains(out, "src/doc.luau:1: a doc summary must end in a period, add one")
+end)
+
+test("a tree check named beside rev is a usage error", function()
+    local root = rev_project()
+    support.git(root, "init", "-q", "-b", "master")
+    support.git(root, "add", "-A")
+    support.git(root, "commit", "-q", "-m", "base")
+
+    -- Name a tree check, and a category that leaves nothing but tree checks
+    local out, code = support.dev(root, { "lint", "--only", "fmt", "--rev", "HEAD" })
+    eq(code, 2)
+    contains(
+        out,
+        "The check fmt judges the tree and cannot run beside --rev. Run it with no --rev."
+    )
+    local tree_out, tree_code = support.dev(root, { "lint", "--only", "clippy", "--rev", "HEAD" })
+    fs.remove(root, { recursive = true })
+    eq(tree_code, 2)
+    contains(tree_out, "The revision leaves no check to run")
+end)
+
+test("a path beside rev is a usage error", function()
+    local root = rev_project()
+    support.git(root, "init", "-q", "-b", "master")
+    support.git(root, "add", "-A")
+    support.git(root, "commit", "-q", "-m", "base")
+    local out, code = support.dev(root, { "lint", "--rev", "HEAD", "src" })
+    fs.remove(root, { recursive = true })
+    eq(code, 2)
+    contains(out, "A path cannot run beside --rev.")
+    ok(not out:find("These checks failed", 1, true), out)
+end)
+
+test("a rev that cannot be read exits 2", function()
+    -- Name a commit that does not exist, and a project that has no history
+    local root = rev_project()
+    support.git(root, "init", "-q", "-b", "master")
+    support.git(root, "add", "-A")
+    support.git(root, "commit", "-q", "-m", "base")
+    local out, code = support.dev(root, with_rev("nosuchrev"))
+    eq(code, 2)
+    contains(out, "The revision nosuchrev cannot be read")
+    fs.remove(root, { recursive = true })
+    local bare = rev_project()
+    local bare_out, bare_code = support.dev(bare, with_rev("HEAD"))
+    fs.remove(bare, { recursive = true })
+    eq(bare_code, 2)
+    contains(bare_out, "the project has no history")
+end)
+
+test("rev exits 2 when a tool check would read a file that differs from the revision", function()
+    -- Commit the sources and change one in the working tree
+    local root = rev_project()
+    support.git(root, "init", "-q", "-b", "master")
+    support.git(root, "add", "-A")
+    support.git(root, "commit", "-q", "-m", "base")
+    assert(fs.write(root .. "/src/lib.rs", lines("#[derive(Clone, Debug)]", "pub struct A;", "")))
+
+    -- Expect the derive check, which reads the tree with ripgrep, to refuse and name the file
+    local out, code = support.dev(root, { "lint", "--only", "derive-order", "--rev", "HEAD" })
+    fs.remove(root, { recursive = true })
+    eq(code, 2)
+    contains(out, "The file src/lib.rs differs between HEAD and the working tree")
+    ok(not out:find("These checks failed", 1, true), out)
+end)
+
+test("rev runs a tool check when the working tree matches the revision", function()
+    -- Commit the sources and leave the tree as committed
+    local root = rev_project()
+    support.git(root, "init", "-q", "-b", "master")
+    support.git(root, "add", "-A")
+    support.git(root, "commit", "-q", "-m", "base")
+
+    -- Expect the derive check to end as it does with no revision, with no refusal
+    local out, code = support.dev(root, { "lint", "--only", "derive-order", "--rev", "HEAD" })
+    local _, tree_code = support.dev(root, { "lint", "--only", "derive-order" })
+    fs.remove(root, { recursive = true })
+    eq(code, tree_code)
+    ok(not out:find("differs between", 1, true), out)
+end)
+
+test("rev names the tree checks it leaves out", function()
+    -- Name a category that holds both tree checks and files checks
+    local root = rev_project()
+    support.git(root, "init", "-q", "-b", "master")
+    support.git(root, "add", "-A")
+    support.git(root, "commit", "-q", "-m", "base")
+    local out = support.dev(root, { "lint", "--only", "tools", "--rev", "HEAD" })
+    fs.remove(root, { recursive = true })
+    contains(out, "The revision leaves out the tree checks:")
+end)
+
 test("a project with no history leaves the change checks out and names them", function()
     local root = change_project('        lint:fail("mine-change", "ran")')
     local out, code = support.dev(root, { "lint", "--only", "mine-change" })
