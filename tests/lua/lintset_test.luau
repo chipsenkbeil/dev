@@ -2028,15 +2028,32 @@ local function table_of_checks()
         {
             word = "fmt",
             category = "tools",
+            judges = "tree",
             description = "Formats.",
             fix = "dev fmt",
             run = nothing,
         },
-        { word = "stylua", category = "tools", description = "Styles.", run = nothing },
-        { word = "derive-order", category = "rust", description = "Orders.", run = nothing },
+        {
+            word = "stylua",
+            category = "tools",
+            judges = "files",
+            globs = { "*.lua" },
+            description = "Styles.",
+            run = nothing,
+        },
+        {
+            word = "derive-order",
+            category = "rust",
+            judges = "files",
+            globs = { "*.rs" },
+            description = "Orders.",
+            run = nothing,
+        },
         {
             word = "manifests",
             category = "rust",
+            judges = "files",
+            globs = { "Cargo.toml" },
             description = "Manifests.",
             needs = { { binary = "yq", hint = "Install yq." } },
             run = nothing,
@@ -2223,8 +2240,8 @@ test("explain_lines describes a check, a category and refuses an unknown word", 
     eq(lintset.explain_lines(checks, "mine")[3], "description: no description")
     local category = lintset.explain_lines(checks, "rust")
     eq(category[1], "rust: 2 checks")
-    ok(category[2]:find("^derive%-order%s+rust%s+light%s+Orders%.$"), category[2])
-    ok(category[3]:find("^manifests%s+rust%s+light%s+Manifests%.$"), category[3])
+    ok(category[2]:find("^derive%-order%s+rust%s+light%s+files%s+Orders%.$"), category[2])
+    ok(category[3]:find("^manifests%s+rust%s+light%s+files%s+Manifests%.$"), category[3])
 
     -- Expect an unknown word to name the words
     local lines, why = lintset.explain_lines(checks, "nope")
@@ -2236,15 +2253,189 @@ test("explain_lines describes a check, a category and refuses an unknown word", 
     )
 end)
 
-test("list_lines writes one aligned row per check with its weight", function()
+test("list_lines writes one aligned row per check with its weight and what it judges", function()
     local checks = table_of_checks()
     checks[1].heavy = true
-    eq(lintset.list_lines(checks), {
-        "fmt           tools  heavy",
-        "stylua        tools  light",
-        "derive-order  rust   light",
-        "manifests     rust   light",
+    table.insert(checks, {
+        word = "audit",
+        category = "history",
+        judges = "change",
+        description = "Audits.",
+        run = function(_: any) end,
     })
+    table.insert(checks, { word = "mine", category = "project", run = function(_: any) end })
+    eq(lintset.list_lines(checks), {
+        "fmt           tools    heavy  tree",
+        "stylua        tools    light  files",
+        "derive-order  rust     light  files",
+        "manifests     rust     light  files",
+        "audit         history  light  change",
+        "mine          project  light  tree",
+    })
+end)
+
+test(
+    "join_checks refuses a table check that declares no judges or a files check no globs",
+    function()
+        -- Expect a missing judges value to raise naming the word
+        local missing = table_of_checks()
+        missing[1].judges = nil
+        raises(function()
+            lintset.join_checks(missing, {})
+        end, "^The check fmt declares no judges%.$")
+
+        -- Expect a files check with no globs, or an empty list, to raise naming the word
+        local bare = table_of_checks()
+        bare[2].globs = nil
+        raises(function()
+            lintset.join_checks(bare, {})
+        end, "^The check stylua judges files and declares no globs%.$")
+        local empty = table_of_checks()
+        empty[2].globs = {}
+        raises(function()
+            lintset.join_checks(empty, {})
+        end, "^The check stylua judges files and declares no globs%.$")
+
+        -- Expect an added check to join with neither
+        local joined = lintset.join_checks(table_of_checks(), {
+            { word = "mine", category = "project", run = function(_: any) end },
+        })
+        eq(lintset.judges_of(joined[5]), "tree")
+    end
+)
+
+test("narrow keeps the files checks and leaves the tree and change checks out", function()
+    -- Add a change check to the table and narrow the whole selection
+    local checks = table_of_checks()
+    table.insert(checks, {
+        word = "audit",
+        category = "history",
+        judges = "change",
+        description = "Audits.",
+        run = function(_: any) end,
+    })
+    local narrowed = lintset.narrow(checks, {})
+    eq(words_of(narrowed.kept), { "stylua", "derive-order", "manifests" })
+    eq(words_of(narrowed.left), { "fmt", "audit" })
+    eq(lintset.words_of(narrowed.left), "fmt, audit")
+
+    -- Expect a category word to leave its tree check out without a refusal
+    local by_category = lintset.narrow(lintset.select_checks(checks, { "tools" }, {}), { "tools" })
+    eq(words_of(by_category.kept), { "stylua" })
+    eq(words_of(by_category.left), { "fmt" })
+end)
+
+test("narrow refuses a tree or change check that only names by its word", function()
+    local checks = table_of_checks()
+    table.insert(checks, {
+        word = "audit",
+        category = "history",
+        judges = "change",
+        description = "Audits.",
+        run = function(_: any) end,
+    })
+    local tree, tree_why = lintset.narrow(checks, { "fmt" })
+    eq(tree, nil)
+    eq(tree_why, "The check fmt judges the tree and cannot run beside a path. Run it with no path.")
+    local change, change_why = lintset.narrow(checks, { "audit" })
+    eq(change, nil)
+    ok(change_why:find("The check audit judges the change and cannot run", 1, true), change_why)
+end)
+
+test("narrow refuses a selection that holds no files check", function()
+    local only_tree = lintset.select_checks(table_of_checks(), { "fmt" }, {})
+    local narrowed, why = lintset.narrow(only_tree, {})
+    eq(narrowed, nil)
+    ok(why:find("The paths leave no check to run", 1, true), why)
+end)
+
+test("resolve_paths folds dots and refuses a path outside the project", function()
+    -- Build a project with a nested folder and a file
+    local root = assert(fs.realpath(support.tempdir()))
+    assert(fs.mkdir(`{root}/src/deep`, { parents = true }))
+    assert(fs.write(`{root}/src/a.rs`, "x\n"))
+
+    -- Expect relative, dotted and absolute spellings to fold to one path under the root
+    eq(lintset.resolve_paths(root, { "src", "./src/a.rs", "src/deep/..", `{root}/src/a.rs` }), {
+        "src",
+        "src/a.rs",
+        "src",
+        "src/a.rs",
+    })
+    eq(lintset.resolve_paths(root, { "." }), { "" })
+
+    -- Expect a missing path, a climb out of the root and an outside absolute path to be refused
+    for _, given in ipairs({ "nope", "../x", "src/../../x", "/etc" }) do
+        local resolved, why = lintset.resolve_paths(root, { given })
+        eq(resolved, nil)
+        eq(why, `The path {given} is no file or folder of the project.`)
+    end
+    fs.remove(root, { recursive = true })
+end)
+
+test("a lint run with paths lists only the files at or under them", function()
+    -- Build a project with two folders that share a prefix and a file at the root
+    local root = assert(fs.realpath(support.tempdir()))
+    assert(fs.mkdir(`{root}/src`, { parents = true }))
+    assert(fs.mkdir(`{root}/srcx`, { parents = true }))
+    assert(fs.write(`{root}/src/a.rs`, "x\n"))
+    assert(fs.write(`{root}/srcx/b.rs`, "x\n"))
+    assert(fs.write(`{root}/c.rs`, "x\n"))
+    local lint = lintset.new({ root = root, verbose = 0 })
+
+    -- Expect a folder path to keep its files and not a sibling that shares its prefix
+    lint.paths = { "src", "c.rs" }
+    local listed = lint:files({ "*.rs" })
+    table.sort(listed)
+    eq(listed, { "c.rs", "src/a.rs" })
+    eq(lint:covers("src/a.rs"), true)
+    eq(lint:covers("srcx/b.rs"), false)
+
+    -- Expect the whole tree once the run has no paths, or the path for the project
+    lint.paths = { "" }
+    eq(#lint:files({ "*.rs" }), 3)
+    lint.paths = nil
+    eq(lint:covers("srcx/b.rs"), true)
+    fs.remove(root, { recursive = true })
+end)
+
+test("lint_module reads the judges and the globs of a project check", function()
+    -- Load a list with a files check and a change check
+    local root = lint_file(table.concat({
+        "return {",
+        '    { word = "one", category = "mine", judges = "files", globs = { "*.md" },',
+        "      run = function(lint, ctx) end },",
+        '    { word = "two", category = "mine", judges = "change",',
+        "      run = function(lint, ctx) end },",
+        "}",
+        "",
+    }, "\n"))
+    local list = lintset.lint_module(root)
+    fs.remove(root, { recursive = true })
+    eq(list[1].judges, "files")
+    eq(list[1].globs, { "*.md" })
+    eq(list[2].judges, "change")
+
+    -- Expect a judges value that is none of the three, and a files check with no globs, to fail
+    local function fails(body: string, message: string)
+        local bad = lint_file(body)
+        raises(function()
+            lintset.lint_module(bad)
+        end, message)
+        fs.remove(bad, { recursive = true })
+    end
+    fails(
+        'return { { word = "a", category = "b", judges = "all", run = function() end } }\n',
+        "^Check 1 of %.dev/project/lint%.luau must give judges as tree, files or change%.$"
+    )
+    fails(
+        'return { { word = "a", category = "b", judges = "files", run = function() end } }\n',
+        "^Check 1 of %.dev/project/lint%.luau judges files, so it needs a list of globs%.$"
+    )
+    fails(
+        'return { { word = "a", category = "b", globs = "*.md", run = function() end } }\n',
+        "^Check 1 of %.dev/project/lint%.luau must give globs as a list of text%.$"
+    )
 end)
 
 test(

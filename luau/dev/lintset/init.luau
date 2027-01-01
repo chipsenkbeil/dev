@@ -7,6 +7,7 @@ local runtime = require("@dev/runtime")
 local selene = require("@dev/selene")
 local standalone = require("@dev/standalone")
 local baseline = require("@dev/lintset/baseline")
+local vcs = require("@dev/vcs")
 
 type LintFields = {
     ---absolute project root
@@ -21,6 +22,8 @@ type LintFields = {
     baselined: { [string]: { string } },
     ---the file that gets the baselined hit counts in place of a verdict, nil in a normal run
     report: string?,
+    ---the paths a run narrows `files` to, relative to the root, nil for the whole tree
+    paths: { string }?,
 }
 
 type LintMethods = {
@@ -36,8 +39,10 @@ type LintMethods = {
     missing: (self: Lint, binary: string, hint: string, name: string) -> (),
     ---say whether a tool exists, and report it as missing when it does not
     have: (self: Lint, binary: string, hint: string, name: string?) -> boolean,
-    ---list the project files that match the globs
+    ---list the project files that match the globs, inside the run's paths when it has any
     files: (self: Lint, globs: { string }, opts: { hidden: boolean? }?) -> { string },
+    ---say whether a file lies at or under one of the run's paths, true when the run has none
+    covers: (self: Lint, file: string) -> boolean,
     ---type-check the `.luau` files with luau-analyze
     luau_analyze: (self: Lint, files: { string }) -> (),
     ---check the `.lua` files with the selene lints built into dev
@@ -84,6 +89,8 @@ export type LintProjectCtx = {
     root: string,
     ---0 to 4, after the `-v` flags
     verbose: number,
+    ---the working-copy change, read once for the run, nil unless a change check is selected
+    change: vcs.Change?,
 }
 
 ---One tool a check starts, with the sentence that says how to get it, as `Lint.have` takes them.
@@ -94,12 +101,36 @@ export type Need = {
     hint: string,
 }
 
+---What a check reads to judge: the whole tree, the files of its globs, or the working-copy change.
+export type Judges = "tree" | "files" | "change"
+
+---The shape of the table of `Judges` values.
+type JudgesSet = {
+    ---the check reads the whole tree
+    TREE: Judges,
+    ---the check reads the files of its globs
+    FILES: Judges,
+    ---the check reads the working-copy change
+    CHANGE: Judges,
+}
+
+---The values of `Judges`, by name.
+local Judges: JudgesSet = {
+    TREE = "tree",
+    FILES = "files",
+    CHANGE = "change",
+}
+
 ---One check of a lint set, which `--only` and `--skip` select by its word or its category.
 export type Check<S> = {
     ---the word that names this check alone
     word: string,
     ---the word that names every check of one kind
     category: string,
+    ---what the check reads to judge, the tree when nil
+    judges: Judges?,
+    ---the file globs a files check reads, such as `*.rs`, which the runner narrows to a path
+    globs: { string }?,
     ---the line that says what the check judges, which `--explain` prints, nil for a project check
     description: string?,
     ---the command that fixes what the check finds, nil when none does
@@ -148,6 +179,10 @@ export type ProjectCheck = {
     word: string,
     ---the word that names every check of one kind
     category: string,
+    ---what the check reads to judge, the tree when nil
+    judges: Judges?,
+    ---the file globs a files check reads, such as `*.rs`
+    globs: { string }?,
     ---the line that says what the check judges, which `--explain` prints, nil to print none
     description: string?,
     ---the command that fixes what the check finds, nil when none does
@@ -177,6 +212,7 @@ local M = {}
 local COMMENT_COLUMNS = 100
 M.COMMENT_COLUMNS = COMMENT_COLUMNS
 M.Gap = Gap
+M.Judges = Judges
 
 local PROSE_RUN = 3
 local STANZA_MIN = 3
@@ -1089,6 +1125,30 @@ local function project_check(index: number, entry: unknown): ProjectCheck
         end
     end
 
+    -- Refuse a judges value that is none of the three, and a files check with no globs
+    local judges = fields.judges
+    if
+        judges ~= nil
+        and judges ~= Judges.TREE
+        and judges ~= Judges.FILES
+        and judges ~= Judges.CHANGE
+    then
+        error(`Check {index} of {LINT_MODULE_FILE} must give judges as tree, files or change.`, 0)
+    end
+    local globs = fields.globs
+    local listed = type(globs) == "table" and #(globs :: { unknown }) > 0
+    if judges == Judges.FILES and not listed then
+        error(`Check {index} of {LINT_MODULE_FILE} judges files, so it needs a list of globs.`, 0)
+    end
+    if globs ~= nil and not listed then
+        error(`Check {index} of {LINT_MODULE_FILE} must give globs as a list of text.`, 0)
+    end
+    for _, glob in ipairs(if listed then globs :: { unknown } else {}) do
+        if type(glob) ~= "string" then
+            error(`Check {index} of {LINT_MODULE_FILE} must give globs as a list of text.`, 0)
+        end
+    end
+
     -- Refuse a weight mark, a caller mark or a tool list of the wrong shape
     for _, mark in ipairs({ "heavy", "here" }) do
         local value = fields[mark]
@@ -1150,15 +1210,22 @@ end
 
 ---Add the checks of a project to a table, and refuse a word that the result gives twice.
 ---
----Every check of the table needs a description, and a check added after it may omit one.
+---Every check of the table needs a description and what it judges, and a files check needs its
+---globs. A check added after the table may omit each.
 ---@param base the table the checks join, in the order its checks run
 ---@param extra the checks to add after the table
----@return the joined table, which raises naming the word that lacks a description or repeats
+---@return the joined table, which raises naming the word that lacks one or repeats
 function M.join_checks<S>(base: { Check<S> }, extra: { Check<S> }): { Check<S> }
-    -- Refuse a check of the table that declares no description
+    -- Refuse a check of the table that declares no description, no judges or no globs
     for _, check in ipairs(base) do
         if type(check.description) ~= "string" or check.description == "" then
             error(`The check {check.word} declares no description.`, 0)
+        end
+        if check.judges == nil then
+            error(`The check {check.word} declares no judges.`, 0)
+        end
+        if check.judges == Judges.FILES and #(check.globs or {}) == 0 then
+            error(`The check {check.word} judges files and declares no globs.`, 0)
         end
     end
 
@@ -1206,9 +1273,16 @@ function M.check_words<S>(checks: { Check<S> }): { string }
     return words
 end
 
+---Say what a check judges, which is the tree unless it declares files or a change.
+---@param check the check
+---@return `tree`, `files` or `change`
+function M.judges_of<S>(check: Check<S>): Judges
+    return check.judges or Judges.TREE
+end
+
 ---Describe each check of a table as one row, in run order.
 ---@param checks the checks to list, in the order they run
----@return the rows, each holding the word, the category and the weight of one check
+---@return the rows, each holding the word, the category, the weight and what one check judges
 function M.list_lines<S>(checks: { Check<S> }): { string }
     -- Pad the word and the category to the widest of each
     local word_width, category_width = 0, 0
@@ -1222,7 +1296,8 @@ function M.list_lines<S>(checks: { Check<S> }): { string }
     for _, check in ipairs(checks) do
         local weight = if M.is_heavy(check) then "heavy" else "light"
         lines[#lines + 1] = `{check.word}{string.rep(" ", word_width - #check.word)}  `
-            .. `{check.category}{string.rep(" ", category_width - #check.category)}  {weight}`
+            .. `{check.category}{string.rep(" ", category_width - #check.category)}  {weight}  `
+            .. M.judges_of(check)
     end
     return lines
 end
@@ -1373,6 +1448,96 @@ function M.select_checks<S>(
         return nil, `The selection leaves no check to run. The words are {listed}.`
     end
     return picked, nil
+end
+
+---Turn the paths a run names into paths relative to the project root.
+---
+---A relative path starts at the root. The path `.` stands for the whole project and becomes the
+---empty path.
+---@param root the project root, an absolute path
+---@param given the paths as typed
+---@return the paths relative to the root, nil with the reason when one is no file or folder of it
+function M.resolve_paths(root: string, given: { string }): ({ string }?, string?)
+    local resolved: { string } = {}
+    for _, path in ipairs(given) do
+        -- Take a path under the root relative to it, and refuse an absolute path outside it
+        local relative = path
+        if path:sub(1, 1) == "/" then
+            if path ~= root and path:sub(1, #root + 1) ~= `{root}/` then
+                return nil, `The path {path} is no file or folder of the project.`
+            end
+            relative = path:sub(#root + 1)
+        end
+
+        -- Fold the dots, and refuse a path that climbs out of the root
+        local parts: { string } = {}
+        for part in relative:gmatch("[^/]+") do
+            if part == ".." then
+                if #parts == 0 then
+                    return nil, `The path {path} is no file or folder of the project.`
+                end
+                table.remove(parts)
+            elseif part ~= "." then
+                parts[#parts + 1] = part
+            end
+        end
+        local folded = table.concat(parts, "/")
+        if not fs.exists(fs.join(root, folded)) then
+            return nil, `The path {path} is no file or folder of the project.`
+        end
+        resolved[#resolved + 1] = folded
+    end
+    return resolved, nil
+end
+
+---The checks a path runs and the checks it leaves out.
+export type Narrowed<S> = {
+    ---the files checks, in table order
+    kept: { Check<S> },
+    ---the tree and change checks, in table order
+    left: { Check<S> },
+}
+
+---Narrow the selected checks to the files checks, for a run that names paths.
+---
+---A tree or change check that `only` names by its own word is a refusal, and so is a selection
+---with no files check left. A category word leaves its tree and change checks out without one.
+---@param picked the checks the words selected, from `select_checks`
+---@param only the words `--only` gave
+---@return the kept and the left out checks, nil with the reason when the paths refuse the words
+function M.narrow<S>(picked: { Check<S> }, only: { string }): (Narrowed<S>?, string?)
+    local named: { [string]: boolean } = {}
+    for _, word in ipairs(only) do
+        named[word] = true
+    end
+    local narrowed: Narrowed<S> = { kept = {}, left = {} }
+    for _, check in ipairs(picked) do
+        local judges = M.judges_of(check)
+        if judges == Judges.FILES then
+            table.insert(narrowed.kept, check)
+        elseif named[check.word] then
+            return nil,
+                `The check {check.word} judges the {judges} and cannot run beside a path. `
+                    .. "Run it with no path."
+        else
+            table.insert(narrowed.left, check)
+        end
+    end
+    if #narrowed.kept == 0 then
+        return nil, "The paths leave no check to run, since the selection judges no files."
+    end
+    return narrowed, nil
+end
+
+---Join the words of some checks, for the line that names the ones a run leaves out.
+---@param left the checks to name
+---@return the words, in table order, separated by commas
+function M.words_of<S>(left: { Check<S> }): string
+    local words: { string } = {}
+    for _, check in ipairs(left) do
+        words[#words + 1] = check.word
+    end
+    return table.concat(words, ", ")
 end
 
 ---Where a run puts each check of a table.
@@ -1678,12 +1843,31 @@ local function files_rg(lint: LintFields, query: Query): { string }
     return files
 end
 
+local function covered(paths: { string }?, file: string): boolean
+    if paths == nil then
+        return true
+    end
+    for _, path in ipairs(paths) do
+        if path == "" or file == path or file:sub(1, #path + 1) == `{path}/` then
+            return true
+        end
+    end
+    return false
+end
+
+---Say whether a file lies at or under one of the run's paths.
+---@param file the path relative to the root
+---@return true when the run has no paths, or the file is one of them or lies under one
+function LintImpl.covers(self: Lint, file: string): boolean
+    return covered(self.paths, file)
+end
+
 ---List the project's files matching the globs, never under a target directory.
 ---
 ---In a jj checkout that is what `jj file list` shows. Inside a git work tree it is what git tracks
 ---or would track, so a nested checkout is never walked. Elsewhere it is a ripgrep walk. A project
 ---lists globs relative to its root in `.dev/lint-ignore`, one per line, to leave those out, and
----`skip_hidden` drops hidden paths.
+---`skip_hidden` drops hidden paths. A run with paths keeps only the files at or under one of them.
 ---@param globs file name globs such as `*.rs`
 ---@param opts `hidden` lists hidden paths even when `skip_hidden` is set
 ---@return paths relative to the root
@@ -1693,7 +1877,17 @@ function LintImpl.files(self: Lint, globs: { string }, opts: { hidden: boolean? 
         ignored = ignore_globs(self.root),
         hidden = opts and opts.hidden,
     }
-    return files_jj(self, query) or files_git(self, query) or files_rg(self, query)
+    local listed = files_jj(self, query) or files_git(self, query) or files_rg(self, query)
+    if self.paths == nil then
+        return listed
+    end
+    local kept: { string } = {}
+    for _, file in ipairs(listed) do
+        if covered(self.paths, file) then
+            kept[#kept + 1] = file
+        end
+    end
+    return kept
 end
 
 ---Split Lua files by extension, so selene and the Lua rules get `.lua` and luau-analyze gets
@@ -2211,7 +2405,11 @@ local function settle(lint: Lint)
             command.note(line)
             record(lint.failed, name)
         end
-        fallen += #verdict.fallen
+        for _, file in ipairs(verdict.fallen) do
+            if lint:covers(file) then
+                fallen += 1
+            end
+        end
     end
 
     -- Name the command that lowers the rows a file has fallen below

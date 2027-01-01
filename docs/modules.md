@@ -1503,9 +1503,9 @@ fails when a listed module or function goes away.
 - `@dev/text`: `fit`, `trim`, `words`, `wrap`.
 - `@dev/ui`: `confirm`, `context`, `paint`, `table`.
 - `@dev/ui/picker`: `run`.
-- `@dev/vcs`: `Reason`, `backend`, `base`, `branches`, `config`,
-  `delete_branch`, `files`, `first_line`, `git_push`, `main_root`, `read`,
-  `remote_trunk`, `remotes`, `require`, `trunk`, `with`.
+- `@dev/vcs`: `Reason`, `backend`, `base`, `branches`, `change`,
+  `config`, `delete_branch`, `files`, `first_line`, `git_push`, `main_root`,
+  `read`, `remote_trunk`, `remotes`, `require`, `trunk`, `with`.
 
 `@dev/forge` field `Kind` is a table, not a function: the forges dev knows
 (`gerrit`, `github` and `plain`). `resolve(root)` returns the forge, with its

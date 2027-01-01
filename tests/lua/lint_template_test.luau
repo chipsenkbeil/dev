@@ -16,7 +16,7 @@ local MODULE = "luau/dev/lintset/rust.luau"
 test("the Rust lint set builds the project hook context without skip", function()
     -- Expect the hook context literal to hold the fields of the type and no more
     local text = assert(fs.read(MODULE))
-    local literal = assert(text:match("local hook_ctx: lintset%.LintProjectCtx = (%b{})"))
+    local literal = assert(text:match("local hook_ctx: lintset%.LintProjectCtx =%s*(%b{})"))
     eq(literal:find("skip", 1, true), nil, literal)
 end)
 

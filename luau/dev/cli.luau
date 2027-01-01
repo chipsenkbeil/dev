@@ -651,35 +651,56 @@ end
 type Checks = { lintset.Check<any> }
 
 ---Pick the checks that the words typed after the command select.
+---
+---A run with paths keeps the files checks alone, and the paths it names go back with them.
 ---@param table_spec the spec that holds the check table and the `only` and `skip` flags
 ---@param all the check table
 ---@param rest the words after the command words
 ---@param after how many of them follow `--`
----@return the picked checks, nil when the words do not parse or name no check
+---@param root the project root, which the paths start from
+---@return the picked checks, nil when the words do not parse, name no check or refuse the paths
+---@return the paths the words name, as typed
 local function pick_checks(
     table_spec: command.Spec,
     all: Checks,
     rest: { string },
-    after: number
-): Checks?
+    after: number,
+    root: string
+): (Checks?, { string })
     -- Drop the KEY=value words as the command does before it parses its words
     local words = with_dashes(rest, after)
     if not table_spec.positional then
         words = command.split_vars(words)
     end
-    local opts = spec.parse(table_spec, words)
+    local opts, args = spec.parse(table_spec, words)
     if not opts then
-        return nil
+        return nil, {}
     end
-    return (lintset.select_checks(all, shape.words(opts.only), shape.words(opts.skip)))
+    local only = shape.words(opts.only)
+    local picked = lintset.select_checks(all, only, shape.words(opts.skip))
+    local paths = shape.words(shape.field(args, "paths"))
+    if not picked or #paths == 0 then
+        return picked, paths
+    end
+
+    -- Keep the files checks of a run that names paths, and leave a refusal to the command
+    local resolved = lintset.resolve_paths(root, paths)
+    local narrowed = if resolved then lintset.narrow(picked, only) else nil
+    if not narrowed then
+        return nil, paths
+    end
+    return narrowed.kept, paths
 end
 
----Build the `--only` words that pick exactly the checks of a list.
-local function only_argv(list: Checks): { string }
+---Build the `--only` words that pick exactly the checks of a list, then the paths of the run.
+local function only_argv(list: Checks, paths: { string }): { string }
     local argv: { string } = {}
     for _, check in ipairs(list) do
         argv[#argv + 1] = "--only"
         argv[#argv + 1] = check.word
+    end
+    for _, path in ipairs(paths) do
+        argv[#argv + 1] = path
     end
     return argv
 end
@@ -738,14 +759,15 @@ local function summary_line(plan: lintset.Placement<any>, job: JobEnd): string
     return `Ran here: {words_of(plan.here)}. {on_ci} Left out: {words_of(plan.left)}.`
 end
 
----Run a command in this process on the checks of a list alone.
+---Run a command in this process on the checks of a list alone, over the paths of the run.
 local function run_checks_here(
     ctx: command.Ctx,
     script: string,
     table_spec: command.Spec,
-    list: Checks
+    list: Checks,
+    paths: { string }
 ): number
-    local argv = only_argv(list)
+    local argv = only_argv(list, paths)
     local here_ctx = table.clone(ctx)
     here_ctx.argv = argv
     here_ctx.args = argv
@@ -766,6 +788,8 @@ type SplitRun = {
     table_spec: command.Spec,
     ---where each check of the run goes
     plan: lintset.Placement<any>,
+    ---the paths the run names, as typed
+    paths: { string },
     ---the arguments for the job when every check goes to it
     args: { string },
     ---how to start the job
@@ -787,7 +811,7 @@ local function run_split(split: SplitRun): number
     -- Run the checks that stay with the caller first
     local code = 0
     if #plan.here > 0 then
-        code = run_checks_here(split.ctx, split.script, split.table_spec, plan.here)
+        code = run_checks_here(split.ctx, split.script, split.table_spec, plan.here, split.paths)
     end
     if code ~= 0 or #plan.ci == 0 then
         local state = if #plan.ci > 0 then Job.BLOCKED else Job.NONE
@@ -799,7 +823,7 @@ local function run_split(split: SplitRun): number
     local job_ctx = split.ctx
     local args = split.args
     if #plan.here > 0 or #plan.notes > 0 then
-        args = only_argv(plan.ci)
+        args = only_argv(plan.ci, split.paths)
         job_ctx = table.clone(split.ctx)
         job_ctx.args = args
         job_ctx.dashed = false
@@ -1039,10 +1063,12 @@ function M.main(parsed: Globals): number?
 
     -- Place the checks the typed words select, for a command that holds a check table
     local plan: lintset.Placement<any>?
+    local paths: { string } = {}
     local unpicked = false
     if row_spec and row_spec.checks and not (on_remote_host or source or is_global) then
         local all = row_spec.checks :: Checks
-        local picked = pick_checks(row_spec, all, rest, parsed.after)
+        local picked: Checks?
+        picked, paths = pick_checks(row_spec, all, rest, parsed.after, project_root)
         if picked then
             plan = lintset.place(all, picked, { remote = parsed.remote })
         else
@@ -1068,6 +1094,7 @@ function M.main(parsed: Globals): number?
                 script = script,
                 table_spec = row_spec,
                 plan = plan,
+                paths = paths,
                 args = job_args,
                 flags = flags,
             })
@@ -1092,6 +1119,7 @@ function M.main(parsed: Globals): number?
                 script = script,
                 table_spec = row_spec,
                 plan = plan,
+                paths = paths,
                 args = rest,
                 flags = flags,
             })

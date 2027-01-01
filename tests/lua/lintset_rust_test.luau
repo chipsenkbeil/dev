@@ -284,7 +284,7 @@ end)
 local function rows_of(out: string): { string }
     local rows = {}
     for line in out:gmatch("[^\n]+") do
-        if line:find("%s+light$") or line:find("%s+heavy$") then
+        if line:find("%s+light%s+%a+$") or line:find("%s+heavy%s+%a+$") then
             rows[#rows + 1] = line
         end
     end
@@ -298,9 +298,9 @@ test("--list prints one row per check and runs none", function()
     eq(code, 0)
     local rows = rows_of(out)
     eq(#rows, #rust.checks())
-    ok(rows[1]:find("^fmt%s+tools%s+light$"), rows[1])
-    ok(rows[4]:find("^cargo%-clippy%s+clippy%s+heavy$"), rows[4])
-    ok(rows[#rows]:find("^standalone%-shell%s+shell%s+light$"), rows[#rows])
+    ok(rows[1]:find("^fmt%s+tools%s+light%s+tree$"), rows[1])
+    ok(rows[4]:find("^cargo%-clippy%s+clippy%s+heavy%s+tree$"), rows[4])
+    ok(rows[#rows]:find("^standalone%-shell%s+shell%s+light%s+tree$"), rows[#rows])
     ok(not out:find("These checks failed", 1, true), out)
     ok(not out:find("derive list out of order", 1, true), out)
 end)
@@ -438,6 +438,199 @@ test("every check of the rust set declares a description", function()
         ok(check.description ~= "", `{check.word} has an empty description`)
     end
     eq(rust.project_checks(function() end)[1].description ~= nil, true)
+end)
+
+test("every check of the rust set declares what it judges and a files check its globs", function()
+    for _, check in ipairs(rust.checks()) do
+        ok(check.judges == "tree" or check.judges == "files", `{check.word} declares no judges`)
+        eq(check.judges == "files", check.globs ~= nil and #check.globs > 0)
+    end
+end)
+
+test("a path narrows the file checks to the files under it", function()
+    -- Lint one file, which holds a derive error beside a wrong edition and a bare summary elsewhere
+    local file_out, file_code = lint_with({ "src/lib.rs" })
+    eq(file_code, 1)
+    contains(file_out, "src/lib.rs:1: derive list out of order")
+    contains(file_out, "derive order.")
+    ok(not file_out:find("edition is", 1, true), file_out)
+    ok(not file_out:find("a doc summary must end", 1, true), file_out)
+
+    -- Lint the folder, which adds the bare summary of its other file and still not the manifest
+    local dir_out, dir_code = lint_with({ "src" })
+    eq(dir_code, 1)
+    contains(dir_out, "src/lib.rs:1: derive list out of order")
+    contains(dir_out, "src/doc.luau:1: a doc summary must end in a period, add one")
+    ok(not dir_out:find("edition is", 1, true), dir_out)
+
+    -- Lint the manifest alone by its absolute path inside the project
+    local root = failing_root()
+    local abs_out, abs_code = support.dev(root, { "lint", `{root}/Cargo.toml` })
+    fs.remove(root, { recursive = true })
+    eq(abs_code, 1)
+    contains(abs_out, "Cargo.toml: edition is '2021', want 2024")
+    ok(not abs_out:find("derive list out of order", 1, true), abs_out)
+end)
+
+test("a path names the checks it left out", function()
+    local out, code = lint_with({ "src/lib.rs" })
+    eq(code, 1)
+    contains(
+        out,
+        "A path leaves out the tree and change checks: fmt, cargo-clippy, cargo-clippy-release, "
+            .. "ast-grep-test, ast-grep-rule-ids, sort, deny, standalone-shell.\n"
+    )
+    ok(not out:find("on request", 1, true), out)
+end)
+
+test("a tree or change check named beside a path is a usage error", function()
+    -- Name a tree check beside a path
+    local out, code = lint_with({ "--only", "fmt", "src" })
+    eq(code, 2)
+    contains(
+        out,
+        "The check fmt judges the tree and cannot run beside a path. Run it with no path."
+    )
+
+    -- Name a change check of the project beside a path
+    local module = lines(
+        "--!strict",
+        "return {",
+        '    { word = "mine-change", category = "mine", judges = "change",',
+        "      run = function(lint: any, ctx: any) end },",
+        "}",
+        ""
+    )
+    local change_out, change_code = lint_with(
+        { "--only", "mine-change", "src" },
+        { [".dev/project/lint.luau"] = module }
+    )
+    eq(change_code, 2)
+    contains(change_out, "The check mine-change judges the change and cannot run beside a path.")
+
+    -- Name a category of tree checks alone, which leaves no files check
+    local tree_out, tree_code = lint_with({ "--only", "clippy", "src" })
+    eq(tree_code, 2)
+    contains(tree_out, "The paths leave no check to run")
+end)
+
+test("a path outside the project exits 2", function()
+    for _, given in ipairs({ "nope", "../elsewhere", "src/../../elsewhere", "/etc" }) do
+        local out, code = lint_with({ given })
+        eq(code, 2)
+        contains(out, `The path {given} is no file or folder of the project.`)
+        ok(not out:find("These checks failed", 1, true), out)
+    end
+end)
+
+test("list shows what each check judges", function()
+    -- Expect each row to end in what the check judges, files checks and tree checks alike
+    local out, code = lint_with({ "--list" })
+    eq(code, 0)
+    local judged: { [string]: string } = {}
+    for _, row in ipairs(rows_of(out)) do
+        local word, judges = row:match("^(%S+).-(%a+)$")
+        judged[word] = judges
+    end
+    eq(judged["fmt"], "tree")
+    eq(judged["stylua"], "files")
+    eq(judged["derive-order"], "files")
+    eq(judged["cargo-clippy"], "tree")
+    eq(judged["prose"], "files")
+
+    -- Expect a project check to list what it declares, and a change check to appear beside paths
+    local module = lines(
+        "--!strict",
+        "return {",
+        '    { word = "mine-change", category = "mine", judges = "change",',
+        "      run = function(lint: any, ctx: any) end },",
+        '    { word = "mine-bare", category = "mine", run = function(lint: any, ctx: any) end },',
+        "}",
+        ""
+    )
+    local mine_out = lint_with(
+        { "--list", "--only", "mine" },
+        { [".dev/project/lint.luau"] = module }
+    )
+    local rows = rows_of(mine_out)
+    ok(rows[1]:find("^mine%-change%s+mine%s+light%s+change$"), rows[1])
+    ok(rows[2]:find("^mine%-bare%s+mine%s+light%s+tree$"), rows[2])
+end)
+
+local function change_project(body: string): string
+    -- Make a project whose last commit holds the sources, and whose project check prints the change
+    local module = lines(
+        "--!strict",
+        "return {",
+        '    { word = "mine-change", category = "mine", judges = "change",',
+        "      run = function(lint: any, ctx: any)",
+        body,
+        "      end },",
+        "}",
+        ""
+    )
+    return failing_root({ [".dev/project/lint.luau"] = module })
+end
+
+test("a change check judges the working copy change by default", function()
+    -- Commit the sources, so the change holds each file
+    local root = change_project(
+        lines(
+            '        local found = ctx.change and table.concat(ctx.change.files, ",") or "none"',
+            '        lint:fail("mine-change", "files " .. found)',
+            '        local diff = ctx.change and ctx.change.diff or ""',
+            '        lint:fail("mine-change", "diff " .. (diff:match("%+pub struct A;") or "none"))'
+        )
+    )
+    support.git(root, "init", "-q", "-b", "master")
+    support.git(root, "add", "-A")
+    support.git(root, "commit", "-q", "-m", "base")
+
+    -- Expect the check to read the files and the patch of HEAD
+    local out, code = support.dev(root, { "lint", "--only", "mine-change" })
+    eq(code, 1)
+    contains(out, "src/lib.rs")
+    contains(out, "Cargo.toml")
+    contains(out, "diff +pub struct A;")
+
+    -- Expect a path to leave the change check out and run no change read
+    local narrowed, narrowed_code = support.dev(root, { "lint", "src/lib.rs" })
+    fs.remove(root, { recursive = true })
+    eq(narrowed_code, 1)
+    contains(narrowed, "mine-change")
+    ok(not narrowed:find("files ", 1, true), narrowed)
+end)
+
+test("a project with no history leaves the change checks out and names them", function()
+    local root = change_project('        lint:fail("mine-change", "ran")')
+    local out, code = support.dev(root, { "lint", "--only", "mine-change" })
+    fs.remove(root, { recursive = true })
+    eq(code, 0)
+    contains(out, "The change checks are left out: mine-change.")
+    contains(out, "the project has no history")
+    ok(not out:find("These checks failed", 1, true), out)
+end)
+
+test("a path over a Luau file starts no tool of the checks it left out", function()
+    -- Lint a Luau file under an agent name with stub cargo and ast-grep tools on the path
+    local root = support.sandbox({
+        [".dev/commands/lint.luau"] = script("lint"),
+        ["Cargo.toml"] = manifest("2024"),
+        ["src/doc.luau"] = lines("---Add a thing", "local function add() end", ""),
+    }, { "cargo", "ast-grep", "stylua", "luau-analyze", "yq" })
+    local out, code = support.dev(
+        root,
+        { "lint", "src/doc.luau" },
+        { env = { DEV_AGENT = "dev/implementer/x" } }
+    )
+    fs.remove(root, { recursive = true })
+
+    -- Expect the file check to fail here, and neither a ci run nor a stub tool to start
+    eq(code, 1)
+    contains(out, "src/doc.luau:1: a doc summary must end in a period, add one")
+    for _, tool in ipairs({ "cargo", "ast-grep", "stylua", "luau-analyze", "yq" }) do
+        ok(not out:find(`{tool} `, 1, true), out)
+    end
 end)
 
 test("the skip words are the words of the table and no second list exists", function()

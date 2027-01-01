@@ -2092,11 +2092,12 @@ local CHECKED = table.concat({
     "return c({",
     '    summary = "Check it.",',
     "    checks = {",
-    '        { word = "fmt", category = "tools", run = noop },',
-    '        { word = "style", category = "tools", run = noop },',
-    '        { word = "audit", category = "history", here = true, run = noop },',
-    '        { word = "build", category = "clippy", heavy = true, run = noop },',
+    '        { word = "fmt", category = "tools", judges = "files", globs = { "*.rs" }, run = noop },',
+    '        { word = "style", category = "tools", judges = "files", globs = { "*.rs" }, run = noop },',
+    '        { word = "audit", category = "history", judges = "change", here = true, run = noop },',
+    '        { word = "build", category = "clippy", judges = "tree", heavy = true, run = noop },',
     "    },",
+    '    args = { { name = "paths", list = true } },',
     "    flags = {",
     '        { name = "only", kind = "string", repeatable = true },',
     '        { name = "skip", kind = "string", repeatable = true },',
@@ -2136,6 +2137,20 @@ test("a light selection runs here under an agent name", function()
     eq(code, 0, out)
     ok(out:find("ran:nope\n", 1, true), out)
     eq(log, "")
+end)
+
+test("a light selection with a path starts no ci call and no tool", function()
+    -- Name a file under an agent name, which leaves the heavy and change checks out
+    local root, base = checked_setup()
+    assert(fs.write(root .. "/a.rs", "x\n"))
+    local out, code, log = dev(root, base, { "test", "a.rs" }, { DEV_AGENT = AGENT })
+    eq(code, 0, out)
+
+    -- Expect the command to run here as typed, with the files checks placed here and no ci call
+    ok(out:find("ran:\n", 1, true), out)
+    ok(out:find("Ran here: fmt, style. Ran on ci: none. Left out: audit, build.\n", 1, true), out)
+    eq(log, "")
+    eq(fs.read(base .. "/log.list"), nil)
 end)
 
 test("a KEY=value word does not hide the heavy check from the job", function()

@@ -81,11 +81,28 @@ hook that skips on its own reads no word from the command line.
 A check of the table also declares a one-line `description`, and a table check
 with none keeps `dev lint` from loading. It may declare a `fix`, the command
 that mends its findings. `dev lint --list` prints one row per selected check
-with its word, its category and its weight, in run order.
+with its word, its category, its weight and what it judges, in run order.
 `dev lint --explain WORD` prints the description, the tools and the fix of one
 check, or the checks of one category. Neither flag runs a check, and both run
 on this machine, never on ci. A project check may omit its description, and
 `--explain` then prints no description.
+
+A table check also declares what it judges: `judges = "tree"`, `"files"` or
+`"change"`. A files check lists the globs it reads in `globs`, and a check of
+the table with no `judges` keeps `dev lint` from loading. A project check may
+omit both and then judge the tree. A change check judges the working-copy
+change, `@` in jj and `HEAD` in git, which `vcs.change` reads once for the run
+and hands to the check as `ctx.change`, a table of the touched `files` and the
+git-format `diff`. A project with no history leaves the change checks out, and
+one line names them.
+
+`dev lint PATH...` runs the files checks over the files at or under each path
+and leaves the tree and change checks out, with one line that names them. A
+path starts at the project root. A tree or change check that `--only` names by
+its word beside a path exits 2, and so does a path that is no file or folder of
+the project and a selection with no files check left. A category word leaves
+its tree and change checks out with no error. A selection made of light files
+checks starts no ci call.
 
 A check may also declare three more fields. `heavy = true` marks a check too
 costly to run where the caller is, and every other check is light: the mark is

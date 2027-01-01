@@ -255,6 +255,63 @@ function M.files(root: string, backend: Backend): (string?, string?)
     return out, nil
 end
 
+---The working-copy change of a project, read once.
+export type Change = {
+    ---the paths the change touches, relative to the root, in the order the diff lists them
+    files: { string },
+    ---the change as a git-format patch, empty for a change that touches nothing
+    diff: string,
+}
+
+---Read the working-copy change: `@` in jj and `HEAD` in git.
+---
+---One read gives the patch, and the touched files come from its headers. A deleted file is listed
+---with the files it touches.
+---@param root absolute path of the project root
+---@return the change, nil when the project has no history to read
+---@return why nothing was read
+function M.change(root: string): (Change?, string?)
+    -- Pick the backend, which a project with no checkout or no jj cannot give
+    local backend, reason = M.require(root)
+    if backend == nil then
+        return nil,
+            if reason == Reason.NO_JJ then "jj is not installed" else "the project has no history"
+    end
+
+    -- Read the patch of the working-copy change in one call
+    local base = M.base(root, backend, { quiet = true })
+    local argv = M.with(base, "diff", "-r", "@", "--git")
+    if backend == M.GIT then
+        argv = M.with(
+            base,
+            "-c",
+            "core.quotepath=false",
+            "show",
+            "--format=",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-renames",
+            "-m",
+            "--first-parent",
+            "HEAD"
+        )
+    end
+    local diff, code, err = M.read(argv)
+    if code ~= 0 then
+        return nil, M.first_line(err, diff) or `{backend} exited with {code or "no status"}`
+    end
+
+    -- Take each touched path from the headers of the patch
+    local files: { string } = {}
+    for line in diff:gmatch("[^\n]+") do
+        local path = line:match("^diff %-%-git a/.- b/(.+)$")
+        if path then
+            files[#files + 1] = path
+        end
+    end
+    return { files = files, diff = diff }, nil
+end
+
 ---Pick `master` or `main`, whichever the list holds.
 ---@param names branch names
 ---@return the trunk's name, nil when the list holds neither

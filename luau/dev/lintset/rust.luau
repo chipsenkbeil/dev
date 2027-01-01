@@ -8,6 +8,7 @@ local baseline = require("@dev/lintset/baseline")
 local project = require("@dev/project")
 local prose = require("@dev/prose")
 local runtime = require("@dev/runtime")
+local vcs = require("@dev/vcs")
 
 type Lint = lintset.Lint
 
@@ -20,6 +21,8 @@ type State = {
     rs_files: { string },
     ---the Luau files outside hidden folders, listed by the first check that needs them
     luau: { string }?,
+    ---the working-copy change, read once when a change check is selected
+    change: vcs.Change?,
 }
 
 local LINT_LONG = [[
@@ -30,10 +33,20 @@ A word that names no check and no category, or a selection that leaves no check,
 that is left out needs no tool. Every failed check is named at the end, and the exit code is
 non-zero when any failed.
 
-`--list` prints one row per selected check with its word, its category and its weight, light or
-heavy, in run order. `--explain WORD` prints the description, the tools and the fix command of one
-check, or the checks of one category. Neither flag runs a check, and both run on this machine, never
-on ci. A project check may leave its description out, and `--explain` then prints no description.
+Each check judges the tree, files or a change. A files check declares the globs it reads. A change
+check judges the working-copy change, `@` in jj and `HEAD` in git, which the run reads once. A
+project with no history leaves the change checks out and one line names them.
+
+`dev lint PATH...` runs the files checks over the files at or under each path, and leaves the tree
+and change checks out with one line that names them. A path is relative to the project root. A tree
+or change check that `--only` names by its word beside a path, a path that is no file or folder of
+the project, and a selection with no files check left exit 2.
+
+`--list` prints one row per selected check with its word, its category, its weight, light or heavy,
+and what it judges, in run order. `--explain WORD` prints the description, the tools and the fix
+command of one check, or the checks of one category. Neither flag runs a check, and both run on this
+machine, never on ci. A project check may leave its description out, and `--explain` then prints no
+description.
 
 A check that runs a tool is named for it: `fmt`, `stylua`, `luau-analyze`, `sort` and `deny`, and
 the category `tools` holds those five. The categories `clippy` and `ast-grep` hold the checks of
@@ -1296,7 +1309,8 @@ local HOOK_NAME = "project lint"
 local function run_project(state: State, name: string, run: lintset.LintProject)
     -- Run the project check and report a raise as one failure
     local lint = state.lint
-    local hook_ctx: lintset.LintProjectCtx = { root = state.root, verbose = lint.verbose }
+    local hook_ctx: lintset.LintProjectCtx =
+        { root = state.root, verbose = lint.verbose, change = state.change }
     local ok, err = pcall(run, lint, hook_ctx)
     if not ok then
         lint:step(name)
@@ -1332,6 +1346,8 @@ local function project_checks(module: lintset.LintModule?): { lintset.Check<Stat
         checks[#checks + 1] = {
             word = entry.word,
             category = entry.category,
+            judges = entry.judges,
+            globs = entry.globs,
             description = entry.description,
             fix = entry.fix,
             needs = entry.needs,
@@ -1382,6 +1398,7 @@ local CHECKS: { lintset.Check<State> } = {
     {
         word = "fmt",
         category = "tools",
+        judges = "tree",
         description = "Check the Rust sources against the pinned nightly rustfmt",
         fix = FIX_FMT,
         run = check_fmt,
@@ -1390,6 +1407,8 @@ local CHECKS: { lintset.Check<State> } = {
     {
         word = "stylua",
         category = "tools",
+        judges = "files",
+        globs = { "*.lua", "*.luau" },
         description = "Check the Lua and Luau under .dev and .ci against the pinned stylua",
         fix = FIX_FMT,
         run = check_stylua,
@@ -1399,6 +1418,8 @@ local CHECKS: { lintset.Check<State> } = {
     {
         word = "luau-analyze",
         category = "tools",
+        judges = "files",
+        globs = { "*.luau" },
         description = "Type check the Luau under .dev and the ci pipelines with luau-analyze",
         run = check_luau_analyze,
         applies = has_dev_luau,
@@ -1407,6 +1428,7 @@ local CHECKS: { lintset.Check<State> } = {
     {
         word = "cargo-clippy",
         category = "clippy",
+        judges = "tree",
         description = "Fail on a clippy warning in the workspace with every feature on",
         run = check_clippy,
         needs = { NEED_CARGO },
@@ -1415,6 +1437,7 @@ local CHECKS: { lintset.Check<State> } = {
     {
         word = "cargo-clippy-release",
         category = "clippy",
+        judges = "tree",
         description = "Fail on a clippy warning in the release build "
             .. "when a source tests debug assertions",
         run = check_clippy_release,
@@ -1424,6 +1447,8 @@ local CHECKS: { lintset.Check<State> } = {
     {
         word = "ast-grep-scan",
         category = "ast-grep",
+        judges = "files",
+        globs = { "*.rs" },
         description = "Fail on a source that breaks a rule of the ast-grep config",
         run = check_ast_grep_scan,
         needs = { NEED_AST_GREP },
@@ -1431,6 +1456,7 @@ local CHECKS: { lintset.Check<State> } = {
     {
         word = "ast-grep-test",
         category = "ast-grep",
+        judges = "tree",
         description = "Run the tests of every ast-grep rule",
         run = check_ast_grep_test,
         needs = { NEED_AST_GREP },
@@ -1438,12 +1464,14 @@ local CHECKS: { lintset.Check<State> } = {
     {
         word = "ast-grep-rule-ids",
         category = "ast-grep",
+        judges = "tree",
         description = "Fail on an ast-grep rule test whose rule id no rules file defines",
         run = check_rule_test_ids,
     },
     {
         word = "sort",
         category = "tools",
+        judges = "tree",
         description = "Check that the Cargo manifests of the workspace are sorted",
         run = check_sort,
         needs = { NEED_CARGO, NEED_SORT },
@@ -1451,6 +1479,7 @@ local CHECKS: { lintset.Check<State> } = {
     {
         word = "deny",
         category = "tools",
+        judges = "tree",
         description = "Refuse a dependency that the cargo deny config bans",
         run = check_deny,
         needs = { NEED_CARGO, NEED_DENY },
@@ -1458,6 +1487,8 @@ local CHECKS: { lintset.Check<State> } = {
     {
         word = "manifests",
         category = "rust",
+        judges = "files",
+        globs = { "Cargo.toml" },
         description = "Check each manifest for edition 2024, "
             .. "a rust-version on a published crate only, exact versions on path dependencies, "
             .. "and no banned or library thiserror dependency",
@@ -1467,6 +1498,8 @@ local CHECKS: { lintset.Check<State> } = {
     {
         word = "derive-order",
         category = "rust",
+        judges = "files",
+        globs = { "*.rs" },
         description = "Require each derive list to name its traits in the style order",
         run = check_derive_order,
         needs = { NEED_RG },
@@ -1474,6 +1507,8 @@ local CHECKS: { lintset.Check<State> } = {
     {
         word = "module-docs",
         category = "rust",
+        judges = "files",
+        globs = { "*.rs" },
         description = "Require a //! block of four lines or more "
             .. "in a module bar lib.rs and main.rs",
         run = check_module_docs_all,
@@ -1481,12 +1516,16 @@ local CHECKS: { lintset.Check<State> } = {
     {
         word = "cfg-imports",
         category = "rust",
+        judges = "files",
+        globs = { "*.rs" },
         description = "Refuse a #[cfg] use at the top level of a Rust file",
         run = check_cfg_imports_all,
     },
     {
         word = "comment-periods",
         category = "comments",
+        judges = "files",
+        globs = { "*.rs" },
         description = "Refuse a period at the end of a one-line // comment",
         fix = FIX_FMT,
         run = check_comment_periods,
@@ -1494,12 +1533,16 @@ local CHECKS: { lintset.Check<State> } = {
     {
         word = "comment-runs",
         category = "comments",
+        judges = "files",
+        globs = { "*.rs" },
         description = "Refuse a run of three // comment lines or more unless it is a numbered list",
         run = check_comment_runs,
     },
     {
         word = "getters",
         category = "rust",
+        judges = "files",
+        globs = { "*.rs" },
         description = "Refuse a public function named get_ and a noun",
         run = check_getters,
         needs = { NEED_RG },
@@ -1507,6 +1550,8 @@ local CHECKS: { lintset.Check<State> } = {
     {
         word = "doc-headings",
         category = "rust",
+        judges = "files",
+        globs = { "*.rs" },
         description = "Refuse a heading below h1 in a doc comment",
         run = check_doc_headings,
         needs = { NEED_RG },
@@ -1514,12 +1559,16 @@ local CHECKS: { lintset.Check<State> } = {
     {
         word = "comment-spacing",
         category = "comments",
+        judges = "files",
+        globs = { "*.rs", "*.lua", "*.luau", "*.sh" },
         description = "Require a blank line above a full-line comment that follows code",
         run = check_comment_spacing,
     },
     {
         word = "unsafe",
         category = "rust",
+        judges = "files",
+        globs = { "*.rs" },
         description = "Refuse unsafe_code in a crate that allow-unsafe in Cargo.toml lacks",
         run = check_unsafe,
         needs = { NEED_RG, NEED_YQ },
@@ -1527,6 +1576,8 @@ local CHECKS: { lintset.Check<State> } = {
     {
         word = "stanza-headers",
         category = "comments",
+        judges = "files",
+        globs = { "*.lua", "*.luau" },
         description = "Require an intent comment above each block of a Lua function "
             .. "with three or more, "
             .. "and refuse a table.concat entry that ends in a newline in a test",
@@ -1535,6 +1586,8 @@ local CHECKS: { lintset.Check<State> } = {
     {
         word = "strict-directive",
         category = "lua",
+        judges = "files",
+        globs = { "*.luau" },
         description = "Require --!strict, or --!nonstrict with a reason, "
             .. "in the .luau under .dev and .ci, "
             .. "and refuse --!nocheck",
@@ -1543,6 +1596,8 @@ local CHECKS: { lintset.Check<State> } = {
     {
         word = "luau-param-docs",
         category = "lua",
+        judges = "files",
+        globs = { "*.luau" },
         description = "Require a lowercase start, no final period and no type word in a ---@param "
             .. "or ---@return description",
         run = check_luau_param_docs,
@@ -1550,30 +1605,40 @@ local CHECKS: { lintset.Check<State> } = {
     {
         word = "luau-field-docs",
         category = "lua",
+        judges = "files",
+        globs = { "*.luau" },
         description = "Require a doc line above each field of a Luau type",
         run = check_luau_field_docs,
     },
     {
         word = "luau-opts",
         category = "lua",
+        judges = "files",
+        globs = { "*.luau" },
         description = "Refuse a Luau parameter named o, which an options table calls opts",
         run = check_luau_opts,
     },
     {
         word = "luau-callback-types",
         category = "lua",
+        judges = "files",
+        globs = { "*.luau" },
         description = "Require a type on each parameter of an anonymous Luau function",
         run = check_luau_callback_types,
     },
     {
         word = "luau-summary",
         category = "lua",
+        judges = "files",
+        globs = { "*.luau" },
         description = "Refuse a period at the end of a command spec summary",
         run = check_luau_summary,
     },
     {
         word = "luau-summaries",
         category = "lua",
+        judges = "files",
+        globs = { "*.luau" },
         description = "Require a period at the end of a Luau doc summary",
         fix = FIX_FMT,
         run = check_luau_summaries,
@@ -1581,6 +1646,8 @@ local CHECKS: { lintset.Check<State> } = {
     {
         word = "require-names",
         category = "lua",
+        judges = "files",
+        globs = { "*.luau" },
         description = "Bind a Luau require to the first free name, let no local hide it, "
             .. "and pick test, eq, ok and raises from testing on one line",
         run = check_require_names,
@@ -1588,6 +1655,8 @@ local CHECKS: { lintset.Check<State> } = {
     {
         word = "luau-annotations",
         category = "lua",
+        judges = "files",
+        globs = { "*.luau" },
         description = "Refuse a ---@ type line in a Luau file, where a type alias goes",
         run = check_luau_annotations,
         needs = { NEED_RG },
@@ -1595,26 +1664,36 @@ local CHECKS: { lintset.Check<State> } = {
     {
         word = "prose",
         category = "docs",
+        judges = "files",
+        globs = { "*.md" },
         description = "Run the mechanical prose rules over the README, docs and help pages",
         run = check_prose,
     },
     {
         word = "standalone-shell",
         category = "shell",
+        judges = "tree",
         description = "Refuse shell outside .dev/standalone, .dev/commands and .dev/helpers, "
             .. "and a bad standalone header",
         run = check_standalone,
     },
 }
 
+type LintOpts = {
+    ---the words of the checks and categories to run, none for all
+    only: { string }?,
+    ---the words of the checks and categories to leave out
+    skip: { string }?,
+    ---print the check table in place of a run
+    list: boolean?,
+    ---the word of a check or category to describe in place of a run
+    explain: string?,
+}
+
 local function run_lint(
     checks: { lintset.Check<State> },
-    opts: {
-        only: { string }?,
-        skip: { string }?,
-        list: boolean?,
-        explain: string?,
-    },
+    opts: LintOpts,
+    paths: { string },
     ctx: command.Ctx
 ): number
     -- Describe the check or category that `--explain` names and run none
@@ -1630,9 +1709,29 @@ local function run_lint(
     end
 
     -- Pick the checks the words select, or refuse the words
-    local picked, why = lintset.select_checks(checks, opts.only or {}, opts.skip or {})
-    if not picked then
+    local selected, why = lintset.select_checks(checks, opts.only or {}, opts.skip or {})
+    if not selected then
         return command.usage_error(ctx, why or "The selection is empty.")
+    end
+    local picked: { lintset.Check<State> } = selected
+
+    -- Keep the files checks of a run that names paths, and name the checks it leaves out
+    local relative: { string }? = nil
+    if #paths > 0 then
+        local resolved, missing = lintset.resolve_paths(ctx.root, paths)
+        if not resolved then
+            return command.usage_error(ctx, missing or "A path is no file or folder.")
+        end
+        local narrowed, refusal = lintset.narrow(picked, opts.only or {})
+        if not narrowed then
+            return command.usage_error(ctx, refusal or "The paths leave no check to run.")
+        end
+        relative, picked = resolved, narrowed.kept
+        if #narrowed.left > 0 then
+            command.note(
+                `A path leaves out the tree and change checks: {lintset.words_of(narrowed.left)}.`
+            )
+        end
     end
 
     -- Print the picked checks in place of a run
@@ -1642,20 +1741,52 @@ local function run_lint(
         end
         return 0
     end
-    if #picked < #checks then
+    if relative == nil and #picked < #checks then
         command.note(`Lint runs {#picked} of {#checks} checks on request.`)
+    end
+
+    -- Read the working-copy change once, or leave the change checks out when none can be read
+    local change: vcs.Change? = nil
+    local judging: { lintset.Check<State> } = {}
+    for _, check in ipairs(picked) do
+        if lintset.judges_of(check) == lintset.Judges.CHANGE then
+            table.insert(judging, check)
+        end
+    end
+    if #judging > 0 then
+        local read, why = vcs.change(ctx.root)
+        if read then
+            change = read
+        else
+            command.note(
+                `The change checks are left out: {lintset.words_of(judging)}. `
+                    .. `No change can be read here, since {why}.`
+            )
+            local kept: { lintset.Check<State> } = {}
+            for _, check in ipairs(picked) do
+                if lintset.judges_of(check) ~= lintset.Judges.CHANGE then
+                    table.insert(kept, check)
+                end
+            end
+            picked = kept
+        end
     end
 
     -- Gather the Rust files, then run each picked check in order
     local lint = lintset.new(ctx)
+    lint.paths = relative
     local state: State = {
         lint = lint,
         root = ctx.root,
         rs_files = lint:files({ "*.rs" }),
+        change = change,
     }
     local ci = lintset.on_ci()
     for _, check in ipairs(picked) do
         if check.applies and not check.applies(state) then
+            continue
+        end
+        if relative and check.globs and #lint:files(check.globs, { hidden = true }) == 0 then
             continue
         end
         local gap, line = lintset.tool_gap(check, ci)
@@ -2123,7 +2254,8 @@ function M.lint(overrides: Overrides?): command.Spec
                 name = "list",
                 kind = "boolean",
                 remote = false,
-                help = "print the selected checks with category and weight, and run none",
+                help = "print the selected checks with category, weight and what each judges, "
+                    .. "and run none",
             },
             {
                 name = "explain",
@@ -2133,17 +2265,15 @@ function M.lint(overrides: Overrides?): command.Spec
                 help = "print what one check or category is, needs and fixes with, and run none",
             },
         },
-        run = function(
-            opts: {
-                only: { string }?,
-                skip: { string }?,
-                list: boolean?,
-                explain: string?,
+        args = {
+            {
+                name = "paths",
+                list = true,
+                help = "run the file checks over the files at or under these paths",
             },
-            _: unknown,
-            ctx: command.Ctx
-        ): number
-            return run_lint(checks, opts, ctx)
+        },
+        run = function(opts: LintOpts, args: { paths: { string }? }, ctx: command.Ctx): number
+            return run_lint(checks, opts, args.paths or {}, ctx)
         end,
     }, overrides)
 end
