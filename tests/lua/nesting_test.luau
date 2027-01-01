@@ -5,6 +5,7 @@ local test, eq, ok = testing.test, testing.eq, testing.ok
 local os = require("@dev/os")
 local fs = require("@dev/fs")
 local registry = require("@dev/registry")
+local runtime = require("@dev/runtime")
 local support = require("./support")
 
 local RAN = table.concat({
@@ -219,6 +220,25 @@ test("no command word of this repository has a hyphen, at any depth", function()
         ok(not name:find("-", 1, true), "hyphenated command " .. name)
     end
     fs.remove(root, { recursive = true })
+end)
+
+local function asset_names_below(path, found)
+    for _, name in ipairs(runtime.assets(path)) do
+        found[#found + 1] = `{path}/{name}`
+        asset_names_below(`{path}/{name}`, found)
+    end
+end
+
+test("no builtin command file or folder is named with a hyphen", function()
+    -- Collect the path of every embedded command file and folder
+    local found = {}
+    asset_names_below("luau/dev/commands", found)
+    ok(#found > 20, `too few assets found: {#found}`)
+
+    -- Check no name holds a hyphen, since the registry would skip it with no warning
+    for _, path in ipairs(found) do
+        ok(not path:match("([^/]*)$"):find("-", 1, true), `hyphenated builtin {path}`)
+    end
 end)
 
 local function clashes_below(reg, rows, found)

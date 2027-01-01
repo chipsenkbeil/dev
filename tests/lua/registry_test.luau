@@ -705,18 +705,101 @@ test("a short form takes the remote facts of its leaf and the commands above it"
     fs.remove(root, { recursive = true })
 end)
 
-test("a command file named with a hyphen resolves under that one word", function()
-    -- Add a hyphenated file at the top and under a folder
+local function hyphen_warning(path: string): string
+    return `Command words have no hyphen, so {path} is no command. `
+        .. "Rename it, and make a longer idea a subcommand."
+end
+
+test("a command file named with a hyphen is skipped with a warning", function()
+    -- Add a hyphenated file of each command extension at the top and under a folder
     local root = make_project()
     scripted(root, ".dev/commands/install-tools.sh", described("Hyphenated top."))
+    scripted(root, ".dev/commands/run-it.luau", SPEC_A, "644")
     scripted(root, ".dev/commands/n/listen-build.sh", described("Hyphenated sub."))
-    local reg = registry.load(root)
+    scripted(root, ".dev/commands/README-x.md", "Notes.\n", "644")
 
-    -- Check each file is one command word and not a command with a subcommand
-    eq(reg:find({ "install-tools" }).desc, "Hyphenated top.")
-    eq(reg:find({ "n", "listen-build" }).desc, "Hyphenated sub.")
-    eq(reg:is_parent("install"), false)
+    -- Load the project while collecting every warning it raises
+    local warned = {}
+    local reg = registry.load(root, {
+        warn = function(message: string)
+            warned[#warned + 1] = message
+        end,
+    })
+
+    -- Read every command so a second read would repeat its warning
+    reg:find({ "install-tools" })
+    reg:find({ "n", "listen-build" })
+    reg:commands()
+    reg:subs("n")
+
+    -- Check no word names the files and each one drew one warning, the notes file none
+    eq(reg:find({ "install-tools" }), nil)
+    eq(reg:find({ "run-it" }), nil)
+    eq(reg:find({ "n", "listen-build" }), nil)
     eq(reg:find({ "install", "tools" }), nil)
+    eq(reg:is_parent("install"), false)
+    table.sort(warned)
+    eq(warned, {
+        hyphen_warning(root .. "/.dev/commands/install-tools.sh"),
+        hyphen_warning(root .. "/.dev/commands/n/listen-build.sh"),
+        hyphen_warning(root .. "/.dev/commands/run-it.luau"),
+    })
+    fs.remove(root, { recursive = true })
+end)
+
+test("a folder named with a hyphen is skipped with a warning", function()
+    -- Add a hyphenated folder of commands at the top and under a folder
+    local root = make_project()
+    scripted(root, ".dev/commands/deep-dive/x.sh", described("Below a hyphen."))
+    scripted(root, ".dev/commands/n/side-room/y.sh", described("Below a hyphen."))
+
+    -- Load the project while collecting every warning it raises
+    local warned = {}
+    local reg = registry.load(root, {
+        warn = function(message: string)
+            warned[#warned + 1] = message
+        end,
+    })
+
+    -- Check neither folder gives a group or a command, and each drew one warning
+    eq(reg:find({ "deep-dive" }), nil)
+    eq(reg:find({ "deep-dive", "x" }), nil)
+    eq(reg:find({ "n", "side-room", "y" }), nil)
+    eq(reg:is_parent("deep-dive"), false)
+    eq(reg:find({ "n", "x" }).desc, "Sub x.")
+    table.sort(warned)
+    eq(warned, {
+        hyphen_warning(root .. "/.dev/commands/deep-dive"),
+        hyphen_warning(root .. "/.dev/commands/n/side-room"),
+    })
+    fs.remove(root, { recursive = true })
+end)
+
+test("a global file and folder named with a hyphen are skipped with a warning", function()
+    local root = make_project()
+    with_global({
+        ["g-file.sh"] = described("Global hyphen."),
+        ["g-dir/x.sh"] = described("Below a hyphen."),
+        ["ok.sh"] = described("Fine."),
+    }, function(dir: string)
+        -- Load the project while collecting every warning it raises
+        local warned = {}
+        local reg = registry.load(root, {
+            warn = function(message: string)
+                warned[#warned + 1] = message
+            end,
+        })
+
+        -- Check the hyphenated names are no command, the plain one is, and each drew one warning
+        eq(reg:find({ "g-file" }), nil)
+        eq(reg:find({ "g-dir", "x" }), nil)
+        eq(reg:find({ "ok" }).source, registry.Source.GLOBAL)
+        table.sort(warned)
+        eq(warned, {
+            hyphen_warning(dir .. "/g-dir"),
+            hyphen_warning(dir .. "/g-file.sh"),
+        })
+    end)
     fs.remove(root, { recursive = true })
 end)
 
@@ -890,10 +973,10 @@ end)
 
 test("local commands come in byte order", function()
     local root = support.tempdir()
-    for _, name in ipairs({ "UP", "a", "B", "b-c", "Zed" }) do
+    for _, name in ipairs({ "UP", "a", "B", "b_c", "Zed" }) do
         scripted(root, ".dev/commands/" .. name .. ".sh", described(name .. "."))
     end
-    local want = { "B", "UP", "Zed", "a", "b-c" }
+    local want = { "B", "UP", "Zed", "a", "b_c" }
     local got = words(registry.load(root):commands())
     eq({ table.unpack(got, #got - #want + 1) }, want)
     fs.remove(root, { recursive = true })

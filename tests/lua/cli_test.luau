@@ -641,6 +641,44 @@ test("the old tools word names no command and exits 2", function()
     eq(out, "The built-in commands have no command tools.\n")
 end)
 
+test("a hyphenated command word on the command line exits 2", function()
+    -- Make a project with a command below a parent command
+    local root = project({
+        ["a/b.sh"] = "#!/usr/bin/env bash\n# B.\necho b\n",
+    })
+
+    -- Refuse a hyphenated word at the top and below a command
+    local _, top_code = dev(root, { "a-b" })
+    eq(top_code, 2)
+    local _, sub_code = dev(root, { "a", "b-c" })
+    eq(sub_code, 2)
+
+    -- Refuse a project file whose own name holds the hyphen, and warn about it
+    local hyphenated = project({ ["c-d.sh"] = "#!/usr/bin/env bash\n# C.\necho c\n" })
+    local out, hyphen_code = dev(hyphenated, { "c-d" })
+    eq(hyphen_code, 2)
+    ok(out:find("Command words have no hyphen, so ", 1, true), out)
+    ok(out:find("/.dev/commands/c-d.sh is no command.", 1, true), out)
+end)
+
+test("a hyphenated flag still parses", function()
+    -- Make a project whose command declares a hyphenated flag
+    local root = project({
+        ["d.sh"] = table.concat({
+            "#!/usr/bin/env bash",
+            "# Dry.",
+            "# flag: dry-run -- How many to try",
+            'echo "dry=${DEV_FLAG_DRY_RUN-unset}"',
+            "",
+        }, "\n"),
+    })
+
+    -- Pass the flag with its value as the next word and after =, then leave it out
+    eq(dev(root, { "d", "--dry-run", "3" }), "dry=3\n")
+    eq(dev(root, { "d", "--dry-run=4" }), "dry=4\n")
+    eq(dev(root, { "d" }), "dry=unset\n")
+end)
+
 test("builtin:board ls reaches the built-in subcommand under an override", function()
     -- Shadow board ls with a global command
     local env = overriding_global()

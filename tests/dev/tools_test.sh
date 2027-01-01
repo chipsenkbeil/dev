@@ -296,14 +296,14 @@ out="$(FAKE_UID=0 tools "$proj" extra 2>&1)"
 assert_eq "dev refuses a project tools subcommand as root" "$?" "2"
 assert_contains "the root refusal says what root may run" "$out" "$ROOT_REFUSAL"
 assert_not_contains "the root refusal runs nothing" "$out" "extra ran"
-printf '#!/bin/sh\necho flat ran\n' >"$proj/.dev/commands/verify-prod.sh"
-chmod +x "$proj/.dev/commands/verify-prod.sh"
+printf '#!/bin/sh\necho flat ran\n' >"$proj/.dev/commands/verifyprod.sh"
+chmod +x "$proj/.dev/commands/verifyprod.sh"
 if [ "$REAL_ROOT" = 0 ]; then
-    assert_eq "a flat project command runs as a user" "$(cd "$proj" && FAKE_UID=1000 PATH="$STUBS:$PATH" "${DEVRUN[@]}" verify-prod)" "flat ran"
+    assert_eq "a flat project command runs as a user" "$(cd "$proj" && FAKE_UID=1000 PATH="$STUBS:$PATH" "${DEVRUN[@]}" verifyprod)" "flat ran"
 else
     skip_user
 fi
-out="$(cd "$proj" && FAKE_UID=0 PATH="$STUBS:$PATH" "${DEVRUN[@]}" verify-prod 2>&1)"
+out="$(cd "$proj" && FAKE_UID=0 PATH="$STUBS:$PATH" "${DEVRUN[@]}" verifyprod 2>&1)"
 assert_eq "dev refuses a flat project command as root" "$?" "2"
 assert_contains "the flat refusal says what root may run" "$out" "$ROOT_REFUSAL"
 printf '#!/bin/sh\necho "FLAT OVERRIDE RAN $*"\n' >"$proj/.dev/commands/project/tools.sh"

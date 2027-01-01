@@ -84,11 +84,13 @@ command files is a command with subcommands, and no command file may share its
 name. Subcommands nest to any depth. Such a command run with no subcommand, or
 an unknown one, exits 2 and lists the subcommands.
 
-A command word may hold a hyphen, so `.dev/commands/gerrit/listen-build.luau`
-is the command `gerrit listen-build`. A subcommand folder is preferred. A
-`--remote` job name joins the words with hyphens (`dev help remote`), so the
-words `a b-c` and `a b c` share the job `a-b-c`. dev's own tree has no
-hyphenated word, and `tests/lua/nesting_test.luau` checks it.
+A command word has no hyphen. A project or global command file or folder whose
+name holds one is no command: dev skips it with one warning that names its path,
+and every other command keeps working. Rename it, and make a longer idea a
+subcommand, so `.dev/commands/gerrit/listen/build.luau` is the command
+`gerrit listen build`. A typed hyphenated word names no command and exits 2. A
+flag keeps its hyphen. dev's own tree has no hyphenated word, and
+`tests/lua/nesting_test.luau` checks it.
 
 The first line of `<command>/DESCRIPTION` describes the command. Without it,
 `dev help` lists the subcommand names.
@@ -525,7 +527,7 @@ reported, and `dev board ls` is the command that clashes.
 
 A help page may not share a name with a top-level command or a built-in help
 page, and `dev help --check-topics` reports a clash. The words of a nested
-command such as `gerrit listen-build` never collide with a page name, which is
+command such as `gerrit listen build` never collide with a page name, which is
 one word.
 
 The one built-in name a project may reuse is `overview`. A project that has

@@ -7,7 +7,8 @@ local runtime = require("@dev/runtime")
 local os = require("@dev/os")
 local dirs = require("@dev/dirs")
 
-local WORD = "^[A-Za-z0-9_-]+$"
+local WORD = "^[A-Za-z0-9_]+$"
+local HYPHENATED = "^[A-Za-z0-9_-]*%-[A-Za-z0-9_-]*$"
 local stderr = os.stderr
 local HIDDEN_GROUP = "hidden"
 local BUILTIN_BASE = "luau/dev/commands"
@@ -329,6 +330,17 @@ function Impl.__layer_list(self: Registry): { Source }
     return self.__layers or LAYERS
 end
 
+local function hyphen_refused(source: Source, file: string, stem: string?, full: string): boolean
+    local named = stem or file
+    if source == Source.BUILTIN or not named:find(HYPHENATED) then
+        return false
+    end
+    if stem then
+        return fs.is_file(full)
+    end
+    return fs.is_dir(full)
+end
+
 local function read_dir(self: Registry, source: Source, rel: string): Dir?
     local path = join_rel(base_of(self, source), rel)
     if not is_folder(source, path) then
@@ -342,6 +354,11 @@ local function read_dir(self: Registry, source: Source, rel: string): Dir?
         local lang = ext and LANGS[ext]
         if name and ext == "lua" and source ~= Source.BUILTIN and fs.is_file(full) then
             self.warn("Command files end in .luau, not .lua: " .. full .. ".")
+        elseif hyphen_refused(source, file, lang and name or nil, full) then
+            self.warn(
+                `Command words have no hyphen, so {full} is no command. `
+                    .. "Rename it, and make a longer idea a subcommand."
+            )
         elseif name and ext and lang and name:find(WORD) then
             local runs = ext ~= Lang.SH or host.kernel() == host.Kernel.WINDOWS or fs.is_exec(full)
             local usable = source == Source.BUILTIN or (fs.is_file(full) and runs)
