@@ -3592,20 +3592,12 @@ end
 ---@param comments the card's comments, oldest first
 ---@return commit the commit id, nil when the newest land note names none or there is none
 function M.landed_commit(comments: { core.Comment }): string?
-    local patterns = { "^Landed commit (%x+) ", "^landed (%x+) on [^%s/]+/main" }
     for i = #comments, 1, -1 do
-        local body = comments[i].body
-        for _, pattern in ipairs(patterns) do
-            local commit = body:match(pattern)
-            if commit then
-                return commit
-            end
+        local is_land, commit = core.land_note(comments[i].body)
+        if commit then
+            return commit
         end
-        if
-            body:match(
-                "^Landed change [^,]+, run by [^,]+%. Trunk could not be read after the land,"
-            )
-        then
+        if is_land then
             return nil
         end
     end

@@ -24,7 +24,9 @@ local RESERVED_NOTE = "A note cannot begin with "
     .. `{core.ANSWER_PREFIX}, which \`dev board answer\` writes, `
     .. `{core.LIFT_PREFIX}, which \`dev board lift\` writes, `
     .. `{core.HOLD_PREFIX}, which \`dev board check --hold\` writes, `
-    .. `or {core.LAND_ROWS_PREFIX}, which \`dev board land\` writes. `
+    .. `{core.LAND_ROWS_PREFIX}, which \`dev board land\` writes, `
+    .. "or the start of a land note (Landed commit, landed HEX on NAME/main or Landed change), "
+    .. "which `dev board land` and `dev board move --landed-with` write. "
     .. "It cannot end with a blank line and a dev-agent: line, "
     .. "which dev appends to name the poster."
 local usage = guards.usage

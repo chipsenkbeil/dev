@@ -5828,7 +5828,7 @@ if has_jj then
         local project = jj_project()
         local id = reviewed_card(project)
         local note = "Landed commit " .. head(project.root):sub(1, 12) .. " on trunk."
-        must(dev(project, { "board", "note", id, note }))
+        support.add_comment(project.home, id, note)
         tick_all(project, id)
 
         -- Refuse the move, naming dev board land and not the no-change route

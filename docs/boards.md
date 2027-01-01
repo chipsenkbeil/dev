@@ -6664,8 +6664,12 @@ The refusals run in this order:
   A discard skips that rule.
   So does a move into Release or Done of a card whose newest land note names a
   commit that trunk holds, from a workspace with any working copy, though it
-  still needs every outcome ticked. That rule trusts the land note, so a card
-  reopened with new work needs a newer land note or a fresh proof. A card the
+  still needs every outcome ticked. That rule trusts the land note, which comes
+  only from `dev board land` or `dev board move --landed-with` (and the note
+  Pomb writes when a change lands there), so a card reopened with new work needs
+  a newer land note or a fresh proof. `dev board note` refuses a body that
+  starts the way a land note does, in any case and after leading space, so a
+  hand note cannot stand in for one. A card the
   rules above do not skip and whose change trunk does not hold is refused
   with ``Its change is not on trunk. Run `dev board land <id prefix>` first.``
   even when its check and reviews are recorded. A card with no land note and
@@ -7066,7 +7070,9 @@ The dev-land-rows record:
   that an earlier note held included. A land whose rows an earlier note already
   held writes no new one, and a note that fails to write is reported and leaves
   the land going.
-- `note` refuses the `dev-land-rows:` prefix as it does `dev-check:`.
+- `note` refuses the `dev-land-rows:` prefix as it does `dev-check:`, and a
+  body that starts the way a land note does (`Landed commit`, `landed ... on
+  NAME/main` or `Landed change`).
 - Only `land` reads the note, and only the newest one, for the commit it names.
 
 The dev-answer record:

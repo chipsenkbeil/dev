@@ -109,12 +109,7 @@ local function trunk_commit(root)
 end
 
 local function land_note(root, home, id, commit)
-    must(dev(root, home, {
-        "board",
-        "note",
-        id,
-        "Landed commit " .. commit .. " (change abc) on trunk, run by x.",
-    }))
+    support.add_comment(home, id, "Landed commit " .. commit .. " (change abc) on trunk, run by x.")
 end
 
 local function push_commit(root, name)
@@ -1976,13 +1971,7 @@ if os.which("jj") then
 
         -- Land a card whose only note is a pomb land note
         local id = release_card(root, home, "Pomb", { "It works" }, false)
-        must(
-            dev(
-                root,
-                home,
-                { "board", "note", id, "landed " .. trunk_commit(root) .. " on origin/main" }
-            )
-        )
+        support.add_comment(home, id, "landed " .. trunk_commit(root) .. " on origin/main")
         tick(root, home, id)
 
         -- Ship the board

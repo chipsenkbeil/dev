@@ -174,6 +174,21 @@ test("a card with no landed note is refused with an empty working copy", functio
     ok(result.message:find(NO_CHANGE_SENTENCE:format("cccccccc"), 1, true), result.message)
 end)
 
+test("a hand note naming a trunk commit is refused and posts nothing", function()
+    -- Try to post a hand note that names a commit trunk holds
+    local backend = proof_backend({ ticked = true })
+    local forged =
+        cmd_board.run("note", { "cccccccc", "Landed commit abcdef1234 on trunk." }, backend)
+
+    -- Check the note was refused, names the writers of a land note and posted nothing
+    eq(forged.code, 1)
+    ok(forged.message:find("land note", 1, true), forged.message)
+    ok(forged.message:find("dev board move --landed-with", 1, true), forged.message)
+    for _, call in ipairs(backend.calls) do
+        ok(call[1] ~= "note", "the forged note was posted")
+    end
+end)
+
 for _, column in ipairs({ support.COLUMN_NAME.DONE, support.COLUMN_NAME.RELEASE }) do
     test(`an empty working copy refusal into {column} offers the landed-with route`, function()
         -- Refuse a card with no landed note

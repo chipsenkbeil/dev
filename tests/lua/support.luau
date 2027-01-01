@@ -5,6 +5,7 @@ local fs = require("@dev/fs")
 local json = require("@dev/json")
 local runtime = require("@dev/runtime")
 local board = require("@dev/board")
+local core = require("@dev/board/core")
 local clock = require("@dev/board/clock")
 local testenv = require("@dev/testenv")
 
@@ -504,6 +505,32 @@ function M.place(path, id, column)
     end
 
     -- Save the board file
+    assert(fs.write(path, json.encode(doc)))
+end
+
+---Append a comment to a card of the local board `mine` without `dev board note`, which refuses
+---the bodies only a dev command writes.
+---@param home the home folder of the board
+---@param id the card id or a prefix of it
+---@param body the comment body
+function M.add_comment(home, id, body)
+    local path = M.board_file(home, "mine")
+    local doc = assert(json.decode(assert(fs.read(path))))
+    local matched = 0
+    for _, card in ipairs(doc.cards) do
+        if card.id:sub(1, #id) == id then
+            matched = matched + 1
+            card.comments = card.comments or {}
+            card.comments[#card.comments + 1] = {
+                id = "c" .. (#card.comments + 1),
+                who = core.ACTOR.AGENT,
+                at = "2027-01-01T00:00:00Z",
+                body = body,
+                kind = core.ACTOR.AGENT,
+            }
+        end
+    end
+    assert(matched == 1, "no single card starts with " .. id)
     assert(fs.write(path, json.encode(doc)))
 end
 

@@ -168,6 +168,14 @@ end)
 test("prose_warnings leaves a land line alone", function()
     eq(board.prose_warnings("Landed commit 2af0e003 on trunk."), {})
     eq(board.prose_warnings("landed 2af0e003 on dotfiles/main"), {})
+    eq(board.prose_warnings("  LANDED COMMIT 2af0e003 on trunk."), {})
+    eq(
+        board.prose_warnings(
+            "Landed change klmnopqrst, run by x. Trunk could not be read after the land, "
+                .. "so 2af0e003 is old."
+        ),
+        {}
+    )
     eq(
         board.prose_warnings(table.concat({
             "see 2af0e003",

@@ -748,6 +748,26 @@ test("the reserved prefix is found whatever its case and leading space", functio
     eq(board.reserved("Tests pass, dev-check: fine"), false)
 end)
 
+test(
+    "a body that starts the way a land note does is reserved, whatever its case and space",
+    function()
+        -- Check each form of land note is reserved
+        ok(board.reserved("Landed commit abc123 on trunk, run by x."))
+        ok(board.reserved("  LANDED COMMIT ABC123 (change z) on trunk."))
+        ok(board.reserved("landed abc123 on dev/main"))
+        ok(
+            board.reserved(
+                "Landed change kxy, run by x. Trunk could not be read after the land, so."
+            )
+        )
+
+        -- Check prose that only mentions a landing is free
+        eq(board.reserved("We landed commit abc123 yesterday"), false)
+        eq(board.reserved("Landed commit zzz is missing"), false)
+        eq(board.reserved("Landed change kxy, run by x."), false)
+    end
+)
+
 local BARE_CONFIG = table.concat({
     "[board]",
     'backend = "local"',
@@ -6395,7 +6415,7 @@ test("expect-fail skips the standard rows when a landed card proves trunk", func
     -- A landed card in Release proves the parent commit
     local landed = card_with(root, home, { "true" })
     local note = "Landed commit " .. base .. " on trunk, run by x."
-    must(dev(root, home, { "board", "note", landed, note }))
+    support.add_comment(home, landed, note)
     support.place(support.board_file(home, "mine"), landed, support.COLUMN_NAME.RELEASE)
 
     -- The baseline runs only the new row and names the proof

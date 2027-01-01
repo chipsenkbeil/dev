@@ -1973,6 +1973,28 @@ end
 ---may begin with.
 M.LAND_ROWS_PREFIX = "dev-land-rows:"
 
+local LAND_NOTE_COMMIT_PATTERNS = { "^landed commit (%x+) ", "^landed (%x+) on [^%s/]+/main" }
+local LAND_NOTE_UNREAD_PATTERN =
+    "^landed change [^,]+, run by [^,]+%. trunk could not be read after the land,"
+
+---Read a comment body as a land note, in any case and after leading space.
+---
+---The land notes are the ones `dev board land` and `dev board move --landed-with` write, and the
+---one Pomb writes. Every reader of a land note and the reserved check share this list.
+---@param body the comment body
+---@return whether the body starts the way a land note does
+---@return the commit the note names, nil for the note written when trunk could not be read
+function M.land_note(body: string): (boolean, string?)
+    local head = required(body:match("^%s*(.-)$")):lower()
+    for _, pattern in ipairs(LAND_NOTE_COMMIT_PATTERNS) do
+        local commit = head:match(pattern)
+        if commit then
+            return true, commit
+        end
+    end
+    return head:match(LAND_NOTE_UNREAD_PATTERN) ~= nil, nil
+end
+
 local RESERVED_PREFIXES = {
     M.LAND_ROWS_PREFIX,
     M.ANSWER_PREFIX,
@@ -2214,6 +2236,9 @@ function M.reserved(body: string): boolean
         if head:sub(1, #prefix) == prefix then
             return true
         end
+    end
+    if M.land_note(body) then
+        return true
     end
     local _, agent = M.split_agent(body)
     return agent ~= nil
@@ -2791,8 +2816,7 @@ function M.mostly_ids(comment: string): boolean
 end
 
 local function is_land_line(line: string): boolean
-    return line:find("^Landed commit %x+ ") ~= nil
-        or line:find("^landed %x+ on [^%s/]+/main") ~= nil
+    return (M.land_note(line))
 end
 
 ---Warn about the hex ids, hashes and paths in prose. Text under a `## Change` or `## Source`
